@@ -280,7 +280,7 @@ To film it again with real companies and live data on your own laptop: `python t
 
 All screenshots are taken with live data on a real 🇮🇳 company (**Gravita India**) and a real 🇺🇸 company (**Apple**). To take them again on your own laptop: `python tools\make_screenshots.py` in `backend/` (add `--india TCS --us US:MSFT` for other companies).
 
-### 🖥️ Desktop
+### 🖥️ Desktop · 🇮🇳 India and the stock report
 
 <img src="docs/screenshots/desktop/overview.png" alt="EquityLens stock report on desktop" width="100%"/>
 
@@ -312,6 +312,26 @@ All screenshots are taken with live data on a real 🇮🇳 company (**Gravita I
 <tr>
 <td align="center"><img src="docs/screenshots/desktop/portfolio.png"/><br/><b>💼 Portfolio X-ray from your broker</b></td>
 <td align="center"><img src="docs/screenshots/desktop/brokers.png" width="55%"/><br/><b>🔗 Connect a broker or upload a holdings file</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/desktop/home.png"/><br/><b>🏠 Home: today strip, Top Picks, opening call</b></td>
+<td align="center"><img src="docs/screenshots/desktop/dashboard.png"/><br/><b>📊 Market dashboard: mood gauge and index pulse</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/desktop/premarket.png"/><br/><b>🌅 Pre-market: NIFTY opening call with its track record</b></td>
+<td align="center"><img src="docs/screenshots/desktop/pricemap.png"/><br/><b>📍 Price map: floors, ceilings and their hold rate</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/desktop/scanners.png"/><br/><b>🔎 Scanners, each one written rule</b></td>
+<td align="center"><img src="docs/screenshots/desktop/patterns.png"/><br/><b>📐 Chart patterns with breakout, target and stop</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/desktop/heatmap.png"/><br/><b>🗺️ Heatmap: NIFTY 500 by sector and market cap</b></td>
+<td align="center"><img src="docs/screenshots/desktop/terminal.png"/><br/><b>📈 Live terminal (a screen, no orders)</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/desktop/fiidii.png"/><br/><b>🏦 FII / DII: daily figures and 5 years of flows</b></td>
+<td align="center"><img src="docs/screenshots/desktop/money_flow.png"/><br/><b>💰 Where money is flowing, by industry</b></td>
 </tr>
 <tr>
 <td align="center"><img src="docs/screenshots/desktop/movers_fno.png"/><br/><b>🎯 F&O stocks only</b></td>
@@ -378,7 +398,7 @@ All screenshots are taken with live data on a real 🇮🇳 company (**Gravita I
 </tr>
 </table>
 
-<sub>Screenshots use the built-in sample companies (demo mode) so they look the same on every machine. Real stocks show live data and real company logos.</sub>
+<sub>All screenshots are taken with live data. A company logo that hasn't downloaded yet shows the company's initials.</sub>
 
 ---
 
