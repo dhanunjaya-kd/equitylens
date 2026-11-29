@@ -47,7 +47,7 @@ function usePoll(fn, ms, deps) {
 }
 
 // ---------------------------------------------------------------- chart (TradingView-style)
-const UP = '#089981', DOWN = '#f23645'
+const UP = '#2dd4bf', DOWN = '#fb7185'          // EquityLens teal / rose
 const FRAME_LABEL = { '1m': '1m', '3m': '3m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1D': 'D', '1W': 'W' }
 const PERIOD = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 }
 const mmss = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`)
@@ -143,7 +143,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     createTextWatermark(chart.panes()[0], { horzAlign: 'center', vertAlign: 'center',
       lines: [{ text: sym.replace('US:', ''), color: dark ? 'rgba(178,181,190,0.07)' : 'rgba(19,23,34,0.06)', fontSize: 64, fontStyle: 'bold' }] })
     const main = line
-      ? chart.addSeries(LineSeries, { color: '#2962ff', lineWidth: 2, lastValueVisible: false, priceLineStyle: LineStyle.Dotted })
+      ? chart.addSeries(LineSeries, { color: '#38bdf8', lineWidth: 2, lastValueVisible: false, priceLineStyle: LineStyle.Dotted })
       : chart.addSeries(CandlestickSeries, { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, lastValueVisible: false, priceLineStyle: LineStyle.Dotted })
     const L = (ln, pane, own) => chart.addSeries(LineSeries, {
       color: ln.color, lineWidth: ln.width || 1.5, priceLineVisible: false, lastValueVisible: own, crosshairMarkerVisible: false, title: ln.label,

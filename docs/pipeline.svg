@@ -57,13 +57,13 @@
 <text x="70" y="149" class="t">Fundamentals</text>
 <text x="48" y="172" class="s">10+ years of financials</text>
 <text x="48" y="190" class="s">screener.in · SEC EDGAR</text>
-<text x="48" y="208" class="s">shareholding · documents</text>
+<text x="48" y="208" class="s">re-read only on new results</text>
 <rect x="30" y="242" width="250" height="106" rx="14" fill="#2dd4bf" fill-opacity="0.1" stroke="#2dd4bf" stroke-opacity=".75" stroke-width="1.6"/>
 <rect x="30" y="242" width="250" height="106" rx="14" class="glow" stroke="#2dd4bf" style="animation-delay:0.25s"/>
 <circle cx="52" cy="266" r="10" fill="#2dd4bf"/><text x="52" y="270.5" class="num">1</text>
 <text x="70" y="271" class="t">Prices</text>
-<text x="48" y="294" class="s">daily prices and indices</text>
-<text x="48" y="312" class="s">Yahoo Finance</text>
+<text x="48" y="294" class="s">India + US stocks of $300M+</text>
+<text x="48" y="312" class="s">Yahoo Finance · kept on disk</text>
 <text x="48" y="330" class="s">52-week, volume, returns</text>
 <rect x="30" y="364" width="250" height="106" rx="14" fill="#2dd4bf" fill-opacity="0.1" stroke="#2dd4bf" stroke-opacity=".75" stroke-width="1.6"/>
 <rect x="30" y="364" width="250" height="106" rx="14" class="glow" stroke="#2dd4bf" style="animation-delay:0.5s"/>
@@ -144,11 +144,11 @@
 <text x="700" y="149" class="t">Local server</text>
 <text x="678" y="172" class="s">one Python process · laptop or cloud</text>
 <g><path d="M713.0,212 v58 a78,14 0 0 0 156,0 v-58" fill="#0f2230" stroke="#38bdf8" stroke-opacity=".7"/><ellipse cx="791.0" cy="212" rx="78" ry="14" fill="#13293a" stroke="#38bdf8" stroke-opacity=".7"/><text x="791.0" y="246" class="t" text-anchor="middle" style="font-size:14px">SQLite store</text><text x="791.0" y="264" class="s" text-anchor="middle">reports · rankings · history</text></g>
-<text x="678" y="304" class="tag" fill="#38bdf8">● BACKGROUND JOBS</text>
-<text x="678" y="324" class="k">one-time history downloads</text>
-<text x="678" y="342" class="k">news + breaking every 5 min</text>
-<text x="678" y="360" class="k">FII / DII each evening</text>
-<text x="678" y="378" class="k">long backtests, with progress</text>
+<text x="678" y="304" class="tag" fill="#38bdf8">● SCANS</text>
+<text x="678" y="324" class="k">once after each market close</text>
+<text x="678" y="342" class="k">weekends, holidays: no re-runs</text>
+<text x="678" y="360" class="k">only new results re-read</text>
+<text x="678" y="378" class="k">news + breaking every 5 min</text>
 <text x="678" y="410" class="tag" fill="#a78bfa">● EVIDENCE CHECKS</text>
 <text x="678" y="430" class="k">bought − sold = net, every row</text>
 <text x="678" y="448" class="k">days add up to the month total</text>
@@ -156,6 +156,9 @@
 <text x="678" y="484" class="k">no future data in any test</text>
 <text x="678" y="502" class="k">verdict only when the 90% range</text>
 <text x="678" y="520" class="k">  is clearly above / below usual</text>
+<text x="678" y="552" class="tag" fill="#22c55e">● UPDATES</text>
+<text x="678" y="572" class="k">new version: ⬆ icon in the app</text>
+<text x="678" y="590" class="k">one click · data kept · rollback</text>
 <text x="678" y="702" class="s"><tspan fill="#38bdf8">●</tspan> password · accounts · logs</text>
 <path d="M751.0,718 V730" class="wire" stroke="#f472b6" stroke-opacity=".55"/>
 <path d="M831.0,730 V718" class="wire" stroke="#f472b6" stroke-opacity=".55"/>
@@ -180,11 +183,12 @@
 <text x="978" y="266" class="s">news · breaking bar · portfolio</text>
 <rect x="982" y="300" width="150" height="96" rx="6" fill="#0d1620" stroke="#3b4a57"/><rect x="992" y="310" width="60" height="9" rx="3" fill="#22c55e" opacity=".85" class="scan"/><rect x="992" y="326" width="130" height="7" rx="3" fill="#2a3a47"/><rect x="992" y="339" width="100" height="7" rx="3" fill="#2a3a47"/><rect x="992" y="352" width="40" height="30" rx="3" fill="#22c55e" opacity=".35"/><rect x="1037" y="352" width="40" height="30" rx="3" fill="#ef4444" opacity=".35"/><rect x="1082" y="352" width="40" height="30" rx="3" fill="#22c55e" opacity=".55"/><rect x="974" y="396" width="166" height="8" rx="4" fill="#3b4a57"/>
 <rect x="1152" y="306" width="40" height="80" rx="8" fill="#0d1620" stroke="#3b4a57"/><rect x="1159" y="316" width="26" height="8" rx="3" fill="#ef4444" class="blink"/><circle cx="1172" cy="348" r="10" fill="none" stroke="#22c55e" stroke-width="3" stroke-dasharray="40 30" class="blink"/>
-<text x="978" y="450" class="s"><tspan fill="#22c55e">●</tspan> laptop: double-click EquityLens</text>
-<text x="978" y="472" class="s"><tspan fill="#22c55e">●</tspan> phone: scan the QR in Settings</text>
-<text x="978" y="494" class="s"><tspan fill="#22c55e">●</tspan> cloud: 24×7, with a password</text>
-<text x="978" y="516" class="s"><tspan fill="#22c55e">●</tspan> brokers are read-only: no orders</text>
-<text x="978" y="538" class="s"><tspan fill="#22c55e">●</tspan> first run downloads history by itself</text>
+<text x="978" y="450" class="s"><tspan fill="#22c55e">●</tspan> Windows: one installer</text>
+<text x="978" y="472" class="s"><tspan fill="#22c55e">●</tspan> Mac / Linux: ./start.sh</text>
+<text x="978" y="494" class="s"><tspan fill="#22c55e">●</tspan> phone: scan the QR in Settings</text>
+<text x="978" y="516" class="s"><tspan fill="#22c55e">●</tspan> cloud: 24×7, with a password</text>
+<text x="978" y="538" class="s"><tspan fill="#22c55e">●</tspan> brokers are read-only: no orders</text>
+<text x="978" y="560" class="s"><tspan fill="#22c55e">●</tspan> ⬆ updates itself in one click</text>
 <path d="M922,658 C941.0,658 941.0,760 960,760" class="wire" stroke="#38bdf8" stroke-opacity="0.55"/><path d="M922,658 C941.0,658 941.0,760 960,760" class="flow" stroke="#38bdf8" style="animation-duration:1.6s"/><circle r="4.5" fill="#38bdf8" style="color:#38bdf8" class="dot"><animateMotion dur="1.6s" begin="1.13s" repeatCount="indefinite" path="M922,658 C941.0,658 941.0,760 960,760"/></circle>
 <rect x="960" y="716" width="250" height="120" rx="14" fill="#38bdf8" fill-opacity=".10" stroke="#38bdf8" stroke-opacity=".75" stroke-width="1.6"/>
 <circle cx="982" cy="740" r="10" fill="#38bdf8"/><text x="982" y="744.5" class="num">5</text>

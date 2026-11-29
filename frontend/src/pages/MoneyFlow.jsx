@@ -128,7 +128,7 @@ export default function MoneyFlow() {
                 <button key={g.name} className="mf-row" onClick={() => setOpen(g.name)}>
                   <span className="muted" style={{ width: 18 }}>{k + 1}</span>
                   <span className="grow" style={{ minWidth: 0 }}><b className="ellip" style={{ display: 'block' }}>{g.name}</b><small style={{ color: tone(g.net) }}>{label(g)} · {g.n} stocks</small></span>
-                  <span className={`mf-score ${g.score >= 60 ? 'g' : g.score <= 40 ? 'r' : ''}`}>{g.score ?? '—'}</span>
+                  <span className={`mf-score ${g.score >= 60 ? 'g' : g.score <= 40 ? 'r' : ''}`} title="Flow score out of 100"><b>{g.score ?? '—'}</b><i><u style={{ width: `${Math.max(0, Math.min(100, g.score || 0))}%` }} /></i></span>
                   <span style={{ minWidth: 92, textAlign: 'right', color: tone(g.net), fontWeight: 700 }}>{rank === 'score' || rank === 'net' ? money(g.net) : rank === 'rvol' ? (ok(g.rvol) ? `${num(g.rvol, 2)}×` : '—') : signed(g[rank], 1, '%')}</span>
                 </button>
               ))}
@@ -144,7 +144,7 @@ export default function MoneyFlow() {
               <tbody>{groups.map((g) => (
                 <tr key={g.name} onClick={() => setOpen(g.name)} style={{ cursor: 'pointer' }}>
                   <td style={{ textAlign: 'left' }}><b>{g.name}</b><div className="small" style={{ color: tone(g.net) }}>{label(g)}</div></td>
-                  <td><span className={`mf-score ${g.score >= 60 ? 'g' : g.score <= 40 ? 'r' : ''}`}>{g.score ?? '—'}</span></td>
+                  <td><span className={`mf-score ${g.score >= 60 ? 'g' : g.score <= 40 ? 'r' : ''}`} title="Flow score out of 100"><b>{g.score ?? '—'}</b><i><u style={{ width: `${Math.max(0, Math.min(100, g.score || 0))}%` }} /></i></span></td>
                   <td style={{ color: tone(g.net) }}>{money(g.net)}</td><td>{ok(g.rvol) ? `${num(g.rvol, 2)}×` : '—'}</td>
                   {['r1w', 'r1m', 'r3m', 'r6m'].map((k) => <td key={k} style={{ color: tone(g[k]) }}>{signed(g[k], 1, '%')}</td>)}
                   <td>{g.n}</td>

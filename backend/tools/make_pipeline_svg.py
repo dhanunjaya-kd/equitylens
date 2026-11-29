@@ -70,8 +70,8 @@ mid = [r + RH / 2 for r in rows]
 FX, FW, AX, AW = 30, 250, 330, 262
 
 fetch = [
-    ("Fundamentals", ["10+ years of financials", "screener.in · SEC EDGAR", "shareholding · documents"]),
-    ("Prices", ["daily prices and indices", "Yahoo Finance", "52-week, volume, returns"]),
+    ("Fundamentals", ["10+ years of financials", "screener.in · SEC EDGAR", "re-read only on new results"]),
+    ("Prices", ["India + US stocks of $300M+", "Yahoo Finance · kept on disk", "52-week, volume, returns"]),
     ("Exchange files", ["NSE bhavcopy · deals · insider", "F&O positions · surveillance", "company filings · SEC 8-K"]),
     ("Flows + regulators", ["NSE FII / DII · NSDL · CDSL", "SEBI mutual funds · CFTC", "RBI · Fed · MoSPI dates"]),
     ("News feeds", ["ET · Mint · The Hindu · BS", "Moneycontrol · BusinessLine", "CNBC · MarketWatch · Bloomberg"]),
@@ -112,8 +112,9 @@ A(f'<g><path d="M{cx-78},{cy} v58 a78,14 0 0 0 156,0 v-58" fill="#0f2230" stroke
   f'<ellipse cx="{cx}" cy="{cy}" rx="78" ry="14" fill="#13293a" stroke="{SKY}" stroke-opacity=".7"/>'
   f'<text x="{cx}" y="{cy+34}" class="t" text-anchor="middle" style="font-size:14px">SQLite store</text>'
   f'<text x="{cx}" y="{cy+52}" class="s" text-anchor="middle">reports · rankings · history</text></g>')
-sec = [("BACKGROUND JOBS", SKY, ["one-time history downloads", "news + breaking every 5 min", "FII / DII each evening", "long backtests, with progress"]),
-       ("EVIDENCE CHECKS", VIOLET, ["bought − sold = net, every row", "days add up to the month total", "sectors add up to the total", "no future data in any test", "verdict only when the 90% range", "  is clearly above / below usual"])]
+sec = [("SCANS", SKY, ["once after each market close", "weekends, holidays: no re-runs", "only new results re-read", "news + breaking every 5 min"]),
+       ("EVIDENCE CHECKS", VIOLET, ["bought − sold = net, every row", "days add up to the month total", "sectors add up to the total", "no future data in any test", "verdict only when the 90% range", "  is clearly above / below usual"]),
+       ("UPDATES", GREEN, ["new version: ⬆ icon in the app", "one click · data kept · rollback"])]
 y = cy + 92
 for head, c, lines in sec:
     A(f'<text x="{SX+18}" y="{y}" class="tag" fill="{c}">● {head}</text>')
@@ -154,7 +155,7 @@ px_, py_ = APX + 192, ly + 6
 A(f'<rect x="{px_}" y="{py_}" width="40" height="80" rx="8" fill="#0d1620" stroke="#3b4a57"/>'
   f'<rect x="{px_+7}" y="{py_+10}" width="26" height="8" rx="3" fill="#ef4444" class="blink"/>'
   f'<circle cx="{px_+20}" cy="{py_+42}" r="10" fill="none" stroke="{GREEN}" stroke-width="3" stroke-dasharray="40 30" class="blink"/>')
-for j, l in enumerate(["laptop: double-click EquityLens", "phone: scan the QR in Settings", "cloud: 24×7, with a password", "brokers are read-only: no orders", "first run downloads history by itself"]):
+for j, l in enumerate(["Windows: one installer", "Mac / Linux: ./start.sh", "phone: scan the QR in Settings", "cloud: 24×7, with a password", "brokers are read-only: no orders", "⬆ updates itself in one click"]):
     A(f'<text x="{APX+18}" y="{APY+290+j*22}" class="s"><tspan fill="{GREEN}">●</tspan> {e(l)}</text>')
 
 # Telegram

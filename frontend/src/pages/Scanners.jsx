@@ -155,6 +155,17 @@ function ScanCard({ r, mk, unit, unitL, rec, parts }) {
   )
 }
 
+// each category its own icon and accent (EquityLens look)
+const GROUP_LOOK = (label = '') => {
+  const l = label.toLowerCase()
+  if (l.includes('pattern')) return ['📐', 'a']
+  if (l.includes('volume')) return ['📊', 'b']
+  if (l.includes('trend') || l.includes('strength')) return ['📈', 'c']
+  if (l.includes('breakout')) return ['🚀', 'd']
+  if (l.includes('result')) return ['🧾', 'e']
+  return ['🔎', 'a']
+}
+
 export default function Scanners() {
   const mk = getMarket()
   const [univ] = useUniv()
@@ -225,8 +236,8 @@ export default function Scanners() {
       {d && (
         <div className="scan-menu">
           {d.groups.map((g) => (
-            <div key={g.key} className="card scan-group">
-              <div className="small muted" style={{ letterSpacing: '.05em', textTransform: 'uppercase', marginBottom: 6 }}>{g.label}</div>
+            <div key={g.key} className={`card scan-group sg-${GROUP_LOOK(g.label)[1]}`}>
+              <div className="scan-group-head"><span className="sg-ic">{GROUP_LOOK(g.label)[0]}</span>{g.label}</div>
               {g.items.map((k) => (
                 <button key={k} className={`scan-item ${sel.includes(k) ? 'on' : ''}`} onClick={() => toggle(k)} title={rules[k]?.rule}>
                   <span><b>{rules[k]?.name}</b><small>{rules[k]?.short}</small></span><span className="scan-n">{counts[k] || 0}</span>
