@@ -340,7 +340,8 @@ def _restart_server():
     """Start a fresh run.py that waits for the port, then end this one (the same hand-over as after a git pull)."""
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen([sys.executable, str(BACKEND / "run.py"), "--wait-port"], cwd=str(BACKEND),
-                     creationflags=flags, close_fds=True)
+                     creationflags=flags, close_fds=True,
+                             start_new_session=os.name != "nt")   # Mac/Linux: keep running after this process ends
     os._exit(0)
 
 

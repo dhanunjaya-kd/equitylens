@@ -99,7 +99,8 @@ def watch_for_updates(log: logging.Logger, every: int = 15) -> None:
             log.info("code changed on disk - restarting with the new version")
             flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             subprocess.Popen([sys.executable, os.path.abspath(__file__), "--wait-port"], cwd=HERE,
-                             creationflags=flags, close_fds=True)
+                             creationflags=flags, close_fds=True,
+                             start_new_session=os.name != "nt")   # Mac/Linux: keep running after this process ends
             os._exit(0)
 
 

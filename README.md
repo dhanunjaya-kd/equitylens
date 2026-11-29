@@ -19,7 +19,7 @@
 
 **Search a company and get a complete report in seconds: a clear verdict, the reasons behind it, the risks,<br/>what the chart says next, and what has to go right over the next 3, 5 and 10 years.**
 
-**[⬇️ Download for Windows](https://github.com/dhanunjaya-kd/equitylens/releases/latest)**
+**[⬇️ Download for Windows](https://github.com/dhanunjaya-kd/equitylens/releases/latest)** · **[🍎 Mac / 🐧 Linux: 3 commands](#mac-linux)**
 
 [What it does](#-what-it-does) · [Download & install](#download) · [Updates](#updates) · [Scans](#scans) · [What's new](#-whats-new) · [Video](#-walkthrough-video) · [Screenshots](#-screenshots) · [Features](#-features) · [Run from source](#-getting-started) · [How it works](#-how-it-works) · [Data sources](#-data-sources)
 
@@ -63,6 +63,8 @@ It runs on your own laptop, works on your phone, and needs **no paid data and no
 > ### 👉 https://github.com/dhanunjaya-kd/equitylens/releases/latest
 > It always opens the newest version's download page. If they want to read about EquityLens first, send the project page instead: https://github.com/dhanunjaya-kd/equitylens. This README is shown there, and the download link is at the top.
 
+**Windows** (steps below) uses an installer. **Mac and Linux** use 3 commands: see **[🍎 Mac and 🐧 Linux](#mac-linux)**.
+
 **You need:** a Windows 10 or 11 laptop (64-bit) and an internet connection. Nothing else: the installer brings its own Python, the server and the app. No commands, no Git, no paid data.
 
 ### Step 1 · Download the installer
@@ -91,6 +93,34 @@ An **EquityLens** icon is added to the Desktop and the Start menu. No admin righ
 EquityLens opens in its own window. While you look around, the first scans start by themselves in the background: market prices, IPO lists and the Top Picks scans for India and the US. The ring in the top bar shows how far they are, and pages fill in as they finish. You can keep using the app meanwhile. The first run is the longest one, because it downloads years of prices and every company's financials once; later runs only fetch what changed (see [Scans](#scans)).
 
 <img src="docs/screenshots/install/home_india.png" alt="EquityLens home, India" width="90%"/>
+
+<a id="mac-linux"></a>
+
+### 🍎 Mac and 🐧 Linux (with commands)
+
+There's no Mac or Linux installer; EquityLens runs from the code with one script. Open **Terminal** and run:
+
+```bash
+# 1. Once: Python 3.11+ and git
+#    Mac:   brew install python@3.12 git        (no Homebrew? get Python from https://www.python.org/downloads/ and run: xcode-select --install)
+#    Linux: sudo apt install python3 python3-venv git      (Fedora: sudo dnf install python3 git)
+
+# 2. Get EquityLens
+git clone https://github.com/dhanunjaya-kd/equitylens
+cd equitylens
+
+# 3. Start it (the first time it sets itself up, 1-3 minutes), then it opens in your browser
+./start.sh
+```
+
+| Command (inside the `equitylens` folder) | What it does |
+|---|---|
+| `./start.sh` | Starts EquityLens in the background and opens http://localhost:8600. Already running? Just opens it |
+| `./start.sh stop` | Stops it |
+| `./start.sh log` | Shows the live log (Ctrl+C leaves the log; EquityLens keeps running) |
+| `./start.sh fg` | Runs it in the terminal instead (Ctrl+C stops it) |
+
+**Updates on Mac and Linux:** the same **⬆ Update** icon and **⚙️ Settings → App version & updates** appear when there's a new version: click **Update & restart** and EquityLens updates its folder from GitHub, installs any new Python packages and restarts by itself. (By hand instead: `git pull`, then `./start.sh`.) After a restart of the computer, run `./start.sh` again.
 
 ### Step 4 · For US stocks: add your name and email for SEC
 
@@ -124,7 +154,7 @@ EquityLens checks GitHub when it starts and every hour. An update is downloaded 
 
 Push to `main`. GitHub Actions gives the push the next version number (`v1.0.0`, `v1.0.1`, …), builds and tests the installer and the update ZIP on Windows, and publishes both on [Releases](https://github.com/dhanunjaya-kd/equitylens/releases). Every installed EquityLens sees it within the hour (or at once with **Check for updates**). A stable tag pushed by hand (for example `v1.4.0`) publishes that version instead.
 
-Running EquityLens from a Git folder (`git clone` + `EquityLens.vbs`) also updates in-app: it compares the folder with GitHub and, on **Update & restart**, fast-forwards it, installs new Python packages if `requirements.txt` changed, and restarts. If you edited a file that the update also changes, it stops and names the file instead of overwriting it.
+Running EquityLens from a Git folder (`git clone` + `EquityLens.vbs` on Windows, `./start.sh` on Mac / Linux) also updates in-app: it compares the folder with GitHub and, on **Update & restart**, fast-forwards it, installs new Python packages if `requirements.txt` changed, and restarts. If you edited a file that the update also changes, it stops and names the file instead of overwriting it.
 </details>
 
 ---
@@ -823,8 +853,10 @@ Then pick how you like to start it:
 
 With no window there is nowhere for messages to appear, so everything goes to **`backend/data/logs/equitylens.log`** (kept to 4 × 2 MB). Open **⚙️ Settings → 🧾 Logs** to read it in the app. Set `EQL_OPEN=browser` in `backend/.env` to open a normal browser tab instead of an app window.
 
+**Mac / Linux:** `./start.sh` does all of the below by itself (see [🍎 Mac and 🐧 Linux](#mac-linux)).
+
 <details>
-<summary><b>Manual setup (macOS / Linux, or step by step)</b></summary>
+<summary><b>Manual setup (step by step)</b></summary>
 
 ```bash
 cd backend
