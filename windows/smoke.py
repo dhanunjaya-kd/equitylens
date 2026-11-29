@@ -32,8 +32,13 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "EquityLens smoke"
         setup = Path("dist/EquityLens-Setup-x64.exe").resolve()
-        subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", f"/DIR={root}"],
-                       check=True, timeout=180)
+        log = Path(tmp) / "install.log"
+        result = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+                                 f"/LOG={log}", f"/DIR={root}"], timeout=180)
+        if result.returncode:
+            if log.exists():
+                print(log.read_text(encoding="utf-8-sig", errors="replace")[-6000:])
+            result.check_returncode()
         tag = (root / "current.txt").read_text().strip()
         old = root / "versions" / tag
         target = "v" + tag[1:].rsplit(".", 1)[0] + "." + str(int(tag.split(".")[-1]) + 1)

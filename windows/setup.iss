@@ -40,7 +40,9 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PageID = Legacy.ID) and FileExists(ExpandConstant('{app}\profile.txt'));
+  Result := False;
+  if PageID = Legacy.ID then
+    Result := FileExists(AddBackslash(WizardDirValue) + 'profile.txt');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
