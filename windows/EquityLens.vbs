@@ -10,4 +10,9 @@ Set rx = New RegExp
 rx.Pattern = "^v[0-9]+\.[0-9]+\.[0-9]+$"
 If Not rx.Test(tag) Then WScript.Quit 1
 base = root & "\versions\" & tag
-sh.Run """" & base & "\runtime\pythonw.exe"" """ & base & "\backend\desktop_runtime.py"" open", 0, False
+Dim action
+action = "open"
+If WScript.Arguments.Count > 0 Then
+  If LCase(WScript.Arguments(0)) = "/background" Then action = "background"
+End If
+sh.Run """" & base & "\runtime\pythonw.exe"" """ & base & "\backend\desktop_runtime.py"" " & action, 0, False

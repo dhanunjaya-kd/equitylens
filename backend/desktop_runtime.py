@@ -130,7 +130,7 @@ def switch(old, new, port):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("open", "switch"))
+    parser.add_argument("action", choices=("open", "background", "switch"))
     parser.add_argument("target", nargs="?")
     parser.add_argument("--parent-pid", type=int)
     args = parser.parse_args()
@@ -150,7 +150,8 @@ def main():
                     if sock.connect_ex(("127.0.0.1", port)) == 0:
                         raise RuntimeError(f"Port {port} is occupied. Stop the older EquityLens server and reopen the desktop shortcut.")
                 start(tag, port)
-            open_window(port)
+            if args.action == "open":
+                open_window(port)
 
 
 def wait_for_parent(pid):
