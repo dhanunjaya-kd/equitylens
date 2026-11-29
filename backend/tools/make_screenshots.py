@@ -91,9 +91,10 @@ def shots(ind: str, us: str) -> list:
 def settle(pg) -> None:
     pg.wait_for_timeout(3000)
     try:                                   # nothing on screen may still say "Loading…"
-        pg.wait_for_function("() => !/Loading/.test(document.querySelector('main')?.innerText || '')", timeout=45000)
+        pg.wait_for_function("() => !/Loading|Reading NSE|Refreshing/.test(document.querySelector('main')?.innerText || '')",
+                             timeout=90000)
     except Exception:  # noqa: BLE001
-        log("    (still loading after 45 s, captured as is)")
+        log("    (still loading after 90 s, captured as is)")
     pg.wait_for_timeout(1000)
 
 
