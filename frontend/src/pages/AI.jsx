@@ -5,6 +5,7 @@ import Automation from '../components/Automation'
 import { sourcesShown, setSourcesShown } from '../util'
 import TelegramCard from '../components/TelegramCard'
 import SecIdentity from '../components/SecIdentity'
+import AppUpdates from '../components/AppUpdates'
 import { BreakingSoundCard } from '../components/BreakingBar'
 import { useEffect, useRef, useState } from 'react'
 import { Badge } from '../components/ui'
@@ -358,7 +359,7 @@ export function Settings() {
       </div>
       <AccountsCard />
       <BreakingSoundCard />
-      {(!me() || me().role === 'owner') && <><SecurityVaultCard /><Automation /><SecIdentity /><TelegramCard /><DataChecks /><PhoneCard /><LogsCard /></>}
+      {(!me() || me().role === 'owner') && <><AppUpdates /><SecurityVaultCard /><Automation /><SecIdentity /><TelegramCard /><DataChecks /><PhoneCard /><LogsCard /></>}
     </>
   )
 }

@@ -62,6 +62,17 @@ class DeskTests(unittest.TestCase):
                     self.assertFalse(another)
             self.assertEqual(updates.in_flight, 0)
 
+    def test_check_now_asks_github_right_away(self):
+        started = []
+        with patch.object(updates, "current", return_value="v1.0.4"), patch.object(
+                updates.threading, "Thread", side_effect=lambda target, args=(), daemon=None: type(
+                    "T", (), {"start": lambda self: started.append(args)})()), patch.dict(updates.snapshot, {"phase": "idle"}):
+            updates.next_check = updates.time.monotonic() + 3600       # next hourly check is far away
+            got = updates.check_now()
+        self.assertEqual(started, [("v1.0.4",)])
+        self.assertEqual(got["phase"], "checking")
+        self.assertEqual(got["installed"], "v1.0.4")
+
     def test_update_pauses_scans_and_never_waits_for_them(self):
         events = []
         with patch.object(updates, "scans_running", return_value=True), patch.object(

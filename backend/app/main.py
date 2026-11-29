@@ -351,6 +351,12 @@ def desktop_update(request: Request):
     return desktop_updates.status()
 
 
+@app.post("/api/desktop-update/check")
+def desktop_update_check(request: Request):
+    _desktop_owner(request)
+    return desktop_updates.check_now()
+
+
 @app.post("/api/desktop-update/apply")
 def desktop_update_apply(request: Request):
     _desktop_owner(request)

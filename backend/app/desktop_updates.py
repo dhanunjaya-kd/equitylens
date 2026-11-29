@@ -147,12 +147,12 @@ def check(installed):
     try:
         reply = requests.get(LATEST, timeout=(5, 15), headers={"Accept": "application/vnd.github+json"})
         if reply.status_code == 404:
-            set_state("idle")
+            set_state("idle", checked=time.time())
             return
         reply.raise_for_status()
         candidate = release(reply.json(), installed)
         if not candidate:
-            set_state("idle")
+            set_state("idle", checked=time.time())
             return
         set_state("downloading", target=candidate[0])
         stage(*candidate)
@@ -160,7 +160,16 @@ def check(installed):
     except Exception as exc:
         with lock:
             next_check = time.monotonic() + 300
-            set_state("error", message=str(exc))
+            set_state("error", message=str(exc), checked=time.time())
+
+
+def check_now():
+    """Settings -> App version & updates -> Check for updates: ask GitHub right away instead of within the hour."""
+    global next_check
+    with lock:
+        if snapshot.get("phase") in ("idle", "error", None):
+            next_check = 0
+    return status()
 
 
 def scans_running():
@@ -318,6 +327,10 @@ def git_status():
                 set_state("checking", mode="git")
             threading.Thread(target=git_check, daemon=True).start()
         result = dict(snapshot, mode="git")
+    try:
+        result["installed"] = "commit " + _git("rev-parse", "--short", "HEAD", timeout=10)
+    except Exception:  # noqa: BLE001
+        pass
     if result["phase"] == "ready":
         result["busy"] = scans_running()
     return result
