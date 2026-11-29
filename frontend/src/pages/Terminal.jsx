@@ -5,6 +5,7 @@ import { api, getMarket, num, ok, saveLocal, signed } from '../util'
 import { chime } from '../components/BreakingBar'
 import { INDICATORS, BY_ID, calc as icalc } from '../indicators'
 import IndicatorPicker, { addRecent } from '../components/IndicatorPicker'
+import { RunningCard } from '../components/Automation'
 import { TOOL, TOOL_GROUPS, drawShapes, hitTest } from '../components/drawing'
 
 // Live terminal: a screen, no orders. NSE stocks, index options, stock F&O, US stocks.
@@ -741,6 +742,7 @@ export default function Terminal() {
         </div>
         <button className="btn small" onClick={goAlerts}>🔔 Quick Alert</button>
       </div>
+      <RunningCard />
       <Stats sym={sym} q={q} t={nseq?.trade} y={!q ? yq : null} />
       <div className="term-grid">
         <div className="card term-watch">

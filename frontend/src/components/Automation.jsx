@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ago, api, go } from '../util'
 import { post } from './EntryCard'
+import ScanBreak, { scanBenefit } from './ScanBreak'
 
 const toScans = () => { go('settings'); setTimeout(() => document.getElementById('scans')?.scrollIntoView({ behavior: 'smooth' }), 500) }
 const mins = (s) => (s == null ? null : s < 90 ? `~${Math.max(1, Math.round(s))} s left` : s < 5400 ? `~${Math.round(s / 60)} min left` : `~${Math.round(s / 3600)} h left`)
@@ -28,12 +29,12 @@ function Status({ t }) {
 // Owner-only: every scan EquityLens runs, each with Auto / Manual, Run now, progress and last run; plus all of them together.
 export default function Automation() {
   const [st, setSt] = useState(null)
+  const [playing, setPlaying] = useState(false)
   const [err, setErr] = useState('')
   const load = () => api('/api/automation').then((x) => { setSt(x); setErr('') }).catch((e) => setErr(e.message))
   useEffect(() => { load(); const t = setInterval(load, 5000); return () => clearInterval(t) }, [])
   const act = (url) => post(url).then(setSt).catch((e) => setErr(e.message))
-  if (err) return <div className="card small muted">Scans: {err}</div>
-  if (!st) return null
+  if (!st) return err ? <div className="card small muted">Scans: {err}</div> : null
   const o = st.overall
   return (
     <div className="card" id="scans">
@@ -48,6 +49,7 @@ export default function Automation() {
           ? 'Auto: when the app opens, and every minute while it runs, each scan that is switched on and out of date starts by itself. Heavy scans run one at a time (the rest wait in the queue); light ones run alongside.'
           : 'Manual: nothing starts by itself, not even when you open a page. Press Run now on a scan, or Run all.'}
       </p>
+      {err && <p className="small" role="status">Could not refresh scan status. {err}</p>}
       <div className="scan-all">
         <div className="grow" style={{ minWidth: 0 }}>
           <b>All scans together</b>
@@ -59,12 +61,13 @@ export default function Automation() {
         </div>
         <button className="btn primary small" onClick={() => act('/api/automation/run-all')}>▶ Run all</button>
       </div>
+      <ScanBreak active={o.running > 0 || o.queued > 0} tasks={st.tasks.filter((t) => t.running)} playing={playing} setPlaying={setPlaying} unavailable={Boolean(err)} />
       <div className="tbl-wrap"><table className="tbl auto-tbl"><thead><tr>
         <th style={{ textAlign: 'left' }}>Scan</th><th>Auto</th><th style={{ textAlign: 'left', minWidth: 190 }}>Status</th><th style={{ textAlign: 'left' }}>Last run</th><th />
       </tr></thead><tbody>
         {st.tasks.map((t) => (
           <tr key={t.id}>
-            <td style={{ textAlign: 'left', whiteSpace: 'normal' }}><b>{t.name}</b>{t.heavy && <span className="small muted"> · heavy</span>}<div className="small muted">{t.fills}</div></td>
+            <td style={{ textAlign: 'left', whiteSpace: 'normal' }}><b>{t.name}</b>{t.heavy && <span className="small muted"> · heavy</span>}<div className="small muted">{scanBenefit(t)}</div></td>
             <td><input type="checkbox" checked={t.enabled} onChange={(e) => act(`/api/automation/${t.id}?on=${e.target.checked}`)} aria-label={`Run ${t.name} automatically`} /></td>
             <td style={{ textAlign: 'left', whiteSpace: 'normal' }}><Status t={t} /></td>
             <td style={{ textAlign: 'left' }} className="small">{t.last ? ago(t.last) : t.last_date || '—'}</td>
@@ -115,6 +118,7 @@ export function ScanIndicator() {
 // Home dashboard: what is running now (hidden when nothing runs).
 export function RunningCard() {
   const [r, setR] = useState(null)
+  const [playing, setPlaying] = useState(false)
   useEffect(() => {
     let stop = false
     const load = () => api('/api/automation/running').then((x) => !stop && setR(x)).catch(() => !stop && setR(null))
@@ -122,17 +126,20 @@ export function RunningCard() {
     const t = setInterval(load, 8000)
     return () => { stop = true; clearInterval(t) }
   }, [])
-  if (!r || (!r.running.length && !r.queued.length)) return null
+  const active = Boolean(r?.running.length || r?.queued.length)
+  if (!active && !playing) return null
   return (
     <div className="card running-card">
-      <div className="row between"><b><span className="scan-spin" /> Running now</b><button className="btn small" onClick={toScans}>All scans</button></div>
-      {r.running.map((x) => (
+      {active && <div className="row between"><b>{r.running.length > 0 ? <><span className="scan-spin" /> Running now</> : 'Scans queued'}</b><button className="btn small" onClick={toScans}>All scans</button></div>}
+      {r?.running.map((x) => (
         <div key={x.id} style={{ marginTop: 8 }}>
           <div className="row between small"><span>{x.name}</span><span className="muted">{x.progress?.total ? `${x.progress.done} / ${x.progress.total}` : 'running'}{x.eta_s ? ` · ${mins(x.eta_s)}` : ''}</span></div>
           <Bar done={x.progress?.done} total={x.progress?.total} />
+          <div className="small muted">{scanBenefit(x)}</div>
         </div>
       ))}
-      {r.queued.length > 0 && <div className="small muted" style={{ marginTop: 8 }}>Next in the queue: {r.queued.join(', ')}</div>}
+      {r?.queued.length > 0 && <div className="small muted" style={{ marginTop: 8 }}>Next in the queue: {r.queued.join(', ')}</div>}
+      <ScanBreak active={active} tasks={r?.running || []} playing={playing} setPlaying={setPlaying} unavailable={!r} />
     </div>
   )
 }
