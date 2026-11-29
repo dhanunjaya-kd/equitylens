@@ -8,15 +8,18 @@ Mode
     is pressed (those go through the same queue).
   Any single scan can also be switched off (it then runs only when asked).
 
-When each scan is out of date
-  * Market prices (India / US): Market Movers' own rule - a market close since the last load, 15 min old in market
-    hours, older than 6 h, or saved before scanners existed.
+When each scan is out of date: ONCE PER MARKET SESSION (sessions.py)
+  A scan is due only when a market session has finished since it last ran: NIFTY's (India) or the S&P 500's (US)
+  own daily candle for that day exists and the day has settled (India 15:50 IST, US 03:00 IST next morning).
+  So the first opening after a close runs it once; every later opening - the rest of the evening, Saturday,
+  Sunday, an exchange holiday, the next morning and the market hours - shows the saved values and starts
+  nothing. The next run comes after the next real close. News, breaking, Pre-market and FII / DII keep their
+  own schedules (they are not scans).
+  * Market prices (India / US), IPO lists, IPO 2-year history, US stock list: saved before the latest close.
   * NSE classification: stocks in the price list whose NSE classification / issued shares are missing or due.
-  * IPO lists: every 15 minutes on weekdays 09:00-17:30 IST (and once if never loaded).
-  * IPO 2-year history (India / US): older than 12 hours.
-  * US stock list (Nasdaq): older than 4 hours.
-  * Top Picks scan: India - the latest weekday 19:30 IST has passed since the last scan; US - the latest Tue-Sat
-    07:00 IST (after a US close). So a laptop opened late catches up with the scan it missed.
+  * Top Picks scan (India: NIFTY 500; US: every listed stock with market cap >= config.US_MIN_CAP $ M): no
+    scan has FINISHED since the latest close. A scan cut short by closing the app runs again on the next
+    opening and goes quickly through the companies it already fetched (it resumes, it does not start over).
     Never while an entry backtest runs (both use screener.in).
   * Data checks: after each month end, outside market hours (jobs.py).
 Nothing runs in demo mode.
@@ -28,7 +31,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Optional
 
-from . import calendars, config, store
+from . import calendars, config, sessions, store
 
 IST = calendars.IST
 KEY = "AUTO::tasks"
@@ -45,10 +48,10 @@ JOBS = [
     ("ipo", "IPO lists (NSE, SEBI, Nasdaq)", "IPO pages, Home", False, True),
     ("ipo_hist_in", "IPO 2-year history · India", "IPO › Last 2 years, Lock-in calendar", True, True),
     ("scan_in", "Top Picks scan · NIFTY 500", "Top Picks, Screener, company scores", True, True),
-    ("prices_us", "Market prices · US", "US Market Movers, Scanners, Heatmap, Money flow", True, True),
+    ("prices_us", f"Market prices · US (≥ ${config.US_MIN_CAP:g}M)", "US Market Movers, Scanners, Chart patterns, Heatmap, Money flow", True, True),
     ("us_list", "US stock list (Nasdaq)", "All US view, US market caps", False, True),
     ("ipo_hist_us", "IPO 2-year history · US", "US IPO › Last 2 years", True, True),
-    ("scan_us", "Top Picks scan · S&P 500", "US Top Picks, Screener, company scores", True, True),
+    ("scan_us", f"Top Picks scan · US stocks ≥ ${config.US_MIN_CAP:g}M", "US Top Picks, Screener, company scores", True, True),
     ("levels", "Data check · support and resistance zones", "Price map tested record", True, True),
     ("entry", "Data check · entry decision record", "Entry card tested record", True, True),
 ]
@@ -118,28 +121,22 @@ def set_enabled(task: str, on: bool) -> dict:
 
 
 # ------------------------------------------------------------------ schedules
-def _last_slot(market: str, now: datetime) -> Optional[str]:
-    """Date of the latest scheduled Top Picks slot at or before `now` (IN: weekdays 19:30; US: Tue-Sat 07:00)."""
-    for back in range(0, 8):
-        d = now - timedelta(days=back)
-        if market == "IN":
-            ok = d.weekday() < 5 and (back > 0 or (now.hour, now.minute) >= (19, 30))
-        else:
-            ok = d.weekday() in (1, 2, 3, 4, 5) and (back > 0 or now.hour >= 7)
-        if ok:
-            return d.date().isoformat()
-    return None
+def scan_due(market: str, now: datetime, done_ts: Optional[float]) -> bool:
+    """Top Picks: no scan has finished since the latest finished market session closed."""
+    return not sessions.fresh(market, done_ts, now)
 
 
-def scan_due(market: str, now: datetime, last_day: Optional[str]) -> bool:
-    slot = _last_slot(market, now)
-    return slot is not None and (last_day or "") < slot
+def ipo_due(now: datetime, last_ts: float) -> bool:
+    """IPO lists: loaded before the latest NSE close (live bids during the day: the IPO page's own Refresh)."""
+    return not sessions.fresh("IN", last_ts or None, now)
 
 
-def ipo_due(now: datetime, last_ts: float, ts: float) -> bool:
-    if not last_ts:
-        return True
-    return now.weekday() < 5 and (9, 0) <= (now.hour, now.minute) <= (17, 30) and ts - last_ts >= 15 * 60
+def _since(market: str, now: datetime) -> str:
+    return "done for the " + sessions.describe(market, sessions.latest(market, now))
+
+
+def scan_done_ts(market: str) -> Optional[float]:
+    return store.stamp(f"SCANDONE::{market}")
 
 
 _sym_memo: dict = {}
@@ -190,7 +187,8 @@ def _state(job: str) -> dict:
 def _due(job: str, now: datetime, ts: float, s: dict) -> tuple[bool, str]:
     from . import ipo, jobs, movers, sectors, usuniverse
     if job.startswith("prices_"):
-        return (True, "out of date") if movers.is_stale(job[-2:].upper()) else (False, "up to date")
+        mk = job[-2:].upper()
+        return (True, "a market close since the last load") if movers.is_stale(mk) else (False, _since(mk, now))
     if job == "classify_in":
         syms = _price_symbols("IN")
         if not syms:
@@ -198,18 +196,27 @@ def _due(job: str, now: datetime, ts: float, s: dict) -> tuple[bool, str]:
         n = len(sectors.missing(syms))
         return (n > 0, f"{n} stocks to look up" if n else "all looked up")
     if job == "ipo":
-        return (True, "due") if ipo_due(now, s["last"].get("ipo_ts", 0), ts) else (False, "every 15 min, weekdays 09:00-17:30")
+        return (True, "a market close since the last load") if ipo_due(now, s["last"].get("ipo_ts", 0)) else (False, _since("IN", now))
     if job.startswith("ipo_hist_"):
-        t = _ts(f"IPO::HIST::{job[-2:].upper()}")
-        return (True, "older than 12 hours" if t else "never built") if not t or ts - t > ipo.HIST_TTL else (False, "up to date")
+        mk = job[-2:].upper()
+        t = _ts(f"IPO::HIST::{mk}")
+        if not t:
+            return True, "never built"
+        return (True, "a market close since the last build") if not sessions.fresh(mk, t, now) else (False, _since(mk, now))
     if job == "us_list":
         t = _ts("USUNIV::listed")
-        return (True, "older than 4 hours" if t else "never loaded") if not t or ts - t > usuniverse.TTL_LISTED else (False, "up to date")
+        if not t:
+            return True, "never loaded"
+        return (True, "a US close since the last load") if not sessions.fresh("US", t, now) else (False, _since("US", now))
     if job.startswith("scan_"):
         if jobs.status("entry").get("running"):
             return False, "waits for the entry backtest (both use screener.in)"
-        d = scan_due(job[-2:].upper(), now, s["last"].get(job))
-        return (True, "a scheduled scan is due") if d else (False, "done for the latest schedule")
+        mk = job[-2:].upper()
+        retry = store.stamp(f"SCANRETRY::{mk}")
+        if retry and ts - retry < 30 * 60 and scan_due(mk, now, scan_done_ts(mk)):
+            return False, "the stock list didn't load; trying again in a few minutes"
+        d = scan_due(mk, now, scan_done_ts(mk))
+        return (True, "a market close since the last finished scan") if d else (False, _since(mk, now))
     if job in ("levels", "entry"):
         d, why = jobs.due(job, now)
         if d and jobs._market_hours(now):
@@ -241,9 +248,11 @@ def _start(job: str, now: datetime, ts: float, s: dict) -> None:
         threading.Thread(target=run, daemon=True).start()
     elif job.startswith("scan_"):
         m = job[-2:].upper()
-        s["last"][job] = now.date().isoformat()
         s["last"][job + "_started"] = ts
-        service.start_scan(market=m, which="N500" if m == "IN" else "SP500")
+        if m == "IN":
+            service.start_scan(market="IN", which="N500", record_done=True)
+        else:
+            service.start_scan(market="US", which="ALL", min_cap=config.US_MIN_CAP, record_done=True)
     elif job in ("levels", "entry"):
         jobs.start(job)
 
@@ -386,7 +395,7 @@ def status() -> dict:
             due, why = _due(job, now, ts, s)
         except Exception as e:  # noqa: BLE001
             due, why = False, f"could not check: {e}"[:120]
-        last = _ts(last_keys[job]) if job in last_keys else s["last"].get(job + "_started")
+        last = _ts(last_keys[job]) if job in last_keys else (scan_done_ts(job[-2:].upper()) if job.startswith("scan_") else s["last"].get(job + "_started"))
         if job in ("levels", "entry"):
             from . import jobs
             last = None

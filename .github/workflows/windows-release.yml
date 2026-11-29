@@ -1,4 +1,6 @@
 name: Windows installer and updates
+# Every push to main publishes the next version (v1.0.0, v1.0.1, ...): installed apps see "Update & restart".
+# A stable tag pushed by hand (e.g. v1.4.0) publishes that version instead. Pull requests only build and test.
 on:
   pull_request:
     paths:
@@ -7,11 +9,44 @@ on:
       - 'backend/**'
       - 'frontend/**'
   push:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-release.yml'
+      - 'windows/**'
+      - 'backend/**'
+      - 'frontend/**'
     tags: ['v*.*.*']
 permissions:
   contents: read
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+      publish: ${{ steps.next.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: next
+        name: Work out the version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"; echo "publish=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+            echo "tag=v0.0.0" >> "$GITHUB_OUTPUT"; echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last=$(git tag --list 'v*.*.*' | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -V | tail -n1)
+          if [ -z "$last" ]; then next=v1.0.0; else
+            IFS=. read -r a b c <<< "${last#v}"; next="v$a.$b.$((c + 1))"; fi
+          echo "tag=$next" >> "$GITHUB_OUTPUT"; echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "Next version: $next"
   build:
+    needs: version
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -29,9 +64,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
       - name: Build both Windows packages
-        run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.0.0' }
-          ./windows/build.ps1 -Tag $tag
+        run: ./windows/build.ps1 -Tag '${{ needs.version.outputs.tag }}'
       - name: Test updater and installed application
         run: |
           & ./dist/payload/runtime/python.exe backend/tests/test_desktop_updates.py
@@ -45,8 +78,8 @@ jobs:
             dist/EquityLens-Windows-x64.zip
           if-no-files-found: error
   publish:
-    if: github.ref_type == 'tag'
-    needs: build
+    if: needs.version.outputs.publish == 'true'
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -57,6 +90,8 @@ jobs:
       - name: Publish the verified pair
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes EquityLens-Setup-x64.exe EquityLens-Windows-x64.zip
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then verify=--verify-tag; else verify="--target $GITHUB_SHA"; fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" $verify --draft --generate-notes --title "EquityLens $TAG" EquityLens-Setup-x64.exe EquityLens-Windows-x64.zip
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

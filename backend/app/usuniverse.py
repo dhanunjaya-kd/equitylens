@@ -123,8 +123,10 @@ def listed(refresh: bool = False) -> dict:
     """{"rows": [...], "updated", "sources": [{exchange, ok, count, error}]} for every listed US common stock / ADR."""
     key = "USUNIV::listed"
     hit = store.get_company(key)
-    if hit and not refresh and time.time() - hit[0] < TTL_LISTED:
-        return hit[1]
+    if hit and not refresh:
+        from . import sessions
+        if sessions.fresh("US", hit[0]):          # saved after the latest US close: nothing newer exists
+            return hit[1]
     if config.DEMO:
         return {"rows": [], "updated": None, "sources": [], "demo": True}
     with _lock:

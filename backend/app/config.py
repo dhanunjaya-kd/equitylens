@@ -35,6 +35,12 @@ SCAN_DELAY_SECONDS = float(os.getenv("EQL_SCAN_DELAY", "3.0"))
 # Skip a company in a scan if it was fetched within this many hours
 SCAN_REUSE_HOURS = float(os.getenv("EQL_SCAN_REUSE_HOURS", "72"))
 
+# US stocks with daily history (Market Movers, Scanners, Chart patterns) and the US Top Picks scan:
+# S&P 500 + Nasdaq-100 + every listed US stock whose Nasdaq-stated market cap is at least this many $ million
+US_MIN_CAP = float(os.getenv("EQL_US_MIN_CAP", "300"))
+# Seconds between US companies in a Top Picks scan (SEC allows 10 requests a second; each company is 2 SEC requests)
+US_SCAN_DELAY_SECONDS = float(os.getenv("EQL_US_SCAN_DELAY", "0.5"))
+
 REQUEST_TIMEOUT = float(os.getenv("EQL_TIMEOUT", "20"))
 
 # Assumptions used by the future-scenario model (all editable)

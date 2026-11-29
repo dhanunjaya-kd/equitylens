@@ -1,9 +1,18 @@
-"""Discover stable, published Windows releases and hand off to the local launcher."""
+"""Updates from inside the app.
+
+* Installed with EquityLens-Setup (versions folder): discover stable, published Windows releases (GitHub Releases,
+  sha256-checked) and hand off to the local launcher.
+* Running from a Git folder (git clone + start.bat / EquityLens.vbs): compare the folder with GitHub, list the new
+  changes, and on "Update & restart" fast-forward the folder (git merge --ff-only), install new Python packages
+  when requirements.txt changed, and restart the server with the new code. Nothing is overwritten that you
+  changed yourself: an update that would touch a file you edited stops and says which file.
+"""
 from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -149,7 +158,7 @@ def status():
     global next_check
     installed = current()
     if not installed:
-        return {"phase": "disabled"}
+        return git_status()
     with lock:
         if snapshot["phase"] in ("idle", "error") and time.monotonic() >= next_check:
             next_check = time.monotonic() + 3600
@@ -183,6 +192,8 @@ def handover(tag):
 
 def apply():
     global draining
+    if not current() and git_root():
+        return git_apply()
     with lock:
         if draining:
             return dict(snapshot)
@@ -192,4 +203,143 @@ def apply():
         draining = True
         set_state("waiting", target=tag)
         threading.Thread(target=handover, args=(tag,), daemon=True).start()
+        return dict(snapshot)
+
+
+# ------------------------------------------------------------------ Git folder
+GIT_EVERY = 3600            # look for new changes on GitHub hourly (and on the first status after start)
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def git_root():
+    """The folder holding .git when the app runs from a Git checkout (not the installed package), else None."""
+    if os.environ.get("EQL_PROFILE") or os.environ.get("EQL_NO_GIT_UPDATE") == "1":
+        return None
+    root = BACKEND.parent
+    if (root / ".git").exists() and shutil.which("git"):
+        return root
+    return None
+
+
+def _git(*args, timeout=90):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="echo", LC_ALL="C")
+    done = subprocess.run(["git", "-C", str(git_root()), *args], capture_output=True, text=True, timeout=timeout,
+                          env=env, creationflags=_NO_WINDOW)
+    if done.returncode:
+        raise RuntimeError((done.stderr or done.stdout or f"git {args[0]} failed").strip().splitlines()[-1][:300])
+    return done.stdout.strip()
+
+
+def _upstream():
+    branch = _git("rev-parse", "--abbrev-ref", "HEAD")
+    if branch == "HEAD":
+        raise RuntimeError("This folder is not on a branch, so it can't follow GitHub. Run: git checkout main")
+    try:
+        up = _git("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    except RuntimeError:
+        up = f"origin/{branch}"
+    remote, _, rbranch = up.partition("/")
+    return branch, remote, rbranch, up
+
+
+def git_check():
+    global next_check
+    try:
+        branch, remote, rbranch, up = _upstream()
+        _git("fetch", "--quiet", remote, rbranch, timeout=120)
+        behind = int(_git("rev-list", "--count", f"HEAD..{up}"))
+        ahead = int(_git("rev-list", "--count", f"{up}..HEAD"))
+        if not behind:
+            set_state("idle", mode="git", checked=time.time())
+            return
+        if ahead:
+            set_state("error", mode="git", message=f"This folder has {ahead} commit(s) that are not on GitHub, so it "
+                      "can't update by itself. Push them, or update with git yourself.")
+            return
+        log = _git("log", "--format=%h%x1f%s%x1f%cI", "-n", "30", f"HEAD..{up}")
+        commits = [dict(zip(("sha", "title", "date"), line.split("\x1f"))) for line in log.splitlines() if line]
+        changed = [f for f in _git("diff", "--name-only", "HEAD", up).splitlines() if f]
+        mine = [f for f in _git("diff", "--name-only", "HEAD").splitlines() if f]          # files edited here (staged or not)
+        clash = sorted(set(mine) & set(changed))
+        head = _git("rev-parse", "--short", up)
+        if clash:
+            set_state("error", mode="git", target=head, behind=behind, commits=commits,
+                      message="You changed files that this update also changes: " + ", ".join(clash[:5]) +
+                      ". Undo or commit them, then update.")
+            return
+        set_state("ready", mode="git", target=head, behind=behind, commits=commits, branch=branch,
+                  packages="backend/requirements.txt" in changed, checked=time.time())
+    except Exception as exc:  # noqa: BLE001 - offline, git missing: try again later
+        with lock:
+            next_check = time.monotonic() + 600
+        set_state("error", mode="git", message=f"Couldn't check GitHub for updates: {exc}"[:300])
+
+
+def git_status():
+    global next_check
+    if not git_root():
+        return {"phase": "disabled"}
+    with lock:
+        if snapshot["phase"] in ("idle", "error", "ready") and time.monotonic() >= next_check and not draining:
+            next_check = time.monotonic() + GIT_EVERY
+            if snapshot["phase"] != "ready":
+                set_state("checking", mode="git")
+            threading.Thread(target=git_check, daemon=True).start()
+        result = dict(snapshot, mode="git")
+    if result["phase"] == "ready":
+        result["busy"] = scans_running()
+    return result
+
+
+def _restart_server():
+    """Start a fresh run.py that waits for the port, then end this one (the same hand-over as after a git pull)."""
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([sys.executable, str(BACKEND / "run.py"), "--wait-port"], cwd=str(BACKEND),
+                     creationflags=flags, close_fds=True)
+    os._exit(0)
+
+
+def git_handover():
+    global draining
+    try:
+        while True:
+            with lock:
+                active = in_flight
+            if not active and not scans_running():
+                break
+            time.sleep(1)
+        set_state("installing", mode="git", target=snapshot.get("target"))
+        _, _, _, up = _upstream()
+        before = _git("rev-parse", "HEAD")
+        _git("merge", "--ff-only", up, timeout=180)
+        changed = _git("diff", "--name-only", before, "HEAD").splitlines()
+        if "backend/requirements.txt" in changed:
+            req = BACKEND / "requirements.txt"
+            done = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "-r", str(req)],
+                                  capture_output=True, text=True, timeout=900, creationflags=_NO_WINDOW)
+            if done.returncode:
+                raise RuntimeError("New code is in place but its packages did not install: " +
+                                   (done.stderr or done.stdout or "").strip()[-300:] + " Run start.bat once to finish.")
+            stamp = BACKEND / "venv" / "eql_req.txt"
+            if stamp.parent.exists():
+                shutil.copyfile(req, stamp)
+        set_state("restarting", mode="git", target=snapshot.get("target"))
+        time.sleep(1.5)                 # the page sees "Restarting…" before the server goes away
+        _restart_server()
+    except Exception as exc:  # noqa: BLE001
+        with lock:
+            draining = False
+        set_state("error", mode="git", message=str(exc)[:400])
+
+
+def git_apply():
+    global draining
+    with lock:
+        if draining:
+            return dict(snapshot)
+        if snapshot.get("phase") != "ready":
+            raise ValueError("The update is not ready.")
+        draining = True
+        set_state("waiting", **{k: v for k, v in snapshot.items() if k != "phase"})
+        threading.Thread(target=git_handover, daemon=True).start()
         return dict(snapshot)

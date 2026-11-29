@@ -371,8 +371,38 @@ def us_scan_list(which: str, min_cap: float = 0) -> tuple[list[dict], str]:
     return us.sp500_universe(download=True)
 
 
+FAIL_STREAK = 10          # this many failures in a row with the same reason: stop and show the reason
+
+
+def _reason(sym: str, e: Exception) -> str:
+    """The failure text without the ticker, so the same cause can be counted across companies."""
+    import re as _re
+    t = str(e) or type(e).__name__
+    bare = sym.replace("US:", "")
+    return _re.sub(rf"\b{_re.escape(bare)}\b", "…", t)[:240]
+
+
 def _scan_worker(limit: Optional[int], market: str = "IN", which: str = "N500", symbols: Optional[list] = None,
-                 min_cap: float = 0) -> None:
+                 min_cap: float = 0, record_done: bool = False) -> None:
+    try:
+        _scan_body(limit, market, which, symbols, min_cap)
+    except Exception as e:  # noqa: BLE001 - the stock list itself could not load
+        SCAN["stopped_reason"] = f"The stock list could not be loaded: {e}"[:300]
+        log.warning("scan could not start: %s", e)
+    finally:
+        finished = dict(market=market, universe=which, total=SCAN.get("total"), done=SCAN.get("done"),
+                        failed=SCAN.get("failed"), stopped=SCAN.get("stopped_reason"), errors=SCAN.get("errors", [])[-10:],
+                        source=SCAN.get("source"), started=SCAN.get("started_at"))
+        SCAN.update(running=False, current=None, finished_at=time.time(), stop=False)
+        if record_done and finished["total"]:     # the scheduled scan for this market session is done (or stopped on purpose)
+            store.put_company(f"SCANDONE::{market}", finished)
+        elif record_done:                          # the stock list did not load (offline?): try again in 30 minutes
+            store.put_company(f"SCANRETRY::{market}", {"why": finished["stopped"]})
+        store.put_company(f"SCANLAST::{market}", finished)
+
+
+def _scan_body(limit: Optional[int], market: str = "IN", which: str = "N500", symbols: Optional[list] = None,
+               min_cap: float = 0) -> None:
     if symbols:
         rows, src = [{"symbol": s, "name": "", "industry": ""} for s in symbols], "your portfolio"
     elif market == "US":
@@ -384,7 +414,12 @@ def _scan_worker(limit: Optional[int], market: str = "IN", which: str = "N500", 
     SCAN["market"] = market
     if limit:
         rows = rows[:limit]
-    SCAN.update(total=len(rows), done=0, failed=0, source=src, errors=[], started_at=time.time(), finished_at=None)
+    SCAN.update(total=len(rows), done=0, failed=0, source=src, errors=[], started_at=time.time(), finished_at=None,
+                stopped_reason=None, reasons={})
+    if not rows:
+        SCAN["stopped_reason"] = f"The stock list ({src}) came back empty, so there was nothing to scan."
+    delay = config.US_SCAN_DELAY_SECONDS if market == "US" else config.SCAN_DELAY_SECONDS
+    streak, last_reason = 0, None
     for r in rows:
         if SCAN["stop"]:
             break
@@ -407,17 +442,25 @@ def _scan_worker(limit: Optional[int], market: str = "IN", which: str = "N500", 
                 row["sector"] = r["industry"]
             _record_drift(payload["symbol"], row)
             store.put_ranking(payload["symbol"], row)
+            streak, last_reason = 0, None
             if not fresh:
-                time.sleep(config.SCAN_DELAY_SECONDS + random.random() * 1.5)
+                time.sleep(delay + random.random() * (1.5 if market == "IN" else 0.3))
         except Exception as e:  # noqa: BLE001
             SCAN["failed"] += 1
-            SCAN["errors"] = (SCAN["errors"] + [f"{sym}: {e}"])[-30:]
+            why = _reason(sym, e)
+            SCAN["errors"] = (SCAN["errors"] + [f"{sym.replace('US:', '')}: {e}"])[-30:]
+            SCAN["reasons"][why] = SCAN["reasons"].get(why, 0) + 1
             log.warning("scan %s failed: %s", sym, e)
             if symbols is not None:                    # a portfolio holding with no financials (ETF, bond…)
                 _no_score_add(sym)
-            time.sleep(config.SCAN_DELAY_SECONDS)
+            streak = streak + 1 if why == last_reason else 1
+            last_reason = why
+            if streak >= FAIL_STREAK and symbols is None and not isinstance(e, us.USNoFinancials):
+                SCAN["stopped_reason"] = (f"Stopped after {streak} companies in a row failed for the same reason: {why}")
+                SCAN["done"] += 1
+                break
+            time.sleep(delay)
         SCAN["done"] += 1
-    SCAN.update(running=False, current=None, finished_at=time.time(), stop=False)
 
 
 def _no_score_add(sym: str) -> None:
@@ -428,22 +471,31 @@ def _no_score_add(sym: str) -> None:
 
 
 def start_scan(limit: Optional[int] = None, block: bool = False, market: str = "IN", which: str = "N500",
-               symbols: Optional[list] = None, min_cap: float = 0) -> dict:
+               symbols: Optional[list] = None, min_cap: float = 0, record_done: bool = False) -> dict:
     with _scan_lock:
         if SCAN["running"]:
             return scan_status()
-        SCAN.update(running=True, stop=False, universe=which)
+        SCAN.update(running=True, stop=False, universe=which, market=market, stopped_reason=None, total=0, done=0, failed=0,
+                    errors=[], reasons={})
+    args = (limit, market, which, symbols, min_cap, record_done)
     if block:
-        _scan_worker(limit, market, which, symbols, min_cap)
+        _scan_worker(*args)
     else:
-        threading.Thread(target=_scan_worker, args=(limit, market, which, symbols, min_cap), daemon=True).start()
+        threading.Thread(target=_scan_worker, args=args, daemon=True).start()
     return scan_status()
 
 
 def stop_scan() -> dict:
     SCAN["stop"] = True
+    if SCAN.get("running"):
+        SCAN["stopped_reason"] = "Stopped by you."
     return scan_status()
 
 
-def scan_status() -> dict:
-    return {k: v for k, v in SCAN.items() if k != "stop"}
+def scan_status(market: Optional[str] = None) -> dict:
+    """The running scan, plus how the last finished scan of `market` went (kept across restarts)."""
+    out = {k: v for k, v in SCAN.items() if k != "stop"}
+    if market:
+        hit = store.get_company(f"SCANLAST::{market.upper()}")
+        out["last"] = dict(hit[1], finished_at=hit[0]) if hit else None
+    return out

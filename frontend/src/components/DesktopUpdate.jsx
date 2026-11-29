@@ -6,6 +6,7 @@ const endpoint = '/api/desktop-update'
 export default function DesktopUpdate() {
   const [status, setStatus] = useState({})
   const [error, setError] = useState('')
+  const [open, setOpen] = useState(false)
   const submitted = useRef(false)
 
   useEffect(() => {
@@ -20,7 +21,7 @@ export default function DesktopUpdate() {
         if (!reply.ok) throw new Error('Waiting for EquityLens')
         const next = await reply.json()
         if (!active || next.phase === 'disabled') return
-        if (submitted.current && !['waiting', 'restarting'].includes(next.phase)) {
+        if (submitted.current && !['waiting', 'installing', 'restarting'].includes(next.phase)) {
           window.location.reload()
           return
         }
@@ -49,12 +50,32 @@ export default function DesktopUpdate() {
     }
   }
 
+  const n = status.behind || status.commits?.length || 0
   if (status.phase === 'ready') {
-    return <span><button className="btn" type="button" title={status.target} onClick={apply}>
-      {status.busy ? 'Update after scan' : 'Update & restart'}
-    </button>{error && <small role="alert">{error}</small>}</span>
+    const label = status.busy ? 'Update after scan' : 'Update & restart'
+    if (status.mode !== 'git') {
+      return <span><button className="btn" type="button" title={status.target} onClick={apply}>{label}</button>
+        {error && <small role="alert">{error}</small>}</span>
+    }
+    return <span className="upd">
+      <button className="btn primary small" type="button" onClick={() => setOpen(!open)} title="New changes on GitHub">
+        ⬆ Update available{n ? ` · ${n} change${n === 1 ? '' : 's'}` : ''}
+      </button>
+      {open && <div className="upd-list" role="dialog">
+        <b>What's new</b>
+        <ul className="small">{(status.commits || []).map((c) => <li key={c.sha}>{c.title} <span className="muted">· {String(c.date || '').slice(0, 10)}</span></li>)}</ul>
+        {n > (status.commits || []).length && <div className="small muted">…and {n - status.commits.length} more.</div>}
+        <div className="small muted" style={{ marginBottom: 8 }}>
+          {status.busy ? 'A scan is running: the update waits for it to finish, then restarts. ' : 'EquityLens restarts with the new version in a few seconds. '}
+          {status.packages ? 'New Python packages are installed first (1–3 minutes). ' : ''}Your data, settings and watchlists stay as they are.
+        </div>
+        <button className="btn primary small" type="button" onClick={apply}>{label}</button>
+        {error && <div className="small" role="alert" style={{ color: 'var(--bad)', marginTop: 6 }}>{error}</div>}
+      </div>}
+    </span>
   }
-  const label = { downloading: 'Downloading update…', waiting: 'Finishing scans…',
-    restarting: 'Restarting…', error: 'Update check failed' }[status.phase]
-  return label ? <span className="small muted" role="status" title={status.message || status.target}>{label}</span> : null
+  const label = { downloading: 'Downloading update…', waiting: 'Finishing scans, then updating…', installing: 'Installing update…',
+    restarting: 'Restarting…', error: status.mode === 'git' ? '⚠ Update: hover for details' : 'Update check failed' }[status.phase]
+  return label ? <span className="small muted" role="status" title={status.message || status.target}
+    style={status.phase === 'error' ? { color: 'var(--warn)' } : undefined}>{label}</span> : null
 }

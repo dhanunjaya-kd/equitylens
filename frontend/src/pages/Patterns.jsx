@@ -179,7 +179,7 @@ export default function Patterns() {
     return c
   }, [rows])
   const types = useMemo(() => [...new Set(rows.flatMap((r) => (r.patterns || []).map((p) => p.type)))].sort(), [rows])
-  const list = mk === 'US' ? ({ SP500: 'S&P 500', NDX: 'Nasdaq-100', ALL: 'S&P 500 + Nasdaq-100' }[which] || 'S&P 500') : ({ N50: 'NIFTY 50', N100: 'NIFTY 100', N500: 'NIFTY 500', ALL: 'All NSE' }[which] || 'NIFTY 500')
+  const list = mk === 'US' ? ({ SP500: 'S&P 500', NDX: 'Nasdaq-100', ALL: `All US stocks ≥ $${num(d?.us_min_cap ?? 300, 0)} M` }[which] || 'S&P 500') : ({ N50: 'NIFTY 50', N100: 'NIFTY 100', N500: 'NIFTY 500', ALL: 'All NSE' }[which] || 'NIFTY 500')
   const rec = d?.record
 
   return (

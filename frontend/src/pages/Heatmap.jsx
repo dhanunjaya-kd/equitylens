@@ -396,7 +396,7 @@ export default function Heatmap({ sector }) {
         {mk === 'IN' && univ === 'ALL' && d && d.universe !== 'ALL' && !st.running && (
           <div className="small" style={{ marginTop: 8 }}>Prices are loaded for the NIFTY 500 only. <button className="btn small primary" onClick={async () => { await api('/api/movers/refresh?market=IN&universe=ALL', { method: 'POST' }); load() }}>Load all NSE stocks</button> <span className="muted">(about 10–15 min in the background)</span></div>
         )}
-        {mk === 'US' && uu === 'ALL' && tf !== '1D' && <div className="small muted" style={{ marginTop: 8 }}>Stocks outside the S&P 500 and Nasdaq-100 come from Nasdaq's daily snapshot, which has only the 1D move: switch to 1D to see them.</div>}
+        {mk === 'US' && uu === 'ALL' && tf !== '1D' && <div className="small muted" style={{ marginTop: 8 }}>US stocks below the market-cap floor for daily history come from Nasdaq's daily snapshot, which has only the 1D move: switch to 1D to see them.</div>}
         {st.running && <><div className="small" style={{ marginTop: 8 }}>Loading prices {st.done}/{st.total}…</div><div className="progress"><div style={{ width: `${st.total ? (st.done / st.total) * 100 : 0}%` }} /></div></>}
         {d?.us_shares?.running && <div className="small" style={{ marginTop: 8 }}>Getting shares outstanding from SEC filings for every company (one time, about a minute) so boxes can be sized by market cap…</div>}
         {d?.us_shares && !d.us_shares.running && d.us_shares.error && d.no_mcap > d.rows.length / 2 && <div className="small" style={{ marginTop: 8, color: 'var(--warn)' }}>Could not get shares from SEC ({d.us_shares.error}). Use <b>Box size → Traded value</b> meanwhile.</div>}

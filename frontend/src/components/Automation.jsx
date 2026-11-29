@@ -46,7 +46,7 @@ export default function Automation() {
       </div>
       <p className="small muted" style={{ margin: '6px 0 10px' }}>
         {st.mode === 'auto'
-          ? 'Auto: when the app opens, and every minute while it runs, each scan that is switched on and out of date starts by itself. Heavy scans run one at a time (the rest wait in the queue); light ones run alongside.'
+          ? 'Auto: each scan runs once after every market close: the first time the app is open after NSE (India) or New York (US) closes. Opening it again the same evening, on Saturday, Sunday, a market holiday or during market hours starts nothing; the saved values stay. A scan cut short by closing the app carries on the next time. Heavy scans run one at a time (the rest wait in the queue). News keeps updating all day.'
           : 'Manual: nothing starts by itself, not even when you open a page. Press Run now on a scan, or Run all.'}
       </p>
       {err && <p className="small" role="status">Could not refresh scan status. {err}</p>}

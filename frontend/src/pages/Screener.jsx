@@ -133,7 +133,7 @@ export default function Screener() {
         <div className="sig-grid">
           {SIGNATURE.map((p) => {
             const rs = sigRules(p)
-            const missing = (p.needs === 'Movers' && !hasLive) || (p.needs === 'Money' && !hasMoney)
+            const missing = (rows || []).length > 0 && ((p.needs === 'Movers' && !hasLive) || (p.needs === 'Money' && !hasMoney))     // no companies yet: the page says to scan Top Picks first
             return (
               <div key={p.name} className={`sig-card sig-${p.tone} ${active === p.name ? 'on' : ''}`} onClick={() => usePreset({ ...p, rules: rs })}>
                 <div className="row between"><b className="sig-title">{p.emoji} {p.name}</b>{rows && <span className="sig-count">{count(rs)}</span>}</div>

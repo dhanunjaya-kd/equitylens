@@ -921,7 +921,8 @@ def history(market: str = "IN", refresh: bool = False, force: bool = False) -> d
     mk = market.upper() if market.upper() in HIST_STATE else "IN"
     hit = store.get_company(f"IPO::HIST::{mk}")
     st = HIST_STATE[mk]
-    stale = not hit or time.time() - hit[0] > HIST_TTL or refresh
+    from . import sessions
+    stale = not hit or not sessions.fresh(mk, hit[0]) or refresh     # once per market session, never on a clock
     if stale and not st["running"] and not config.DEMO and (force or automation.allowed(f"ipo_hist_{mk.lower()}")):
         st.update(running=True, done=0, total=0, started=time.time(), error=None)
         threading.Thread(target=_build_history, args=(mk,), daemon=True).start()

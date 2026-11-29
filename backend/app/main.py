@@ -62,7 +62,7 @@ def _background_jobs():
     from . import jobs
     jobs.start_background()           # data checks run by themselves after each month end, outside market hours
     from . import automation
-    automation.start_background()     # nightly Top Picks scan, IPO lists every 15 minutes
+    automation.start_background()     # scans: once after each market close (sessions.py)
 
 
 @app.middleware("http")
@@ -425,6 +425,21 @@ def _ai(fn, *args, **kw):
         return fn(*args, **kw)
     except ai.AIError as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/settings/sec")
+def sec_identity_get():
+    from . import us
+    return us.identity()
+
+
+@app.post("/api/settings/sec")
+def sec_identity_save(body: dict = Body(...)):
+    from . import us
+    try:
+        return us.set_identity(body.get("name", ""), body.get("email", ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @app.get("/api/ai/settings")
@@ -806,7 +821,7 @@ def patterns_get(market: str = "IN", universe: str = ""):
     elif u in ("SP500", "NDX"):
         rows = [r for r in rows if u in (r.get("idx") or [])]
     return {"market": mk, "rows": rows, "record": d.get("record"), "updated": d.get("updated"), "stocks": d.get("stocks"),
-            "universe": d.get("universe"), "names": patterns.NAMES, "rules": patterns.RULES,
+            "universe": d.get("universe"), "us_min_cap": config.US_MIN_CAP, "names": patterns.NAMES, "rules": patterns.RULES,
             "candles": {k: {"name": v[0], "dir": v[1], "rule": v[2]} for k, v in patterns.CANDLES.items()}, "cfg": patterns.CFG,
             "status": {"running": st.get("running", False), "done": st.get("done"), "total": st.get("total")}}
 
@@ -838,6 +853,7 @@ def scanners_get(market: str = "IN", universe: str = ""):
     which = d.get("universe")
     rec = store.get_company(f"SCANTEST::{mk}::{which if mk == 'IN' else 'US'}")
     return {"market": mk, "universe": which, "session": d.get("session"), "updated": d.get("updated"), "status": d.get("status"),
+            "us_min_cap": config.US_MIN_CAP,
             "rows": rows, "groups": [{"key": k, "label": l, "items": items} for k, l, items in scanners.GROUPS],
             "rules": {k: {"name": a, "short": b, "rule": c} for k, (a, b, c) in scanners.RULES.items()},
             "indicators": scanners.INDICATORS, "record": rec[1] if rec else None,
@@ -1284,16 +1300,18 @@ def rankings(sort: str = "overall", verdict: Optional[str] = None, min_mcap: flo
         rows = [r for r in rows if ql in (r.get("symbol") or "").lower() or ql in (r.get("name") or "").lower()
                 or ql in (r.get("sector") or "").lower()]
     rows.sort(key=lambda r: (r.get(sort) is None, -(r.get(sort) or 0)))
-    return {"rows": rows, "count": len(rows), "scan": service.scan_status()}
+    return {"rows": rows, "count": len(rows), "scan": service.scan_status(market)}
 
 
 @app.post("/api/scan/start")
 def scan_start(limit: Optional[int] = None, market: str = "IN", universe: str = "N500", min_cap: float = 0):
     if market.upper() == "US":
-        which = universe.upper() if universe.upper() in ("SP500", "NDX", "ALL") else "SP500"
-        return service.start_scan(limit, market="US", which=which, min_cap=max(0.0, min_cap))
+        which = universe.upper() if universe.upper() in ("SP500", "NDX", "ALL") else "ALL"
+        cap = max(0.0, min_cap) if which != "ALL" or min_cap else config.US_MIN_CAP
+        full = which == "ALL" and cap <= config.US_MIN_CAP and not limit     # covers the scheduled scan's list
+        return service.start_scan(limit, market="US", which=which, min_cap=cap, record_done=full)
     which = universe.upper() if universe.upper() in universe_mod.LABELS else "N500"
-    return service.start_scan(limit, market=market.upper(), which=which)
+    return service.start_scan(limit, market=market.upper(), which=which, record_done=which == "N500" and not limit)
 
 
 @app.get("/api/us/universe")
@@ -1324,8 +1342,8 @@ def scan_stop():
 
 
 @app.get("/api/scan/status")
-def scan_status():
-    return service.scan_status()
+def scan_status(market: str = ""):
+    return service.scan_status(market or None)
 
 
 # ------------------------------------------------------------ web app

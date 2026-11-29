@@ -13,7 +13,7 @@
 ![Data](https://img.shields.io/badge/data-free_·_official_·_no_API_keys-22c55e?style=flat-square)
 ![Devices](https://img.shields.io/badge/📱🖥️_phone_+_desktop-2dd4bf?style=flat-square)
 ![AI](https://img.shields.io/badge/✨_AI-Claude·ChatGPT·Gemini·Ollama-d97757?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-267_passing-22c55e?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-296_passing-22c55e?style=flat-square)
 
 ### Stock research for 🇮🇳 Indian and 🇺🇸 US markets — explained in plain English
 
@@ -54,9 +54,11 @@ It runs on your own laptop, works on your phone, and needs **no paid data and no
 
 | | Added | Where |
 |:-:|---|---|
+| 🇺🇸 | **Every US stock of $300 M+**: daily history, Scanners, Chart patterns, 52-week and volume lists and the Top Picks scan now cover the S&P 500, the Nasdaq-100 and every listed US stock with a market cap of $300 M or more (`EQL_US_MIN_CAP` to change). Candles are kept on disk and topped up with the newest month, so later loads take minutes. Top Picks shows why companies failed and stops early when they all fail for the same reason; SEC's required name and email go in Settings → US data (SEC) | Top Picks · Scanners · Settings |
+| ⬆️ | **Update from inside the app**: Git-folder installs see "Update available · N changes" after each push to GitHub, with a list of what's new, and update + restart with one click | Top bar |
 | 📈 | **Live terminal** (a screen, no orders), TradingView-style: drawing tools (trend line, ray, horizontal / vertical line, rectangle, Fib retracement, measure), indicators menu (VWAP, EMA 9/20/50/200, SMA 20/50, Bollinger, Supertrend, RSI and MACD panes), last price with countdown to the candle close, watchlist, intraday candles with VWAP, NSE quote, circuit band, 5-level market depth and delivery %, option chain by expiry with OI bars, PCR and max pain, futures with basis, price alerts; NSE stocks, NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY, stock F&O and US stocks | Sidebar → Terminal |
 | 📎 | **Data sources switch**: source lines are hidden everywhere by default; Settings → Data sources shows them | Settings |
-| 🔄 | **Scans and background jobs** in one list: market prices (India / US), NSE classification, IPO lists and 2-year history, US stock list, Top Picks scans, data checks — each with Auto / Manual, Run now, progress and time left, plus all scans together with Run all. **Auto** starts whatever is out of date when the app opens (heavy scans one at a time); **Manual** runs only what you start. A spinning indicator in the top bar and a "Running now" card on Home show what is running | Settings → Scans |
+| 🔄 | **Scans and background jobs** in one list: market prices (India / US), NSE classification, IPO lists and 2-year history, US stock list, Top Picks scans, data checks — each with Auto / Manual, Run now, progress and time left, plus all scans together with Run all. **Auto** runs each scan once after every market close, the first time the app is open after NSE (India) or New York (US) closes; reopening it the same evening, on weekends, on exchange holidays or in market hours starts nothing and keeps the saved values (a session counts only when the index's own candle for that day exists, so holidays need no list). A scan cut short by closing the app carries on next time (heavy scans one at a time); **Manual** runs only what you start. A spinning indicator in the top bar and a "Running now" card on Home show what is running | Settings → Scans |
 | 📅 | **Today strip** on Home: NIFTY opening call, FII / DII, IPOs closing today, results today (yours first), watchlist movers, breaking; in the US view: US earnings today (S&P 500 first, before open / after close), US IPOs this week, big money in S&P 500 futures (CFTC), breadth, breaking — open/closed by New York hours — updates itself every minute in market hours | Home |
 | 🚀 | **IPO research (India, phase 1)**: open, upcoming and recently listed NSE issues, checked category bids, listing moves, SEBI draft filings and a source check | Sidebar → IPO research |
 | 📰 | **News for India and the US**: company filings (NSE, SEC 8-K), RBI / Fed releases, business news and major global events; noise and routine filings left out; one story shown once with all its sources; publishers' own pictures; real price moves | Sidebar → News |
@@ -650,7 +652,9 @@ Already using a Git checkout? Finish running scans, stop the old server and sele
 
 The app checks for a newer stable release on launch and hourly while open. When the verified download is ready, click **Update & restart**, or **Update after scan** while a scan is running. Keep the window open during the restart. If the new server fails its startup check, the launcher restarts the previous version.
 
-**Publishing an update.** Push a stable tag such as `v1.4.0` on the tested commit. The Windows release workflow builds and tests the installer and update ZIP, then publishes both together on GitHub Releases. Each release needs a fresh, higher version number.
+**Running from a Git folder** (`git clone` + `EquityLens.vbs` / `start.bat`): the app compares your folder with GitHub on launch and hourly. When there are new changes, the top bar shows **⬆ Update available · N changes**; click it to see what's new, then **Update & restart**. EquityLens fast-forwards the folder, installs new Python packages if `requirements.txt` changed, and restarts by itself. Your data, settings and watchlists are not touched. If you edited a file that the update also changes, it stops and names the file instead of overwriting it. Git must be installed (it is, if you cloned the folder).
+
+**Publishing an update.** Push to `main`. Git-folder installs see it within the hour. The Windows release workflow also gives the push the next version number (`v1.0.0`, `v1.0.1`, …), builds and tests the installer and update ZIP, and publishes both on GitHub Releases, so installed apps see it too. A stable tag pushed by hand (e.g. `v1.4.0`) publishes that version instead.
 
 ### Install and run from source
 

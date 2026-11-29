@@ -17,15 +17,51 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import threading
 import time
 from typing import Optional
 
 import requests
 
-from . import config
+from . import config, store
 
 SEC_UA = os.getenv("EQL_SEC_USER_AGENT", "EquityLens personal research tool (set EQL_SEC_USER_AGENT to your email)")
+ID_KEY = "SETTINGS::sec_identity"
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+NEEDS_ID = ("SEC refused the request. SEC asks every app to say who is asking: add your name and email in "
+            "Settings → US data (SEC), then run the scan again.")
+
+
+def identity() -> dict:
+    """{"name", "email", "set", "from"}: what SEC is told in the User-Agent header."""
+    hit = store.get_company(ID_KEY)
+    if hit and hit[1].get("email"):
+        return {"name": hit[1].get("name", ""), "email": hit[1]["email"], "set": True, "from": "settings"}
+    env = os.getenv("EQL_SEC_USER_AGENT", "")
+    m = re.search(r"[^@\s]+@[^@\s]+\.[A-Za-z]{2,}", env)
+    if m:
+        return {"name": env.replace(m.group(0), "").strip(), "email": m.group(0), "set": True, "from": ".env"}
+    return {"name": "", "email": "", "set": False, "from": None}
+
+
+def set_identity(name: str, email: str) -> dict:
+    name, email = (name or "").strip()[:80], (email or "").strip()[:120]
+    if not _EMAIL.match(email):
+        raise ValueError("Enter a valid email address.")
+    if not name:
+        raise ValueError("Enter your name (or your app's name).")
+    store.put_company(ID_KEY, {"name": name, "email": email})
+    return identity()
+
+
+def user_agent() -> str:
+    me = identity()
+    return f"{me['name'] or 'EquityLens'} {me['email']}" if me["set"] else SEC_UA
+
+
+def sec_headers() -> dict:
+    return {"User-Agent": user_agent(), "Accept-Encoding": "gzip, deflate"}
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
 SUBS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
@@ -54,7 +90,7 @@ def _get_json(url: str) -> dict:
         _last = time.time()
     for attempt in range(3):
         try:
-            r = requests.get(url, headers={"User-Agent": SEC_UA, "Accept-Encoding": "gzip, deflate"}, timeout=config.REQUEST_TIMEOUT)
+            r = requests.get(url, headers=sec_headers(), timeout=config.REQUEST_TIMEOUT)
         except requests.RequestException as e:
             if attempt == 2:
                 raise USFetchError(f"SEC network error: {e}") from e
@@ -65,7 +101,7 @@ def _get_json(url: str) -> dict:
         if r.status_code in (403, 429):
             time.sleep(3 * (attempt + 1))
             if attempt == 2:
-                raise USFetchError("SEC refused the request. Set EQL_SEC_USER_AGENT to 'YourName your@email.com' in backend/.env.")
+                raise USFetchError(NEEDS_ID if not identity()["set"] else f"SEC refused the request (HTTP {r.status_code}) even with your name and email; SEC may be limiting this network for a while.")
             continue
         if r.status_code != 200:
             raise USFetchError(f"SEC HTTP {r.status_code}")
@@ -83,7 +119,7 @@ def get_text(url: str) -> str:
         _last = time.time()
     for attempt in range(3):
         try:
-            r = requests.get(url, headers={"User-Agent": SEC_UA, "Accept-Encoding": "gzip, deflate"}, timeout=config.REQUEST_TIMEOUT)
+            r = requests.get(url, headers=sec_headers(), timeout=config.REQUEST_TIMEOUT)
         except requests.RequestException as e:
             if attempt == 2:
                 raise USFetchError(f"SEC network error: {e}") from e
@@ -95,7 +131,7 @@ def get_text(url: str) -> str:
         if r.status_code != 200:
             raise USFetchError(f"SEC HTTP {r.status_code}")
         return r.text
-    raise USFetchError("SEC refused the request. Set EQL_SEC_USER_AGENT to 'YourName your@email.com' in backend/.env.")
+    raise USFetchError(NEEDS_ID if not identity()["set"] else f"SEC refused the request (HTTP {r.status_code}) even with your name and email; SEC may be limiting this network for a while.")
 
 
 def _demo(name: str) -> dict:

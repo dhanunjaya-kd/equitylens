@@ -4,6 +4,7 @@ import DataChecks from '../components/DataChecks'
 import Automation from '../components/Automation'
 import { sourcesShown, setSourcesShown } from '../util'
 import TelegramCard from '../components/TelegramCard'
+import SecIdentity from '../components/SecIdentity'
 import { BreakingSoundCard } from '../components/BreakingBar'
 import { useEffect, useRef, useState } from 'react'
 import { Badge } from '../components/ui'
@@ -357,7 +358,7 @@ export function Settings() {
       </div>
       <AccountsCard />
       <BreakingSoundCard />
-      {(!me() || me().role === 'owner') && <><SecurityVaultCard /><Automation /><TelegramCard /><DataChecks /><PhoneCard /><LogsCard /></>}
+      {(!me() || me().role === 'owner') && <><SecurityVaultCard /><Automation /><SecIdentity /><TelegramCard /><DataChecks /><PhoneCard /><LogsCard /></>}
     </>
   )
 }

@@ -132,7 +132,7 @@ export default function Movers() {
         {mk === 'US' && <div style={{ marginTop: 10 }}><UsUniverseChips /></div>}
         {mk === 'US' && d?.snapshot && (
           <div className="univ-note small">
-            {num(d.count, 0)} stocks: {num(d.count - d.snapshot.snapshot, 0)} with daily history (S&P 500, Nasdaq-100) and {num(d.snapshot.snapshot, 0)} from Nasdaq's daily snapshot{d.snapshot.updated ? ` (${ago(d.snapshot.updated)})` : ''}. The snapshot has the day's move, volume and market cap only, so for those stocks{tf === '1D' ? ' 52-week, volume-shock and buyer/seller lists stay empty' : ` there is no ${tf} move`}.
+            {num(d.count, 0)} stocks: {num(d.count - d.snapshot.snapshot, 0)} with daily history (S&P 500, Nasdaq-100 and every stock with a market cap of ${num(d.us_min_cap ?? 300, 0)} M or more) and {num(d.snapshot.snapshot, 0)} smaller ones from Nasdaq's daily snapshot{d.snapshot.updated ? ` (${ago(d.snapshot.updated)})` : ''}. The snapshot has the day's move, volume and market cap only, so for those smaller stocks{tf === '1D' ? ' 52-week, volume-shock and buyer/seller lists stay empty' : ` there is no ${tf} move`}.
             {(d.snapshot.sources || []).filter((x) => !x.ok).map((x) => <div key={x.exchange} style={{ color: 'var(--bad)' }}>{x.exchange}: could not load ({x.error})</div>)}
           </div>
         )}

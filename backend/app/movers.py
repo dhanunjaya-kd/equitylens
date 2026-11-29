@@ -26,8 +26,7 @@ from typing import Optional
 from . import config, patterns, scanners, store, technicals, universe, us, usuniverse
 
 TF = {"1D": 1, "1W": 5, "1M": 21, "3M": 63, "1Y": 252}
-TTL = 6 * 3600
-OPEN_TTL = 15 * 60      # while the market is open: a full NIFTY 500 pass takes a few minutes, so every 15 min
+US_UNIVERSE = f"US_MCAP{config.US_MIN_CAP:g}"   # S&P 500 + Nasdaq-100 + every listed US stock with a Nasdaq-stated market cap >= config.US_MIN_CAP
 STATE: dict = {"IN": {"running": False, "done": 0, "total": 0, "failed": 0, "started": None},
                "US": {"running": False, "done": 0, "total": 0, "failed": 0, "started": None}}
 _lock = threading.Lock()
@@ -56,6 +55,14 @@ def _universe(market: str, which: str = "N500") -> list[dict]:
             else:
                 sec = (snap.get(x["symbol"]) or {}).get("sector") or "Other"
                 sp.append({"symbol": x["symbol"], "name": x["name"], "industry": sec, "idx": ["NDX"]})
+        have = {r["symbol"] for r in sp}
+        try:
+            listed = usuniverse.listed()["rows"]
+        except Exception:  # noqa: BLE001 - Nasdaq's list unavailable: the two index lists still load
+            listed = []
+        more = [x for x in listed if x["symbol"] not in have and (x.get("market_cap") or 0) >= config.US_MIN_CAP]
+        more.sort(key=lambda x: -(x.get("market_cap") or 0))
+        sp += [{"symbol": x["symbol"], "name": x["name"], "industry": x.get("sector") or "Other", "idx": []} for x in more]
         return sp
     return universe.index_list(which) if which == "ALL" else universe.load(download=True)[0]
 
@@ -86,13 +93,86 @@ def _last_2y(bars: list[dict]) -> list[dict]:
     return [b for b in bars if b["t"][:10] >= cut]
 
 
+BAR_DIR = config.DATA_DIR / "bars"
+KEEP_DAYS = 5 * 366 + 10          # 5 years: weekly patterns + their record
+
+
+def _bar_path(sym: str):
+    return BAR_DIR / (sym.replace(":", "_").replace("/", "_").replace("^", "_") + ".json.gz")
+
+
+def _load_bars(sym: str) -> list[dict]:
+    import gzip
+    import json
+    try:
+        with gzip.open(_bar_path(sym), "rt", encoding="utf-8") as f:
+            return [{"t": t, "o": o, "h": h, "l": l, "c": c, "v": v} for t, o, h, l, c, v in json.load(f)]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def _save_bars(sym: str, bars: list[dict]) -> None:
+    import gzip
+    import json
+    try:
+        BAR_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = _bar_path(sym).with_suffix(".tmp")
+        with gzip.open(tmp, "wt", encoding="utf-8") as f:
+            json.dump([[b["t"], b["o"], b["h"], b["l"], b["c"], b["v"]] for b in bars], f, separators=(",", ":"))
+        tmp.replace(_bar_path(sym))
+    except OSError:
+        pass
+
+
+def _trim(bars: list[dict]) -> list[dict]:
+    if not bars:
+        return bars
+    from datetime import date as _d, timedelta as _td
+    cut = (_d.fromisoformat(bars[-1]["t"][:10]) - _td(days=KEEP_DAYS)).isoformat()
+    return [b for b in bars if b["t"][:10] >= cut]
+
+
+def merge_recent(saved: list[dict], recent: list[dict]) -> Optional[list[dict]]:
+    """Saved candles + the newest month. None when they disagree on a shared day by more than 0.5% (a split or a
+    corrected history: the whole series is downloaded again instead of mixing two price bases)."""
+    if not saved or not recent:
+        return None
+    old = {b["t"][:10]: b for b in saved}
+    shared = [b for b in recent if b["t"][:10] in old][:-1]        # the last shared day may still have been forming
+    if not shared:
+        return None
+    for b in shared:
+        c0 = old[b["t"][:10]]["c"]
+        if not c0 or abs(b["c"] / c0 - 1) > 0.005:
+            return None
+    first = recent[0]["t"][:10]
+    return _trim([b for b in saved if b["t"][:10] < first] + recent)
+
+
 def _bars(sym: str) -> list[dict]:
+    """About 5 years of daily candles. The first time all of it is downloaded; after that the copy kept in
+    data/bars is topped up with the newest month (one small request), checked against the saved days."""
     if config.DEMO:
         return _demo_bars(sym)
+    saved = _load_bars(sym)
+    if len(saved) > 200:
+        from datetime import date as _d
+        if (_d.today() - _d.fromisoformat(saved[-1]["t"][:10])).days <= 20:
+            try:
+                recent, meta = technicals._yahoo(_yahoo_symbol(sym), "1mo", with_meta=True)
+                merged = merge_recent(saved, technicals.apply_meta(recent, meta))
+                if merged:
+                    _save_bars(sym, merged)
+                    return merged
+            except Exception:  # noqa: BLE001 - fall through to the full download
+                pass
     for attempt in range(2):
         try:
-            bars, meta = technicals._yahoo(_yahoo_symbol(sym), "5y", with_meta=True)    # 5 years: weekly patterns + their record
-            return technicals.apply_meta(bars, meta)     # long series can lag the latest session
+            bars, meta = technicals._yahoo(_yahoo_symbol(sym), "5y", with_meta=True)
+            bars = technicals.apply_meta(bars, meta)     # long series can lag the latest session
+            if bars:
+                _save_bars(sym, bars)
+            return bars
         except Exception:  # noqa: BLE001
             if attempt:
                 raise
@@ -250,9 +330,9 @@ def refresh(market: str, block: bool = False, which: str = "") -> dict:
                     pass
                 if prec.stocks:
                     store.put_company(f"PATTERNS::{market}", {"rows": prows, "record": prec.finish(), "updated": time.time(),
-                                                             "stocks": prec.stocks, "universe": which if market == "IN" else "SP500+NDX"})
+                                                             "stocks": prec.stocks, "universe": which if market == "IN" else US_UNIVERSE})
                 store.put_company(_key(market), {"rows": rows, "updated": time.time(), "count": len(rows),
-                                                 "universe": which if market == "IN" else "SP500+NDX"})
+                                                 "universe": which if market == "IN" else US_UNIVERSE})
         finally:
             STATE[market]["running"] = False
 
@@ -381,17 +461,17 @@ _NO_PAT_TRIED: dict = {}
 
 
 def is_stale(market: str, hit=None) -> bool:
-    """Saved prices are out of date: none yet, older than the TTL, a market close since, 15 min old in market hours,
-    saved before Nasdaq-100 / scanners existed."""
+    """Saved prices are out of date: none yet, or saved before the latest finished market session closed
+    (once per session: weekends and holidays keep the last load), or saved before the US list / scanners existed."""
     meta = _meta(hit) if hit is not None else _saved_meta(market)
     now = time.time()
     us_mkt = market == "US"
     if meta is None:
         return True
     ts = meta["ts"]
-    return (now - ts > TTL) or technicals._last_close_after(ts, now, us_mkt) \
-        or ((not us_mkt) and technicals._market_open(now) and now - ts > OPEN_TTL) \
-        or (us_mkt and meta["universe"] != "SP500+NDX") \
+    from . import sessions
+    return (not sessions.fresh(market, ts)) \
+        or (us_mkt and meta["universe"] != US_UNIVERSE) \
         or (meta["rows"] and not meta["scan"]
             and now - _NO_SCAN_TRIED.get(market, 0) > 6 * 3600) \
         or (meta["rows"] and not config.DEMO and store.stamp(f"PATTERNS::{market}") is None
@@ -485,7 +565,8 @@ def get(market: str, tf: str = "1D", which: str = "") -> dict:
     return {"market": market, "tf": tf, "rows": rows, "updated": data["updated"] if data else None,
             "session": session, "live": live,
             "mood": _mood(rows, tf) if rows else None, "sectors": _sectors(rows, tf) if rows else [],
-            "status": status(market), "scanned": len(ranks), "universe": loaded, "count": len(rows), "snapshot": snap_info}
+            "status": status(market), "scanned": len(ranks), "universe": loaded, "count": len(rows), "snapshot": snap_info,
+            "us_min_cap": config.US_MIN_CAP}
 
 
 def usuniverse_rows_cached() -> list[dict]:

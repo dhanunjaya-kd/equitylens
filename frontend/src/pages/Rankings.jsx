@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FnoBadge, FnoToggle, Logo, ScoreRing, UniverseChips, useFno, useUniv } from '../components/ui'
 import { ExplainList } from './AI'
+import SecIdentity from '../components/SecIdentity'
 import { UNIVERSES, ago, api, cr, getMarket, go, inUniv, isDesktop, num, pct, scoreColor, signed, ticker } from '../util'
 
 const SORTS = [
@@ -9,6 +10,21 @@ const SORTS = [
   ['profit_cagr_5', 'Profit growth 5y'], ['roce', 'ROCE / ROE'], ['market_cap', 'Market cap'],
 ]
 const VERDICTS = ['High quality, fairly priced', 'High quality, but expensive', 'High quality, price data missing', 'Average — keep on watch', 'Good numbers, serious red flags', 'Weak — avoid for now', 'Loss-making — speculative', 'Not enough data']
+
+// measured pace of the running scan (never a guess): companies per minute and time left
+const pace = (s) => {
+  if (!s?.started_at || !s.done) return ''
+  const el = Date.now() / 1000 - s.started_at
+  const left = (el / s.done) * (s.total - s.done)
+  const t = left > 3600 ? `${Math.floor(left / 3600)} h ${Math.round((left % 3600) / 60)} min` : `${Math.max(1, Math.round(left / 60))} min`
+  return `${(s.done / (el / 60)).toFixed(1)} companies a minute so far · about ${t} left at this pace · `
+}
+
+function Reasons({ reasons }) {
+  const list = Object.entries(reasons || {}).sort((a, b) => b[1] - a[1]).slice(0, 3)
+  if (!list.length) return null
+  return <div className="small" style={{ marginTop: 6, color: 'var(--warn)' }}>Why some failed: {list.map(([w, n]) => `${w} (${n})`).join(' · ')}</div>
+}
 
 export default function Rankings() {
   const [sort, setSort] = useState('overall')
@@ -33,7 +49,7 @@ export default function Rankings() {
   useEffect(() => {
     clearInterval(poll.current)
     if (scan?.running) poll.current = setInterval(async () => {
-      const s = await api('/api/scan/status').catch(() => null)
+      const s = await api(`/api/scan/status?market=${mk}`).catch(() => null)
       if (s) { setScan(s); if (!s.running || s.done % 10 === 0) load() }
     }, 4000)
     return () => clearInterval(poll.current)
@@ -42,16 +58,21 @@ export default function Rankings() {
   const [scanList, setScanList] = useState('N500')
   const start = async (limit, which, cap) => setScan(await api(`/api/scan/start?market=${mk}${limit ? `&limit=${limit}` : ''}${which ? `&universe=${which}` : ''}${cap ? `&min_cap=${cap}` : ''}`, { method: 'POST' }))
   // 🇺🇸 scan lists: S&P 500 · Nasdaq-100 · every listed stock above a market-cap floor (counts from Nasdaq's list)
-  const [usList, setUsList] = useState('SP500')
+  const [usList, setUsList] = useState('ALL:300')
   const [usInfo, setUsInfo] = useState(null)
   useEffect(() => { if (mk === 'US') api('/api/us/universe').then(setUsInfo).catch(() => {}) }, [mk])
   const usOpts = [['SP500', null, 'S&P 500 (~500)'], ['NDX', null, `Nasdaq-100 (${usInfo?.ndx || '~100'})`],
     ...[[10000, '$10 B'], [2000, '$2 B'], [300, '$300 M'], [50, '$50 M']].map(([c, l]) => [`ALL:${c}`, c, `All US above ${l}${usInfo?.above?.[c] !== undefined ? ` (${usInfo.above[c].toLocaleString()})` : ''}`])]
-  const usMins = (k) => { const n = k === 'SP500' ? 500 : k === 'NDX' ? 100 : usInfo?.above?.[k.split(':')[1]]; return n ? `~${Math.max(5, Math.round(n * 8 / 60))} min` : '' }
+  const usMins = () => ''     // no guessed duration: the running scan shows its measured time left
   const SCAN_TIME = { N50: '~3 min', N100: '~6 min', N500: '30–60 min', ALL: '2–3 hours' }
   const stop = async () => setScan(await api('/api/scan/stop', { method: 'POST' }))
   const [fno] = useFno()
   const [univ] = useUniv()
+  const [secOk, setSecOk] = useState(null)
+  useEffect(() => { if (mk === 'US') api('/api/settings/sec').then((r) => setSecOk(r.set)).catch(() => setSecOk(null)) }, [mk])
+  const last = scan?.last
+  const secText = [last?.stopped, ...(last?.errors || []), ...Object.keys(scan?.reasons || {})].join(' ')
+  const needsSec = secOk === false && (/SEC/.test(secText) || !d?.rows?.length)
   const rows = (d?.rows || []).filter((r) => (!fno || r.fno) && (mk === 'US' || inUniv(r, univ)))
 
   return (
@@ -83,10 +104,18 @@ export default function Rankings() {
           <>
             <div className="small" style={{ marginTop: 10 }}>Scanning {scan.current || '…'} — {scan.done}/{scan.total}{scan.failed ? ` · ${scan.failed} failed` : ''}</div>
             <div className="progress"><div style={{ width: `${scan.total ? (scan.done / scan.total) * 100 : 0}%` }} /></div>
-            <div className="small muted" style={{ marginTop: 6 }}>{scan.source ? `${scan.source} · ` : ''}Paced to stay polite to the data source (about 8 seconds a company, as measured on your laptop); already-scanned companies are reused. You can keep using the app.</div>
+            <div className="small muted" style={{ marginTop: 6 }}>{scan.source ? `${scan.source} · ` : ''}{pace(scan)}Paced to stay polite to the data source; companies fetched in the last 3 days are reused. You can keep using the app.</div>
+            <Reasons reasons={scan.reasons} />
           </>
         )}
-        {!scan?.running && scan?.finished_at && <div className="small muted" style={{ marginTop: 8 }}>Last scan finished {ago(scan.finished_at)} · {scan.done} companies<span className="src-note"> · {scan.source}</span></div>}
+        {!scan?.running && last && (
+          <div className="small" style={{ marginTop: 8 }}>
+            <span className="muted">Last scan finished {ago(last.finished_at)} · {Math.max(0, (last.done || 0) - (last.failed || 0))} of {last.total} companies scanned{last.failed ? ` · ${last.failed} failed` : ''}</span><span className="src-note muted"> · {last.source}</span>
+            {last.stopped && <div style={{ color: last.stopped === 'Stopped by you.' ? 'var(--muted)' : 'var(--bad)', marginTop: 4 }}>{last.stopped}</div>}
+            {!last.stopped && last.failed > 0 && last.errors?.length > 0 && <div className="muted" style={{ marginTop: 4 }}>Latest failures: {last.errors.slice(-3).join(' · ')}</div>}
+          </div>
+        )}
+        {mk === 'US' && needsSec && <div className="card-inset" style={{ marginTop: 10 }}><b className="small">SEC needs your name and email</b><SecIdentity compact onSaved={() => setSecOk(true)} /></div>}
       </div>
 
       <div className="card">

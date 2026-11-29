@@ -14,19 +14,6 @@ store.init()
 at = lambda *a: datetime(*a, tzinfo=calendars.IST)   # noqa: E731
 
 
-def test_scan_and_ipo_schedule():
-    assert automation.scan_due("IN", at(2026, 11, 27, 19, 30), None)            # Friday 19:30
-    assert not automation.scan_due("IN", at(2026, 11, 27, 19, 0), "2026-11-26")  # before today's slot, Thursday's done
-    assert automation.scan_due("IN", at(2026, 11, 27, 19, 0), "2026-11-25")      # Thursday's missed: catch up on opening
-    assert not automation.scan_due("IN", at(2026, 11, 27, 21), "2026-11-27")    # once per slot
-    assert not automation.scan_due("IN", at(2026, 11, 28, 20), "2026-11-27")    # Saturday: Friday's slot already done
-    assert automation.scan_due("US", at(2026, 11, 28, 7, 5), "2026-11-27")      # Saturday morning after Friday's US close
-    assert not automation.scan_due("US", at(2026, 11, 30, 7, 5), "2026-11-28")  # Monday: no US close since Saturday's run
-    assert automation.ipo_due(at(2026, 11, 27, 10), 0, 1000.0)
-    assert not automation.ipo_due(at(2026, 11, 27, 10), 1000.0, 1000.0 + 600)  # 10 minutes later: not yet
-    assert not automation.ipo_due(at(2026, 11, 27, 20), 900.0, 1000.0 + 6000)  # after hours
-
-
 def _fake(due_now: set, running: set, started: list):
     """Replace the real scans with stand-ins: which are due / running, and record starts."""
     real = (automation._due, automation._state, automation._start)

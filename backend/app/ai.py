@@ -767,8 +767,8 @@ def fetch_document_text(url: str) -> tuple[str, int]:
         return ("Demo document. Revenue grew 12% this year to ₹36,000 crore. Management guides 12-14% volume growth "
                 "next year, capex of ₹1,200 crore for a new plant commissioning in Q3 FY27, and net debt to stay near zero. "
                 "Raw material prices remain a risk. " * 8), 12
-    from .us import SEC_UA
-    hdr = ({"User-Agent": SEC_UA} if "sec.gov" in url else
+    from .us import user_agent
+    hdr = ({"User-Agent": user_agent()} if "sec.gov" in url else
            {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0", "Referer": "https://www.bseindia.com/"})
     r = requests.get(url, timeout=60, headers=hdr)
     if r.status_code != 200:
