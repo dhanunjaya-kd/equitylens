@@ -21,6 +21,7 @@ import { applyTheme, canGoBack, getMarket, getTheme, go, goBack, isDesktop, isUS
 import IndexStrip from './components/IndexStrip'
 import BreakingBar from './components/BreakingBar'
 import { Gate } from './components/Access'
+import DesktopUpdate from './components/DesktopUpdate'
 import { ScanIndicator } from './components/Automation'
 
 const Home = lazy(() => import('./pages/Home'))
@@ -142,6 +143,7 @@ function App() {
           </div>}
           {!desk && <MarketToggle market={market} onChange={changeMarket} />}
           {route.page !== 'home' || desk ? <div className="grow"><SearchBox key={market} shortcut={desk} /></div> : <div className="grow" />}
+          <DesktopUpdate />
           {!desk && <ScanIndicator />}
           {!desk && <button className="theme-btn" title="Light / dark theme" onClick={flipTheme}>{theme === 'dark' ? '☀️' : '🌙'}</button>}
           {!desk && me() && <button className="avatar-btn" title="My account" aria-label="My account" onClick={() => go('account')}>{(me().name || me().email || '?').slice(0, 1).toUpperCase()}</button>}

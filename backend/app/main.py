@@ -22,6 +22,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import desktop_updates
 from . import universe as universe_mod
 from . import access, accounts, ai, brokers, calendars, config, enrich, flows, portfolio, premarket, indices, logos, movers, scraper, service, store, technicals, universe, us
 
@@ -316,9 +317,52 @@ def ui_build() -> str | None:
         return None
 
 
+@app.middleware("http")
+async def desktop_drain(request: Request, call_next):
+    # Some GETs start lazy refreshes. Admit work before the drain or retry after restart.
+    path = request.url.path
+    if not desktop_updates.current() or not path.startswith("/api/") or path in {
+        "/api/health", "/api/desktop-update", "/api/fno-scanner/status", "/api/scan/status",
+        "/api/automation/running", "/api/desktop-update/apply",
+    }:
+        return await call_next(request)
+    with desktop_updates.admit() as allowed:
+        if allowed:
+            return await call_next(request)
+    return JSONResponse({"detail": "Finishing scans for the EquityLens update."}, 503,
+                        headers={"Retry-After": "5"})
+
+
+def _desktop_owner(request: Request):
+    host = request.headers.get("host", "")
+    if host not in {f"localhost:{config.PORT}", f"127.0.0.1:{config.PORT}", f"[::1]:{config.PORT}"} or not access.is_local(
+            request.client.host if request.client else None, request.headers):
+        raise HTTPException(403, "Open EquityLens on this laptop to update.")
+    if accounts.enabled():
+        _owner()
+    if request.method == "POST" and (request.headers.get("origin") != f"http://{host}"
+                                     or request.headers.get("x-equitylens-update") != "1"):
+        raise HTTPException(403, "Use the update button in EquityLens.")
+
+
+@app.get("/api/desktop-update")
+def desktop_update(request: Request):
+    _desktop_owner(request)
+    return desktop_updates.status()
+
+
+@app.post("/api/desktop-update/apply")
+def desktop_update_apply(request: Request):
+    _desktop_owner(request)
+    try:
+        return desktop_updates.apply()
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.get("/api/health")
 def health():
-    return {"ok": True, "ui": ui_build(), "cached_companies": store.count_companies(), "scan": service.scan_status()}
+    return {"ok": True, "desktop_version": desktop_updates.current(), "ui": ui_build(), "cached_companies": store.count_companies(), "scan": service.scan_status()}
 
 
 @app.get("/api/search")
