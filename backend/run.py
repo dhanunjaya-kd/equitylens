@@ -128,4 +128,8 @@ if __name__ == "__main__":
     logging.getLogger("equitylens").info("starting on %s:%s (windowless=%s)", config.HOST, config.PORT, WINDOWLESS)
     if os.environ.get("EQL_AUTO_RESTART", "1") != "0":
         threading.Thread(target=watch_for_updates, args=(logging.getLogger("equitylens"),), daemon=True).start()
-    uvicorn.run("app.main:app", host=config.HOST, port=config.PORT, reload=False, log_config=None)
+    server = uvicorn.Server(uvicorn.Config("app.main:app", host=config.HOST, port=config.PORT, log_config=None))
+    if os.getenv("EQL_PROFILE"):
+        from app import desktop_updates
+        desktop_updates.shutdown = lambda: setattr(server, "should_exit", True)
+    server.run()

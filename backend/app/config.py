@@ -17,8 +17,9 @@ def _load_dotenv(path: Path) -> None:
         os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-_load_dotenv(BASE_DIR / ".env")
-DATA_DIR = Path(os.getenv("EQL_DATA_DIR", BASE_DIR / "data"))
+PROFILE_DIR = Path(os.getenv("EQL_PROFILE", BASE_DIR))
+_load_dotenv(PROFILE_DIR / ".env")
+DATA_DIR = Path(os.getenv("EQL_DATA_DIR", PROFILE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 DB_PATH = DATA_DIR / "equitylens.sqlite3"

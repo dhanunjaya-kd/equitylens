@@ -1,0 +1,62 @@
+name: Windows installer and updates
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/windows-release.yml'
+      - 'windows/**'
+      - 'backend/**'
+      - 'frontend/**'
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: NuGet/setup-nuget@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Build web app
+        working-directory: frontend
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build
+      - name: Build both Windows packages
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'v0.0.0' }
+          ./windows/build.ps1 -Tag $tag
+      - name: Test updater and installed application
+        run: |
+          & ./dist/payload/runtime/python.exe backend/tests/test_desktop_updates.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python windows/smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: |
+            dist/EquityLens-Setup-x64.exe
+            dist/EquityLens-Windows-x64.zip
+          if-no-files-found: error
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Publish the verified pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes EquityLens-Setup-x64.exe EquityLens-Windows-x64.zip
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

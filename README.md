@@ -642,7 +642,17 @@ Tap **🇮🇳 IND** or **🇺🇸 US** at the top. Search, movers, calendar, sm
 - Internet connection
 - *Optional:* an AI key (Claude, OpenAI or Gemini) or [Ollama](https://ollama.com) · [Tailscale](https://tailscale.com) to open it on your phone · Node.js only if you want to change the frontend
 
-### Install and run
+### Windows installer and one-click updates
+
+Download **EquityLens-Setup-x64.exe** from a [published Windows release](https://github.com/dhanunjaya-kd/equitylens/releases). Run it once and open the **EquityLens** desktop shortcut. The installer includes Python, the backend and the built web app.
+
+Already using a Git checkout? Finish running scans, stop the old server and select your existing EquityLens folder during setup. The desktop app uses that folder's backend profile in place, including its database and `.env`. Keep that folder and use the new shortcut. Keeping the same localhost address, port and browser profile also preserves browser-stored settings.
+
+The app checks for a newer stable release on launch and hourly while open. When the verified download is ready, click **Update & restart**, or **Update after scan** while a scan is running. Keep the window open during the restart. If the new server fails its startup check, the launcher restarts the previous version.
+
+**Publishing an update.** Push a stable tag such as `v1.4.0` on the tested commit. The Windows release workflow builds and tests the installer and update ZIP, then publishes both together on GitHub Releases. Each release needs a fresh, higher version number.
+
+### Install and run from source
 
 ```bat
 git clone https://github.com/dhanunjaya-kd/equitylens

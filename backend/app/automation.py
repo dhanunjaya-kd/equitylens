@@ -264,6 +264,12 @@ def _ipo_refresh() -> None:
 def tick(now: Optional[datetime] = None, ts: Optional[float] = None) -> list[str]:
     """Start what is wanted: asked for (Run now / Run all), or in Auto mode switched on and out of date.
     Heavy scans one at a time, in JOBS order. Returns what was started."""
+    from . import desktop_updates
+    with desktop_updates.admit() as allowed:
+        return _tick(now, ts) if allowed else []
+
+
+def _tick(now, ts):
     now = now or datetime.now(IST)
     ts = ts or time.time()
     if config.DEMO:
