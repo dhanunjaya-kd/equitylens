@@ -5,6 +5,20 @@ const endpoint = '/api/desktop-update'
 
 // Top-bar update icon. Installed app: a newer GitHub release was downloaded and checked. Git folder: new commits on
 // GitHub. Click it to see what's new, then "Update & restart": running scans pause and carry on after the restart.
+// percent of the update downloaded (bytes done of the release's size from GitHub); null before the size is known
+export const s0 = (st) => (st && st.size ? Math.min(100, Math.floor((st.done || 0) / st.size * 100)) : null)
+
+// a small ring with the EquityLens arrow in the middle
+export function Ring({ pct, size = 22 }) {
+  const r = (size - 4) / 2, c = 2 * Math.PI * r
+  return <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="upd-ring" aria-hidden="true">
+    <circle cx={size / 2} cy={size / 2} r={r} className="bg" />
+    <circle cx={size / 2} cy={size / 2} r={r} className="fg" strokeDasharray={c} strokeDashoffset={c * (1 - (pct ?? 8) / 100)}
+      transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+    <path d={`M${size / 2} ${size * .3} v${size * .36} m-${size * .14} -${size * .14} l${size * .14} ${size * .14} l${size * .14} -${size * .14}`} className="ar" />
+  </svg>
+}
+
 export default function DesktopUpdate() {
   const [status, setStatus] = useState({})
   const [error, setError] = useState('')
@@ -85,7 +99,13 @@ export default function DesktopUpdate() {
       </div>}
     </span>
   }
-  const label = { downloading: '⬇ Downloading update…', waiting: 'Updating…', installing: 'Installing update…',
+  if (phase === 'downloading') {
+    const pct = s0(status)
+    return <span className="upd-dl" role="status" title={`Downloading EquityLens ${status.target || ''}${status.size ? ` · ${(status.size / 1048576).toFixed(1)} MB` : ''}`}>
+      <Ring pct={pct} /><span>{status.step === 'checking' ? 'Checking update…' : `Downloading update${pct != null ? ` · ${pct}%` : '…'}`}</span>
+    </span>
+  }
+  const label = { waiting: 'Updating…', installing: 'Installing update…',
     restarting: 'Restarting…', error: '⚠ Update' }[phase]
   return label ? <span className="small muted upd-status" role="status" title={status.message || status.target}
     style={phase === 'error' ? { color: 'var(--warn)' } : undefined}>{label}</span> : null

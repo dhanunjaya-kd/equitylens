@@ -62,6 +62,16 @@ class DeskTests(unittest.TestCase):
                     self.assertFalse(another)
             self.assertEqual(updates.in_flight, 0)
 
+    def test_download_reports_progress(self):
+        with patch.dict(updates.snapshot, {"phase": "downloading", "target": "v2.0.0", "done": 0, "size": 400}, clear=True):
+            updates.progress(done=100, size=400)
+            self.assertEqual((updates.snapshot["done"], updates.snapshot["size"]), (100, 400))
+            updates.progress(step="checking")
+            self.assertEqual(updates.snapshot["step"], "checking")
+        with patch.dict(updates.snapshot, {"phase": "idle"}, clear=True):
+            updates.progress(done=5)                       # only while downloading
+            self.assertNotIn("done", updates.snapshot)
+
     def test_check_now_asks_github_right_away(self):
         started = []
         with patch.object(updates, "current", return_value="v1.0.4"), patch.object(

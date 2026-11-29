@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ago } from '../util'
+import { Ring, s0 } from './DesktopUpdate'
 
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
 const endpoint = '/api/desktop-update'
@@ -53,12 +54,15 @@ export default function AppUpdates() {
           You have <b>{s.installed ? (s.mode === 'git' ? `the Git folder version (${s.installed})` : `EquityLens ${s.installed}`) : 'EquityLens'}</b>.
           {' '}{phase === 'idle' && <span style={{ color: 'var(--good)' }}>✓ Up to date{s.checked ? ` · checked ${ago(s.checked)}` : ''}</span>}
           {phase === 'checking' && <span className="muted">Checking GitHub for a newer version…</span>}
-          {phase === 'downloading' && <span className="muted">Downloading {s.target} and checking it…</span>}
+          {phase === 'downloading' && <span className="muted">{s.step === 'checking' ? `Checking ${s.target}…` : `Downloading ${s.target}${s0(s) != null ? ` · ${s0(s)}%` : '…'}`}</span>}
           {phase === 'ready' && <span style={{ color: 'var(--accent)' }}>{s.mode === 'git' ? `${n} new change${n === 1 ? '' : 's'} on GitHub` : `${s.target} is ready to install`}</span>}
           {['waiting', 'installing'].includes(phase) && <span className="muted">Updating…</span>}
           {phase === 'restarting' && <span className="muted">Restarting with the new version…</span>}
           {phase === 'error' && <span style={{ color: 'var(--warn)' }}>{s.message || 'The last check failed.'}</span>}
         </div>
+        {phase === 'downloading' && <div className="upd-bar" style={{ marginTop: 8 }}><Ring pct={s0(s)} size={26} />
+          <div className="bar"><i style={{ width: `${s0(s) ?? 3}%` }} /></div>
+          <span className="small muted">{s.size ? `${((s.done || 0) / 1048576).toFixed(1)} of ${(s.size / 1048576).toFixed(1)} MB` : ''}</span></div>}
         {phase === 'ready' && commits.length > 0 && <>
           <div className="small muted" style={{ marginTop: 8 }}>What's new</div>
           <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{commits.map((c) => <li key={c.sha}>{c.title} <span className="muted">· {String(c.date || '').slice(0, 10)}</span></li>)}</ul>

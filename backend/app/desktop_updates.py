@@ -101,8 +101,10 @@ def stage(tag, url, expected, size):
                     raise ValueError("Unexpected update size.")
                 digest.update(block)
                 output.write(block)
+                progress(done=total, size=size)
         if size != total or digest.hexdigest() != expected:
             raise ValueError("Incomplete or damaged update. Retry the download.")
+        progress(step="checking")                # downloaded: now unpacking and checking it
         dest = Path(temp) / "unpacked"
         with ZipFile(archive) as bundle:
             if sum(item.file_size for item in bundle.infolist()) > 2 * 1024**3:
@@ -117,6 +119,13 @@ def stage(tag, url, expected, size):
             raise ValueError("Incomplete Windows release.")
         (dest / ".release-sha256").write_text(expected)
         dest.rename(target)
+
+
+def progress(**details):
+    """Download progress for the top bar: bytes done of the release's size (from GitHub), then the check step."""
+    with lock:
+        if snapshot.get("phase") == "downloading":
+            snapshot.update(details)
 
 
 def set_state(phase, **details):
@@ -154,7 +163,7 @@ def check(installed):
         if not candidate:
             set_state("idle", checked=time.time())
             return
-        set_state("downloading", target=candidate[0])
+        set_state("downloading", target=candidate[0], done=0, size=candidate[3])
         stage(*candidate)
         set_state("ready", target=candidate[0], commits=changes(installed, candidate[0]))
     except Exception as exc:
