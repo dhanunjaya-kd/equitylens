@@ -62,14 +62,23 @@ class DeskTests(unittest.TestCase):
                     self.assertFalse(another)
             self.assertEqual(updates.in_flight, 0)
 
-    def test_finish_scans_before_restart(self):
+    def test_update_pauses_scans_and_never_waits_for_them(self):
         events = []
-        with patch.object(updates, "scans_running", side_effect=[True, True, False]), patch.object(
-                updates.time, "sleep", side_effect=lambda _: events.append("wait")), patch.object(
+        with patch.object(updates, "scans_running", return_value=True), patch.object(
+                updates, "pause_for_update", side_effect=lambda: events.append("pause")), patch.object(
                 updates.subprocess, "Popen", side_effect=lambda *a, **k: events.append("switch")), patch.object(
                 updates, "shutdown", lambda: events.append("stop")), patch.dict(updates.snapshot):
             updates.handover("v2.0.0")
-        self.assertEqual(events, ["wait", "wait", "switch", "stop"])
+        self.assertEqual(events, ["pause", "switch", "stop"])
+
+    def test_pause_waits_only_briefly_for_open_requests(self):
+        from app import service
+        with patch.object(updates, "QUIET_WAIT_S", 0.3), patch.object(updates, "in_flight", 1), patch.object(
+                service, "stop_scan") as stop:
+            t = updates.time.monotonic()
+            updates.pause_for_update()
+            self.assertLess(updates.time.monotonic() - t, 2)
+            stop.assert_called_once_with(for_update=True)
 
     def test_failed_candidate_restarts_previous_version(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(runtime, "ROOT", Path(tmp)), patch.object(

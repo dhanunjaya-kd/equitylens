@@ -394,6 +394,8 @@ def _scan_worker(limit: Optional[int], market: str = "IN", which: str = "N500", 
                         failed=SCAN.get("failed"), stopped=SCAN.get("stopped_reason"), errors=SCAN.get("errors", [])[-10:],
                         source=SCAN.get("source"), started=SCAN.get("started_at"))
         SCAN.update(running=False, current=None, finished_at=time.time(), stop=False)
+        if SCAN.pop("no_record", False):           # paused for an update: it runs again after the restart
+            return
         if record_done and finished["total"]:     # the scheduled scan for this market session is done (or stopped on purpose)
             store.put_company(f"SCANDONE::{market}", finished)
         elif record_done:                          # the stock list did not load (offline?): try again in 30 minutes
@@ -476,7 +478,7 @@ def start_scan(limit: Optional[int] = None, block: bool = False, market: str = "
         if SCAN["running"]:
             return scan_status()
         SCAN.update(running=True, stop=False, universe=which, market=market, stopped_reason=None, total=0, done=0, failed=0,
-                    errors=[], reasons={})
+                    errors=[], reasons={}, no_record=False)
     args = (limit, market, which, symbols, min_cap, record_done)
     if block:
         _scan_worker(*args)
@@ -485,10 +487,14 @@ def start_scan(limit: Optional[int] = None, block: bool = False, market: str = "
     return scan_status()
 
 
-def stop_scan() -> dict:
+def stop_scan(for_update: bool = False) -> dict:
+    """for_update: paused for an app update - not counted as finished, so it carries on after the restart."""
     SCAN["stop"] = True
     if SCAN.get("running"):
-        SCAN["stopped_reason"] = "Stopped by you."
+        if for_update:
+            SCAN["no_record"] = True
+        else:
+            SCAN["stopped_reason"] = "Stopped by you."
     return scan_status()
 
 

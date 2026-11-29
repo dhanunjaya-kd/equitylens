@@ -1195,3 +1195,9 @@ html[data-src="off"] .src-note, html[data-src="off"] .src { display: none !impor
   background: var(--card, #121a24); border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 10px; padding: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .upd-list ul { margin: 6px 0 10px; padding-left: 18px; }
 .upd-list li { margin: 3px 0; }
+.upd-icon { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--accent); background: rgba(45, 212, 191, .12); color: var(--accent); font-weight: 600; cursor: pointer; font-size: 13px; }
+.upd-icon:hover { background: rgba(45, 212, 191, .22); }
+.upd-dot { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px var(--bg); }
+@media (max-width: 700px) { .upd-text { display: none; } }
+.upd-status { white-space: nowrap; }

@@ -3,18 +3,21 @@ import React, { useEffect, useRef, useState } from 'react'
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
 const endpoint = '/api/desktop-update'
 
+// Top-bar update icon. Installed app: a newer GitHub release was downloaded and checked. Git folder: new commits on
+// GitHub. Click it to see what's new, then "Update & restart": running scans pause and carry on after the restart.
 export default function DesktopUpdate() {
   const [status, setStatus] = useState({})
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const submitted = useRef(false)
+  const box = useRef(null)
 
   useEffect(() => {
     if (!local) return
     let active = true
     let timer
     async function poll() {
-      let delay = 30000
+      let delay = 60000
       try {
         const reply = await fetch(endpoint, { cache: 'no-store' })
         if (!active || [401, 403, 404].includes(reply.status)) return
@@ -26,7 +29,7 @@ export default function DesktopUpdate() {
           return
         }
         setStatus(next)
-        if (next.phase !== 'idle') delay = 3000
+        if (!['idle', 'ready', 'error'].includes(next.phase)) delay = 3000
       } catch {
         if (submitted.current) delay = 1500
       }
@@ -35,6 +38,13 @@ export default function DesktopUpdate() {
     poll()
     return () => { active = false; clearTimeout(timer) }
   }, [])
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
 
   async function apply() {
     if (submitted.current) return
@@ -50,32 +60,33 @@ export default function DesktopUpdate() {
     }
   }
 
-  const n = status.behind || status.commits?.length || 0
-  if (status.phase === 'ready') {
-    const label = status.busy ? 'Update after scan' : 'Update & restart'
-    if (status.mode !== 'git') {
-      return <span><button className="btn" type="button" title={status.target} onClick={apply}>{label}</button>
-        {error && <small role="alert">{error}</small>}</span>
-    }
-    return <span className="upd">
-      <button className="btn primary small" type="button" onClick={() => setOpen(!open)} title="New changes on GitHub">
-        ⬆ Update available{n ? ` · ${n} change${n === 1 ? '' : 's'}` : ''}
+  const phase = status.phase
+  const commits = status.commits || []
+  const n = status.behind || commits.length
+  if (phase === 'ready') {
+    const what = status.mode === 'git' ? `${n || 'New'} change${n === 1 ? '' : 's'}` : `Version ${status.target}${status.installed ? ` (you have ${status.installed})` : ''}`
+    return <span className="upd" ref={box}>
+      <button className="upd-icon" type="button" onClick={() => setOpen(!open)} title={`Update available · ${what}`} aria-label="Update available">
+        <span aria-hidden="true">⬆</span><span className="upd-dot" /><span className="upd-text">Update</span>
       </button>
       {open && <div className="upd-list" role="dialog">
-        <b>What's new</b>
-        <ul className="small">{(status.commits || []).map((c) => <li key={c.sha}>{c.title} <span className="muted">· {String(c.date || '').slice(0, 10)}</span></li>)}</ul>
-        {n > (status.commits || []).length && <div className="small muted">…and {n - status.commits.length} more.</div>}
-        <div className="small muted" style={{ marginBottom: 8 }}>
-          {status.busy ? 'A scan is running: the update waits for it to finish, then restarts. ' : 'EquityLens restarts with the new version in a few seconds. '}
-          {status.packages ? 'New Python packages are installed first (1–3 minutes). ' : ''}Your data, settings and watchlists stay as they are.
+        <b>Update available</b> <span className="small muted">· {what}</span>
+        {commits.length > 0 && <>
+          <div className="small muted" style={{ marginTop: 8 }}>What's new</div>
+          <ul className="small">{commits.map((c) => <li key={c.sha}>{c.title} <span className="muted">· {String(c.date || '').slice(0, 10)}</span></li>)}</ul>
+          {n > commits.length && <div className="small muted">…and {n - commits.length} more.</div>}
+        </>}
+        <div className="small muted" style={{ margin: '8px 0' }}>
+          EquityLens restarts with the new version in a few seconds{status.packages ? ' (new Python packages install first, 1–3 minutes)' : ''}.
+          {status.busy ? ' The scan that is running pauses and carries on by itself after the restart.' : ''} Your data, settings and watchlists stay as they are.
         </div>
-        <button className="btn primary small" type="button" onClick={apply}>{label}</button>
+        <button className="btn primary small" type="button" onClick={apply}>Update &amp; restart</button>
         {error && <div className="small" role="alert" style={{ color: 'var(--bad)', marginTop: 6 }}>{error}</div>}
       </div>}
     </span>
   }
-  const label = { downloading: 'Downloading update…', waiting: 'Finishing scans, then updating…', installing: 'Installing update…',
-    restarting: 'Restarting…', error: status.mode === 'git' ? '⚠ Update: hover for details' : 'Update check failed' }[status.phase]
-  return label ? <span className="small muted" role="status" title={status.message || status.target}
-    style={status.phase === 'error' ? { color: 'var(--warn)' } : undefined}>{label}</span> : null
+  const label = { downloading: '⬇ Downloading update…', waiting: 'Updating…', installing: 'Installing update…',
+    restarting: 'Restarting…', error: '⚠ Update' }[phase]
+  return label ? <span className="small muted upd-status" role="status" title={status.message || status.target}
+    style={phase === 'error' ? { color: 'var(--warn)' } : undefined}>{label}</span> : null
 }

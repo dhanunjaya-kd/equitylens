@@ -125,6 +125,23 @@ def set_state(phase, **details):
         snapshot.update(phase=phase, **details)
 
 
+def changes(installed, tag):
+    """What's new between two versions, from GitHub's own list of commits ([] when it can't be read)."""
+    try:
+        r = requests.get(f"https://api.github.com/repos/{REPO}/compare/{installed}...{tag}", timeout=(5, 15),
+                         headers={"Accept": "application/vnd.github+json"})
+        if r.status_code != 200:
+            return []
+        out = []
+        for c in reversed(r.json().get("commits") or []):
+            msg = (c.get("commit") or {}).get("message") or ""
+            out.append({"sha": (c.get("sha") or "")[:7], "title": msg.splitlines()[0][:200] if msg else "",
+                        "date": ((c.get("commit") or {}).get("committer") or {}).get("date", "")})
+        return out[:30]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def check(installed):
     global next_check
     try:
@@ -139,7 +156,7 @@ def check(installed):
             return
         set_state("downloading", target=candidate[0])
         stage(*candidate)
-        set_state("ready", target=candidate[0])
+        set_state("ready", target=candidate[0], commits=changes(installed, candidate[0]))
     except Exception as exc:
         with lock:
             next_check = time.monotonic() + 300
@@ -170,15 +187,30 @@ def status():
     return result
 
 
+QUIET_WAIT_S = 15        # wait at most this long for open page requests; scans are paused, never waited for
+
+
+def pause_for_update():
+    """Let open requests finish (a few seconds at most) and pause the running scans. Nothing is lost: a Top Picks
+    scan carries on after the restart from the companies it already has, and a price download keeps the candles it
+    saved and fetches the rest. The app is never blocked while a long scan runs."""
+    from . import service
+    try:
+        service.stop_scan(for_update=True)
+    except Exception:  # noqa: BLE001
+        pass
+    end = time.monotonic() + QUIET_WAIT_S
+    while time.monotonic() < end:
+        with lock:
+            if not in_flight:
+                break
+        time.sleep(0.5)
+
+
 def handover(tag):
     global draining
     try:
-        while True:
-            with lock:
-                active = in_flight
-            if not active and not scans_running():
-                break
-            time.sleep(1)
+        pause_for_update()
         subprocess.Popen([sys.executable, str(BACKEND / "desktop_runtime.py"), "switch", tag,
                           "--parent-pid", str(os.getpid())],
                          cwd=ROOT, close_fds=True)
@@ -302,12 +334,7 @@ def _restart_server():
 def git_handover():
     global draining
     try:
-        while True:
-            with lock:
-                active = in_flight
-            if not active and not scans_running():
-                break
-            time.sleep(1)
+        pause_for_update()
         set_state("installing", mode="git", target=snapshot.get("target"))
         _, _, _, up = _upstream()
         before = _git("rev-parse", "HEAD")

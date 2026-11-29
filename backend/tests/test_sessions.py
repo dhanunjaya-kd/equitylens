@@ -165,6 +165,22 @@ def test_scan_stops_on_the_same_failure_and_records_why():
     assert not st["running"]
 
 
+def test_scan_paused_for_update_carries_on_after_restart():
+    old = service.get_payload
+    store.put_company("SCANDONE::IN", {})
+    before = store.stamp("SCANDONE::IN")
+
+    def slow(sym, **kw):
+        service.stop_scan(for_update=True)              # the update button was pressed mid-scan
+        raise RuntimeError("stop")
+    service.get_payload = slow
+    try:
+        service.start_scan(market="IN", which="N500", symbols=["AAA", "BBB", "CCC"], block=True, record_done=True)
+    finally:
+        service.get_payload = old
+    assert store.stamp("SCANDONE::IN") == before         # not counted as finished: it runs again after the restart
+
+
 def test_sec_identity():
     assert us.identity()["set"] is False or us.identity()["from"] == ".env"
     try:
