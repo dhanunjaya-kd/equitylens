@@ -30,10 +30,10 @@ def shots(ind: str, us: str) -> list:
     u = f"stock/{us}"
     return [
         # ---- desktop (README "Desktop" table)
-        (D, "home", "IN", "", None, {}),
+        (D, "home", "IN", "", None, {"wait": 8000}),
         (D, "overview", "IN", f"{s}/overview", None, {}),
-        (D, "chart", "IN", f"{s}/chart", None, {}),
-        (D, "chart_outlook", "IN", f"{s}/chart", "What the chart says", {}),
+        (D, "chart", "IN", f"{s}/chart", None, {"click": "Daily / Weekly research"}),
+        (D, "chart_outlook", "IN", f"{s}/chart", "What the chart says", {"click": "Daily / Weekly research"}),
         (D, "valuation", "IN", f"{s}/valuation", None, {}),
         (D, "forensics", "IN", f"{s}/forensics", None, {}),
         (D, "money_stock", "IN", f"{s}/money", None, {}),
@@ -47,13 +47,24 @@ def shots(ind: str, us: str) -> list:
         (D, "rankings", "IN", "rankings", None, {}),
         (D, "screener", "IN", "screener", None, {}),
         (D, "guide", "IN", "guide", None, {}),
+        # ---- desktop: pages added later (README "Desktop" table)
+        (D, "dashboard", "IN", "dashboard", None, {"wait": 5000}),
+        (D, "pricemap", "IN", f"{s}/pricemap", None, {"wait": 5000}),
+        (D, "premarket", "IN", "premarket", None, {"wait": 5000}),
+        (D, "scanners", "IN", "scanners", None, {}),
+        (D, "patterns", "IN", "patterns", None, {"wait": 5000}),
+        (D, "heatmap", "IN", "heatmap", None, {"wait": 5000}),
+        (D, "terminal", "IN", "terminal", None, {"wait": 8000}),
+        (D, "ipo", "IN", "ipo", None, {"wait": 5000}),
+        (D, "fiidii", "IN", "fiidii", None, {"wait": 5000}),
+        (D, "money_flow", "IN", "money", None, {"wait": 5000}),
         # ---- phone (README "Phone" table + the rest of docs/screenshots)
         (M, "overview", "IN", f"{s}/overview", None, {}),
         (M, "light_overview", "IN", f"{s}/overview", None, {"light": True}),
         (M, "quarter", "IN", f"{s}/overview", "Latest quarter", {}),
         (M, "timeline", "IN", f"{s}/financials", "The 10-year story", {}),
-        (M, "chart", "IN", f"{s}/chart", None, {}),
-        (M, "chart_outlook", "IN", f"{s}/chart", "What the chart says", {}),
+        (M, "chart", "IN", f"{s}/chart", None, {"click": "Daily / Weekly research"}),
+        (M, "chart_outlook", "IN", f"{s}/chart", "What the chart says", {"click": "Daily / Weekly research"}),
         (M, "future", "IN", f"{s}/future", None, {}),
         (M, "valuation", "IN", f"{s}/valuation", None, {}),
         (M, "peers", "IN", f"{s}/valuation", "Where it ranks among peers|Peers|P/E bands", {}),
@@ -117,6 +128,14 @@ def shoot(base: str, todo: list, out: Path, ai: bool) -> int:
                 pg.goto(base + "/#/" + route)
                 pg.reload()
                 settle(pg)
+                if o.get("click"):                      # open a tab inside the page first
+                    try:
+                        pg.click(f"button:has-text('{o['click']}')", timeout=4000)
+                        settle(pg)
+                    except Exception:  # noqa: BLE001
+                        log(f"    ('{o['click']}' button not found)")
+                if o.get("wait"):                       # pages that fill in a moment after they load
+                    pg.wait_for_timeout(o["wait"])
                 if o.get("ai") and ai:
                     try:
                         pg.click("button:has-text('Write note')", timeout=4000)
@@ -184,7 +203,7 @@ def main() -> None:
     n = shoot(a.url, todo, Path(a.out), a.ai)
     log(f"\nDONE: {n}/{len(todo)} screenshots in {a.out}  ({int(time.time() - t0)} s)")
     log("Check a few in File Explorer, then push them to GitHub:")
-    log('  cd ..')
+    log('  (from the equitylens folder)')
     log('  git add docs/screenshots')
     log('  git commit -m "Screenshots with live data"')
     log('  git push')
