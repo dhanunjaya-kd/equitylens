@@ -4,7 +4,6 @@ import hashlib
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -171,7 +170,8 @@ def handover(tag):
             if not active and not scans_running():
                 break
             time.sleep(1)
-        subprocess.Popen([sys.executable, str(BACKEND / "desktop_runtime.py"), "switch", tag],
+        subprocess.Popen([sys.executable, str(BACKEND / "desktop_runtime.py"), "switch", tag,
+                          "--parent-pid", str(os.getpid())],
                          cwd=ROOT, close_fds=True)
         set_state("restarting", target=tag)
         shutdown()

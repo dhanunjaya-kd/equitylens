@@ -132,6 +132,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("open", "switch"))
     parser.add_argument("target", nargs="?")
+    parser.add_argument("--parent-pid", type=int)
     args = parser.parse_args()
     with launcher_lock():
         tag = (ROOT / "current.txt").read_text(encoding="utf-8-sig").strip()
@@ -140,6 +141,8 @@ def main():
         if args.action == "switch":
             if PACKAGE.name != tag:
                 raise RuntimeError("The active release changed. Reopen EquityLens.")
+            if args.parent_pid:
+                wait_for_parent(args.parent_pid)
             switch(tag, args.target, port)
         else:
             if health(port) != tag:
@@ -148,6 +151,26 @@ def main():
                         raise RuntimeError(f"Port {port} is occupied. Stop the older EquityLens server and reopen the desktop shortcut.")
                 start(tag, port)
             open_window(port)
+
+
+def wait_for_parent(pid):
+    # A draining server releases the listening socket before all database work finishes.
+    from ctypes import wintypes
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    api.OpenProcess.restype = wintypes.HANDLE
+    api.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    api.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = api.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+    if not handle:
+        if ctypes.get_last_error() == 87:  # process already exited
+            return
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if api.WaitForSingleObject(handle, 120000) != 0:
+            raise RuntimeError("The old server is still closing. Reopen EquityLens to retry.")
+    finally:
+        api.CloseHandle(handle)
 
 
 if __name__ == "__main__":
