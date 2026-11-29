@@ -53,35 +53,53 @@ def _index_days(market: str) -> list[str]:
     return [b["t"][:10] for b in bars]
 
 
+_fetching: set = set()
+FAIL_RETRY_S = 5 * 60        # Yahoo didn't answer: keep what is known and ask again in 5 minutes (never on every call)
+
+
 def latest(market: str, now: Optional[dt.datetime] = None) -> Optional[str]:
     """ISO date of the latest finished session, from the index's real candles. None when it cannot be checked yet
-    (offline before the first check). Demo mode: the weekday rule."""
+    (offline before the first check). Demo mode: the weekday rule.
+    Never makes a page wait: one thread asks Yahoo, every other caller gets the last known answer meanwhile,
+    and a failed check is not repeated for 5 minutes."""
     market = market.upper()
     now = now or dt.datetime.now(IST)
     want = expected(market, now)
     if config.DEMO:
         return want.isoformat()
     key = f"SESSION::{market}"
+    ts = now.timestamp()
     with _lock:
         saved = _memo.get(key)
         if saved is None:
             hit = store.get_company(key)
-            saved = hit[1] if hit else None
-        ts = now.timestamp()
-        if saved and saved.get("for") == want.isoformat() and (saved.get("final") or ts < saved.get("recheck_at", 0)):
-            return saved.get("session")
+            saved = hit[1] if hit else {}
+            _memo[key] = saved
+        known = saved.get("session")
+        if saved.get("for") == want.isoformat() and (saved.get("final") or ts < saved.get("recheck_at", 0)):
+            return known
+        if ts < saved.get("failed_until", 0) or key in _fetching:
+            return known
+        _fetching.add(key)
+    try:
         try:
             days = [d for d in _index_days(market) if d <= want.isoformat()]
-        except Exception:  # noqa: BLE001 - offline: keep what was known
-            return saved.get("session") if saved else None
-        found = max(days) if days else (saved or {}).get("session")
+        except Exception:  # noqa: BLE001 - offline / rate-limited: keep what was known, try again later
+            with _lock:
+                _memo[key] = dict(saved, failed_until=ts + FAIL_RETRY_S)
+            return known
+        found = max(days) if days else known
         late = now - settle_at(market, want)
         final = found == want.isoformat() or late >= dt.timedelta(hours=GIVE_UP_H)
         out = {"for": want.isoformat(), "session": found, "final": final, "checked": ts,
                "recheck_at": ts + RETRY_S, "index": INDEX[market]}
-        _memo[key] = out
+        with _lock:
+            _memo[key] = out
         store.put_company(key, out)
         return found
+    finally:
+        with _lock:
+            _fetching.discard(key)
 
 
 def fresh(market: str, saved_ts: Optional[float], now: Optional[dt.datetime] = None) -> bool:

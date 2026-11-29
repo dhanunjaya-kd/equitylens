@@ -149,6 +149,21 @@ def merge_recent(saved: list[dict], recent: list[dict]) -> Optional[list[dict]]:
     return _trim([b for b in saved if b["t"][:10] < first] + recent)
 
 
+_cool = [0.0]                     # Yahoo said "too many requests": every download worker pauses until then
+
+
+def _yahoo(sym: str, rng: str):
+    wait = _cool[0] - time.time()
+    if wait > 0:
+        time.sleep(wait)
+    try:
+        return technicals._yahoo(_yahoo_symbol(sym), rng, with_meta=True)
+    except Exception as e:  # noqa: BLE001
+        if "429" in str(e):
+            _cool[0] = max(_cool[0], time.time() + 30)
+        raise
+
+
 def _bars(sym: str) -> list[dict]:
     """About 5 years of daily candles. The first time all of it is downloaded; after that the copy kept in
     data/bars is topped up with the newest month (one small request), checked against the saved days."""
@@ -159,22 +174,22 @@ def _bars(sym: str) -> list[dict]:
         from datetime import date as _d
         if (_d.today() - _d.fromisoformat(saved[-1]["t"][:10])).days <= 20:
             try:
-                recent, meta = technicals._yahoo(_yahoo_symbol(sym), "1mo", with_meta=True)
+                recent, meta = _yahoo(sym, "1mo")
                 merged = merge_recent(saved, technicals.apply_meta(recent, meta))
                 if merged:
                     _save_bars(sym, merged)
                     return merged
             except Exception:  # noqa: BLE001 - fall through to the full download
                 pass
-    for attempt in range(2):
+    for attempt in range(3):
         try:
-            bars, meta = technicals._yahoo(_yahoo_symbol(sym), "5y", with_meta=True)
+            bars, meta = _yahoo(sym, "5y")
             bars = technicals.apply_meta(bars, meta)     # long series can lag the latest session
             if bars:
                 _save_bars(sym, bars)
             return bars
         except Exception:  # noqa: BLE001
-            if attempt:
+            if attempt == 2:
                 raise
             time.sleep(3)
     return []
@@ -313,13 +328,24 @@ def refresh(market: str, block: bool = False, which: str = "") -> dict:
                         STATE[market]["failed"] += 1
                 except Exception:  # noqa: BLE001
                     STATE[market]["failed"] += 1
+                    with rec_lock:
+                        retry.append(u)
                 finally:
                     STATE[market]["done"] += 1
                     if not config.DEMO:
                         time.sleep(0.35)
 
+            retry: list = []
             with ThreadPoolExecutor(max_workers=1 if config.DEMO else 3) as ex:
                 list(ex.map(one, uni))
+            if retry and not config.DEMO:          # downloads that failed (often Yahoo's rate limit): once more, slowly
+                again, retry[:] = list(retry), []
+                time.sleep(30)
+                STATE[market]["failed"] -= len(again)
+                STATE[market]["done"] -= len(again)
+                for u in again:
+                    one(u)
+                    time.sleep(0.7)
             if rows:
                 _finish_scans(rows, market)
                 if rec is not None and rec.stocks:

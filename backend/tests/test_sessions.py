@@ -74,6 +74,23 @@ def test_candle_not_posted_yet_is_checked_again():
         assert sessions.latest("IN", at(2026, 11, 30, 16, 20)) == "2026-11-30"       # posted: found on the next check
 
 
+def test_failed_check_is_not_repeated_on_every_page():
+    with Live({"IN": IN_DAYS}) as L:
+        assert sessions.latest("IN", at(2026, 11, 28, 11, 0)) == "2026-11-27"
+        calls = []
+
+        def down(market):
+            calls.append(market)
+            raise RuntimeError("Yahoo HTTP 429")
+        sessions._index_days = down
+        t0 = time.time()
+        for m in range(0, 60, 2):                                   # Monday after the close: many page loads in 2 minutes
+            assert sessions.latest("IN", at(2026, 11, 30, 16, m // 60 + 1, m % 60)) == "2026-11-27"   # last known answer
+        assert len(calls) == 1 and time.time() - t0 < 2           # asked Yahoo once, nobody waited
+        sessions._index_days = lambda market: IN_DAYS
+        assert sessions.latest("IN", at(2026, 11, 30, 16, 7)) == "2026-11-30"                       # 5 minutes later: found
+
+
 def test_once_per_session_like_the_user_described():
     """Saturday: scans once. Saturday again, Sunday, Monday morning and market hours: nothing. Monday after the close: once."""
     with Live({"IN": IN_DAYS, "US": US_DAYS}):
