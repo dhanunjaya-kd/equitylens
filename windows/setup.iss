@@ -28,6 +28,11 @@ Name: "{autodesktop}\EquityLens"; Filename: "{sys}\wscript.exe"; Parameters: """
 Name: "{autoprograms}\EquityLens"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\EquityLens.vbs"""; IconFilename: "{app}\EquityLens.ico"
 Name: "{userstartup}\EquityLens"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\EquityLens.vbs"" /background"; IconFilename: "{app}\EquityLens.ico"; Check: MigratingStartup
 
+[UninstallDelete]
+; App versions and pointers only. Your data stays: the "profile" folder here, or your own EquityLens folder.
+Type: filesandordirs; Name: "{app}\versions"
+Type: files; Name: "{app}\current.txt"
+
 [Run]
 Filename: "{sys}\wscript.exe"; Parameters: """{app}\EquityLens.vbs"""; Description: "Open EquityLens"; Flags: postinstall nowait skipifsilent
 
@@ -91,7 +96,7 @@ begin
     Lines[0] := P;
     if not FileExists(Root + 'profile.txt') then
       if not SaveStringsToUTF8FileWithoutBOM(Root + 'profile.txt', Lines, False) then RaiseException('Could not save profile location');
-    if not FileExists(Root + 'current.txt') then
-      if not SaveStringToFile(Root + 'current.txt', '{#ReleaseTag}', False) then RaiseException('Could not activate release');
+    { Always start the version this installer just put in place, also when installing over an older one. }
+    if not SaveStringToFile(Root + 'current.txt', '{#ReleaseTag}', False) then RaiseException('Could not activate release');
   end;
 end;
