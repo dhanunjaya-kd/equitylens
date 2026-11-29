@@ -84,7 +84,7 @@ class USNoFinancials(USFetchError):
 def _get_json(url: str) -> dict:
     global _last
     with _lock:
-        wait = 0.15 - (time.time() - _last)
+        wait = 0.11 - (time.time() - _last)        # SEC allows 10 requests a second
         if wait > 0:
             time.sleep(wait)
         _last = time.time()
@@ -113,7 +113,7 @@ def get_text(url: str) -> str:
     """Raw text from sec.gov with the same pacing and User-Agent rules (Form 4 XML, filing indexes, feeds)."""
     global _last
     with _lock:
-        wait = 0.15 - (time.time() - _last)
+        wait = 0.11 - (time.time() - _last)        # SEC allows 10 requests a second
         if wait > 0:
             time.sleep(wait)
         _last = time.time()
@@ -397,6 +397,47 @@ def fetch_raw(ticker: str) -> tuple[dict, dict, dict]:
     if config.DEMO:
         return info, _demo(f"us_facts_{info['ticker']}.json"), _demo(f"us_subs_{info['ticker']}.json")
     return info, _get_json(FACTS_URL.format(cik=info["cik"])), _get_json(SUBS_URL.format(cik=info["cik"]))
+
+
+FILING_FORMS = {"10-K", "10-Q", "20-F", "40-F", "10-K/A", "10-Q/A", "20-F/A", "40-F/A", "10-KT", "10-QT"}
+DAILY_INDEX = "https://www.sec.gov/Archives/edgar/daily-index/{y}/QTR{q}/form.{ymd}.idx"
+
+
+def parse_form_index(text: str) -> set:
+    """CIKs that filed annual / quarterly financial reports, from one SEC daily form index (form.YYYYMMDD.idx)."""
+    import re as _re
+    out, body = set(), False
+    for line in text.splitlines():
+        if not body:
+            body = line.startswith("-----")
+            continue
+        parts = _re.split(r"\s{2,}", line.strip())
+        if len(parts) >= 5 and parts[0] in FILING_FORMS and parts[-3].isdigit():
+            out.add(int(parts[-3]))
+    return out
+
+
+def filers_since(start: dt.date, end: dt.date) -> Optional[dict]:
+    """{US:TICKER: latest filing day (ISO)} for every company that filed a 10-K / 10-Q / 20-F / 40-F (or an
+    amendment) on a weekday from `start` to `end`, from SEC's daily form indexes (one small file a day). None when
+    the indexes can't be read, so the caller falls back to its age rule instead of assuming nobody filed."""
+    seen: dict = {}
+    day = start
+    while day <= end:
+        if day.weekday() < 5:
+            url = DAILY_INDEX.format(y=day.year, q=(day.month - 1) // 3 + 1, ymd=day.strftime("%Y%m%d"))
+            try:
+                for c in parse_form_index(get_text(url)):
+                    seen[c] = day.isoformat()
+            except USFetchError as e:
+                if "404" not in str(e):                 # 404: no index for that day (holiday, or not posted yet)
+                    return None
+        day += dt.timedelta(days=1)
+    out: dict = {}
+    for t in tickers():
+        if t["cik"] in seen:
+            out[f"US:{t['ticker'].replace('.', '-')}"] = seen[t["cik"]]
+    return out
 
 
 def build_company(ticker: str, price: Optional[float], hi52: Optional[float], lo52: Optional[float],

@@ -181,6 +181,47 @@ def test_scan_paused_for_update_carries_on_after_restart():
     assert store.stamp("SCANDONE::IN") == before         # not counted as finished: it runs again after the restart
 
 
+def test_daily_scan_reads_only_what_changed():
+    import datetime as _dt
+    now = time.time()
+    store.put_company("US:OLDCO", {"company": {}})
+    store.put_company("US:FILED", {"company": {}})
+    store.put_company("US:QUIET", {"company": {}})
+    with store._conn() as c:                                                   # pretend: read 40 / 2 / 2 days ago
+        for k, d in (("US:OLDCO", 40), ("US:FILED", 2), ("US:QUIET", 2)):
+            c.execute("UPDATE company SET fetched_at=? WHERE symbol=?", (now - d * 86400, k))
+    old = us.filers_since
+    us.filers_since = lambda a, b: {"US:FILED": _dt.date.today().isoformat(), "US:QUIET": (_dt.date.today() - _dt.timedelta(days=5)).isoformat()}
+    try:
+        p = service.refresh_plan("US", ["US:OLDCO", "US:FILED", "US:QUIET", "US:NEWCO"])
+    finally:
+        us.filers_since = old
+    assert p["new"] == {"US:NEWCO"}
+    assert p["filed"] == {"US:FILED"}                     # QUIET filed before it was last read: nothing new
+    assert p["roll"] == {"US:OLDCO"}                      # older than 30 days
+    assert p["fetch"] == {"US:NEWCO", "US:FILED", "US:OLDCO"}
+
+
+def test_reprice_moves_price_based_figures_only():
+    c = {"ratios": {"current_price": 100.0, "pe": 20.0, "market_cap": 1000.0, "dividend_yield": 2.0, "roce": 18.0}}
+    bars = [{"t": f"2026-01-{(i % 28) + 1:02d}", "o": 100, "h": 130 if i == 100 else 110, "l": 90, "c": 100, "v": 1} for i in range(250)]
+    bars[-1] = dict(bars[-1], c=110.0, t="2026-11-27")
+    got = service.reprice(c, bars)["ratios"]
+    assert got["current_price"] == 110.0 and abs(got["pe"] - 22.0) < 1e-9 and abs(got["market_cap"] - 1100.0) < 1e-9
+    assert abs(got["dividend_yield"] - 2.0 / 1.1) < 1e-9 and got["roce"] == 18.0 and got["high"] == 130 and got["low"] == 90
+
+
+def test_sec_daily_index_parsing():
+    text = """Description:           Daily Index of EDGAR Dissemination Feed by Form Type
+Form Type   Company Name                                                  CIK         Date Filed  File Name
+---------------------------------------------------------------------------------------------------------------------------------------------
+10-Q        APPLE INC                                                     320193      20261127    edgar/data/320193/0000320193-26-000100.txt
+8-K         SOME CO                                                       111         20261127    edgar/data/111/x.txt
+10-K/A      OTHER  CO  INC                                                222         20261127    edgar/data/222/y.txt
+"""
+    assert us.parse_form_index(text) == {320193, 222}
+
+
 def test_sec_identity():
     assert us.identity()["set"] is False or us.identity()["from"] == ".env"
     try:

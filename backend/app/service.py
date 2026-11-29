@@ -392,7 +392,8 @@ def _scan_worker(limit: Optional[int], market: str = "IN", which: str = "N500", 
     finally:
         finished = dict(market=market, universe=which, total=SCAN.get("total"), done=SCAN.get("done"),
                         failed=SCAN.get("failed"), stopped=SCAN.get("stopped_reason"), errors=SCAN.get("errors", [])[-10:],
-                        source=SCAN.get("source"), started=SCAN.get("started_at"))
+                        source=SCAN.get("source"), started=SCAN.get("started_at"), fetched=SCAN.get("fetched", 0),
+                        repriced=SCAN.get("repriced", 0), plan=SCAN.get("plan"), seconds=round(time.time() - (SCAN.get("started_at") or time.time())))
         SCAN.update(running=False, current=None, finished_at=time.time(), stop=False)
         if SCAN.pop("no_record", False):           # paused for an update: it runs again after the restart
             return
@@ -401,6 +402,80 @@ def _scan_worker(limit: Optional[int], market: str = "IN", which: str = "N500", 
         elif record_done:                          # the stock list did not load (offline?): try again in 30 minutes
             store.put_company(f"SCANRETRY::{market}", {"why": finished["stopped"]})
         store.put_company(f"SCANLAST::{market}", finished)
+
+
+FUND_MAX_DAYS = float(__import__("os").getenv("EQL_FUND_MAX_DAYS", "30"))   # re-read financials at least this often
+ROLL_PER_SCAN = {"IN": 40, "US": 120}      # ...but only this many old ones per scan, oldest first (spreads the load)
+US_WORKERS = 4                             # US companies fetched side by side; SEC's own pacing (10/s) still applies
+
+
+def saved_bars(symbol: str) -> list:
+    """Daily candles the price download already keeps (data/bars): no network."""
+    from . import movers
+    try:
+        return movers._load_bars(scraper.clean_symbol(symbol))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def reprice(company: dict, bars: list) -> dict:
+    """Saved financials + the newest saved close. Price-based figures move with the price (P/E and market cap up
+    with it, dividend yield the other way); 52-week high / low from the candles. The financials stay as filed."""
+    if not bars:
+        return company
+    top = dict(company.get("ratios") or {})
+    old, new = top.get("current_price"), bars[-1]["c"]
+    if isinstance(old, (int, float)) and old > 0 and new:
+        k = new / old
+        for key in ("pe", "market_cap"):
+            if isinstance(top.get(key), (int, float)):
+                top[key] = top[key] * k
+        if isinstance(top.get("dividend_yield"), (int, float)):
+            top["dividend_yield"] = top["dividend_yield"] / k
+    if new:
+        top["current_price"] = round(new, 2)
+    yr = bars[-252:]
+    if len(yr) > 200:
+        top["high"], top["low"] = round(max(b["h"] for b in yr), 2), round(min(b["l"] for b in yr), 2)
+    return dict(company, ratios=top, price_date=bars[-1]["t"])
+
+
+def refresh_plan(market: str, syms: list, today=None) -> dict:
+    """Which companies need their financials read again: never fetched; filed / announced results on or after the
+    day they were last read (US: SEC daily form indexes; India: NSE board meetings for results); or the oldest
+    beyond FUND_MAX_DAYS (at most ROLL_PER_SCAN of them). Everyone else is scored again from the saved financials
+    and the newest saved close."""
+    import datetime as _dt
+    today = today or _dt.date.today()
+    now = time.time()
+    keys = [scraper.clean_symbol(x) for x in syms]
+    ages = {k: store.stamp(k) for k in keys}
+    got_day = {k: _dt.date.fromtimestamp(t).isoformat() for k, t in ages.items() if t}
+    filings: Optional[dict] = {}
+    note = ""
+    if got_day:
+        since = max(_dt.date.fromisoformat(min(got_day.values())) - _dt.timedelta(days=1), today - _dt.timedelta(days=20))
+        try:
+            if market == "US":
+                filings = us.filers_since(since, today)
+                note = "SEC daily filing indexes"
+            else:
+                from . import calendars
+                rows = calendars.earnings("IN", since, (today - since).days + 1).get("rows", [])
+                filings = {}
+                for r in rows:
+                    d = (r.get("date") or "")[:10]
+                    if r.get("symbol") and d and d <= today.isoformat():
+                        filings[r["symbol"]] = max(d, filings.get(r["symbol"], ""))
+                note = "NSE board meetings for results"
+        except Exception:  # noqa: BLE001
+            filings = None
+    new = {k for k in keys if not ages[k]}
+    filed = {k for k in keys if ages[k] and filings and k in filings and filings[k] >= got_day[k]}
+    old = sorted((t, k) for k, t in ages.items() if t and k not in filed and now - t > FUND_MAX_DAYS * 86400)
+    roll = {k for _, k in old[:ROLL_PER_SCAN.get(market, 40)]}
+    return {"fetch": new | filed | roll, "new": new, "filed": filed, "roll": roll,
+            "checked": note if filings is not None else "", "unknown": filings is None}
 
 
 def _scan_body(limit: Optional[int], market: str = "IN", which: str = "N500", symbols: Optional[list] = None,
@@ -417,24 +492,39 @@ def _scan_body(limit: Optional[int], market: str = "IN", which: str = "N500", sy
     if limit:
         rows = rows[:limit]
     SCAN.update(total=len(rows), done=0, failed=0, source=src, errors=[], started_at=time.time(), finished_at=None,
-                stopped_reason=None, reasons={})
+                stopped_reason=None, reasons={}, fetched=0, repriced=0)
     if not rows:
         SCAN["stopped_reason"] = f"The stock list ({src}) came back empty, so there was nothing to scan."
+        return
+    plan = refresh_plan(market, [r["symbol"] for r in rows])
+    SCAN["plan"] = {"read": len(plan["fetch"]), "new": len(plan["new"]), "filed": len(plan["filed"]),
+                    "roll": len(plan["roll"]), "checked": plan["checked"], "unknown": plan["unknown"]}
     delay = config.US_SCAN_DELAY_SECONDS if market == "US" else config.SCAN_DELAY_SECONDS
-    streak, last_reason = 0, None
-    for r in rows:
+    tally = threading.Lock()
+    streak = {"n": 0, "why": None}
+
+    def one(r):
         if SCAN["stop"]:
-            break
+            return
         sym = r["symbol"]
+        key = scraper.clean_symbol(sym)
         SCAN["current"] = sym.replace("US:", "")
         money.set_market(market)
         try:
-            cached = store.get_company(scraper.clean_symbol(sym))
-            fresh = cached and time.time() - cached[0] < config.SCAN_REUSE_HOURS * 3600
-            payload, _ = get_payload(sym, full=False, max_age_h=config.SCAN_REUSE_HOURS)
+            read = key in plan["fetch"] or not store.stamp(key)
+            if read:
+                payload, _ = get_payload(sym, refresh=True, full=False)
+            else:
+                payload = store.get_company(key)[1]
             company = payload["company"]
-            ratios = company.get("ratios") or {}
-            if company.get("market", "IN") == "IN" and (ratios.get("current_price") is None or ratios.get("pe") is None):
+            if not read:            # saved financials: move them to the newest saved close, if it is newer
+                bars = saved_bars(payload["symbol"])
+                import datetime as _dt
+                as_of = company.get("price_date") or _dt.date.fromtimestamp(store.stamp(key) or 0).isoformat()
+                if bars and bars[-1]["t"][:10] > as_of[:10]:
+                    company = reprice(company, bars)
+            if company.get("market", "IN") == "IN" and ((company.get("ratios") or {}).get("current_price") is None
+                                                        or (company.get("ratios") or {}).get("pe") is None):
                 company, _ = live_price(company, payload["symbol"])
             a = analysis.analyse(company, median_pe_from(payload["extras"]), None, payload["extras"].get("pe_chart"))
             if company.get("market", "IN") == "IN":
@@ -444,25 +534,40 @@ def _scan_body(limit: Optional[int], market: str = "IN", which: str = "N500", sy
                 row["sector"] = r["industry"]
             _record_drift(payload["symbol"], row)
             store.put_ranking(payload["symbol"], row)
-            streak, last_reason = 0, None
-            if not fresh:
-                time.sleep(delay + random.random() * (1.5 if market == "IN" else 0.3))
+            with tally:
+                SCAN["fetched" if read else "repriced"] += 1
+                streak["n"], streak["why"] = 0, None
+            if read and market == "IN":
+                time.sleep(delay + random.random() * 1.5)     # screener.in: one page at a time, politely
         except Exception as e:  # noqa: BLE001
-            SCAN["failed"] += 1
             why = _reason(sym, e)
-            SCAN["errors"] = (SCAN["errors"] + [f"{sym.replace('US:', '')}: {e}"])[-30:]
-            SCAN["reasons"][why] = SCAN["reasons"].get(why, 0) + 1
             log.warning("scan %s failed: %s", sym, e)
             if symbols is not None:                    # a portfolio holding with no financials (ETF, bond…)
                 _no_score_add(sym)
-            streak = streak + 1 if why == last_reason else 1
-            last_reason = why
-            if streak >= FAIL_STREAK and symbols is None and not isinstance(e, us.USNoFinancials):
-                SCAN["stopped_reason"] = (f"Stopped after {streak} companies in a row failed for the same reason: {why}")
+            with tally:
+                SCAN["failed"] += 1
+                SCAN["errors"] = (SCAN["errors"] + [f"{sym.replace('US:', '')}: {e}"])[-30:]
+                SCAN["reasons"][why] = SCAN["reasons"].get(why, 0) + 1
+                streak["n"] = streak["n"] + 1 if why == streak["why"] else 1
+                streak["why"] = why
+                if streak["n"] >= FAIL_STREAK and symbols is None and not isinstance(e, us.USNoFinancials):
+                    SCAN["stopped_reason"] = f"Stopped after {streak['n']} companies in a row failed for the same reason: {why}"
+                    SCAN["stop"] = True
+            if market == "IN":
+                time.sleep(delay)
+        finally:
+            with tally:
                 SCAN["done"] += 1
+
+    if market == "US" and not config.DEMO:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=US_WORKERS) as ex:
+            list(ex.map(one, rows))
+    else:
+        for r in rows:
+            if SCAN["stop"]:
                 break
-            time.sleep(delay)
-        SCAN["done"] += 1
+            one(r)
 
 
 def _no_score_add(sym: str) -> None:

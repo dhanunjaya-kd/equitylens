@@ -20,6 +20,23 @@ const pace = (s) => {
   return `${(s.done / (el / 60)).toFixed(1)} companies a minute so far · about ${t} left at this pace · `
 }
 
+const dur = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)} h ${Math.round((sec % 3600) / 60)} min` : sec >= 60 ? `${Math.round(sec / 60)} min` : `${sec} s`)
+
+// what this scan reads again and what it only scores again (from the scan's own plan, never estimated)
+function PlanLine({ s }) {
+  const p = s?.plan
+  if (!p) return null
+  const parts = []
+  if (p.new) parts.push(`${p.new.toLocaleString()} new`)
+  if (p.filed) parts.push(`${p.filed.toLocaleString()} with new results${p.checked ? ` (${p.checked})` : ''}`)
+  if (p.roll) parts.push(`${p.roll.toLocaleString()} oldest`)
+  return <div className="small muted" style={{ marginTop: 4 }}>
+    Reading financials for {p.read.toLocaleString()} {p.read === 1 ? 'company' : 'companies'}{parts.length ? ` (${parts.join(', ')})` : ''}; the other {Math.max(0, s.total - p.read).toLocaleString()} are scored again from saved financials and the latest close.
+    {p.unknown ? ' The new-results list could not be read this time, so only age decides what is read again.' : ''}
+    {s.fetched || s.repriced ? ` Done: ${(s.fetched || 0).toLocaleString()} read · ${(s.repriced || 0).toLocaleString()} scored again.` : ''}
+  </div>
+}
+
 function Reasons({ reasons }) {
   const list = Object.entries(reasons || {}).sort((a, b) => b[1] - a[1]).slice(0, 3)
   if (!list.length) return null
@@ -64,7 +81,6 @@ export default function Rankings() {
   const usOpts = [['SP500', null, 'S&P 500 (~500)'], ['NDX', null, `Nasdaq-100 (${usInfo?.ndx || '~100'})`],
     ...[[10000, '$10 B'], [2000, '$2 B'], [300, '$300 M'], [50, '$50 M']].map(([c, l]) => [`ALL:${c}`, c, `All US above ${l}${usInfo?.above?.[c] !== undefined ? ` (${usInfo.above[c].toLocaleString()})` : ''}`])]
   const usMins = () => ''     // no guessed duration: the running scan shows its measured time left
-  const SCAN_TIME = { N50: '~3 min', N100: '~6 min', N500: '30–60 min', ALL: '2–3 hours' }
   const stop = async () => setScan(await api('/api/scan/stop', { method: 'POST' }))
   const [fno] = useFno()
   const [univ] = useUniv()
@@ -94,7 +110,7 @@ export default function Rankings() {
                 </div>
               : <div className="row wrapflex" style={{ gap: 6 }}>
                   <select value={scanList} onChange={(e) => setScanList(e.target.value)} style={{ width: 'auto' }}>
-                    {UNIVERSES.map(([k, l]) => <option key={k} value={k}>Scan {l} ({SCAN_TIME[k]})</option>)}
+                    {UNIVERSES.map(([k, l]) => <option key={k} value={k}>Scan {l}</option>)}
                   </select>
                   <button className="btn primary small" onClick={() => start(null, scanList)}>Start scan</button>
                 </div>}
@@ -104,13 +120,15 @@ export default function Rankings() {
           <>
             <div className="small" style={{ marginTop: 10 }}>Scanning {scan.current || '…'} — {scan.done}/{scan.total}{scan.failed ? ` · ${scan.failed} failed` : ''}</div>
             <div className="progress"><div style={{ width: `${scan.total ? (scan.done / scan.total) * 100 : 0}%` }} /></div>
-            <div className="small muted" style={{ marginTop: 6 }}>{scan.source ? `${scan.source} · ` : ''}{pace(scan)}Paced to stay polite to the data source; companies fetched in the last 3 days are reused. You can keep using the app.</div>
+            <div className="small muted" style={{ marginTop: 6 }}>{scan.source ? `${scan.source} · ` : ''}{pace(scan)}Companies are read from the filings only when something changed; you can keep using the app.</div>
+            <PlanLine s={scan} />
             <Reasons reasons={scan.reasons} />
           </>
         )}
         {!scan?.running && last && (
           <div className="small" style={{ marginTop: 8 }}>
-            <span className="muted">Last scan finished {ago(last.finished_at)} · {Math.max(0, (last.done || 0) - (last.failed || 0))} of {last.total} companies scanned{last.failed ? ` · ${last.failed} failed` : ''}</span><span className="src-note muted"> · {last.source}</span>
+            <span className="muted">Last scan finished {ago(last.finished_at)} · {Math.max(0, (last.done || 0) - (last.failed || 0))} of {last.total} companies scanned{last.failed ? ` · ${last.failed} failed` : ''}{last.seconds ? ` · took ${dur(last.seconds)}` : ''}</span><span className="src-note muted"> · {last.source}</span>
+            {(last.fetched > 0 || last.repriced > 0) && <div className="muted" style={{ marginTop: 2 }}>{num(last.fetched, 0)} read again from the filings · {num(last.repriced, 0)} scored again from saved financials and the latest close</div>}
             {last.stopped && <div style={{ color: last.stopped === 'Stopped by you.' ? 'var(--muted)' : 'var(--bad)', marginTop: 4 }}>{last.stopped}</div>}
             {!last.stopped && last.failed > 0 && last.errors?.length > 0 && <div className="muted" style={{ marginTop: 4 }}>Latest failures: {last.errors.slice(-3).join(' · ')}</div>}
           </div>
