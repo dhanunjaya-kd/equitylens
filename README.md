@@ -19,7 +19,9 @@
 
 **Search a company and get a complete report in seconds: a clear verdict, the reasons behind it, the risks,<br/>what the chart says next, and what has to go right over the next 3, 5 and 10 years.**
 
-[What it does](#-what-it-does) · [What's new](#-whats-new) · [Video](#-walkthrough-video) · [Screenshots](#-screenshots) · [Features](#-features) · [Getting started](#-getting-started) · [How it works](#-how-it-works) · [Data sources](#-data-sources)
+**[⬇️ Download for Windows](https://github.com/dhanunjaya-kd/equitylens/releases/latest)**
+
+[What it does](#-what-it-does) · [Download & install](#download) · [Updates](#updates) · [Scans](#scans) · [What's new](#-whats-new) · [Video](#-walkthrough-video) · [Screenshots](#-screenshots) · [Features](#-features) · [Run from source](#-getting-started) · [How it works](#-how-it-works) · [Data sources](#-data-sources)
 
 </div>
 
@@ -50,13 +52,130 @@ It runs on your own laptop, works on your phone, and needs **no paid data and no
 | 🎯 | **F&O stocks** | One switch turns every list into F&O stocks only; F&O badge and lot size on each stock |
 | 📘 | **Beginner guide** | Learn to read a company in 10 minutes: 11 steps, a checklist, a glossary and a walkthrough video |
 
-### 🆕 What's new
+---
+
+<a id="download"></a>
+
+## ⬇️ Download and install
+
+> [!TIP]
+> **Sharing EquityLens with someone? Send them this one link:**
+> ### 👉 https://github.com/dhanunjaya-kd/equitylens/releases/latest
+> It always opens the newest version's download page. If they want to read about EquityLens first, send the project page instead: https://github.com/dhanunjaya-kd/equitylens. This README is shown there, and the download link is at the top.
+
+**You need:** a Windows 10 or 11 laptop (64-bit) and an internet connection. Nothing else: the installer brings its own Python, the server and the app. No commands, no Git, no paid data.
+
+### Step 1 · Download the installer
+
+Open **[the latest release](https://github.com/dhanunjaya-kd/equitylens/releases/latest)** and click **EquityLens-Setup-x64.exe** under **Assets**.
+
+<img src="docs/screenshots/install/1_release_page.png" alt="GitHub release page: click EquityLens-Setup-x64.exe" width="90%"/>
+
+| File on that page | Who it's for |
+|---|---|
+| **EquityLens-Setup-x64.exe** | ✅ **Download this one.** The installer. |
+| EquityLens-Windows-x64.zip | Not needed: the app downloads it by itself when it updates |
+| Source code (zip / tar.gz) | Only for developers who want the code |
+
+### Step 2 · Run it
+
+1. Double-click **EquityLens-Setup-x64.exe** in your Downloads folder.
+2. If Windows shows **"Windows protected your PC"**, click **More info → Run anyway**. The installer isn't signed with a paid certificate; GitHub Actions builds and tests it from this project's code on every release.
+3. **Your EquityLens data:** choose **Start with a new profile** (first time on this laptop). Choose *Use my existing EquityLens data* only if you already ran EquityLens from a Git folder; then select that folder.
+4. Click **Install**, keep **Open EquityLens** ticked and click **Finish**.
+
+An **EquityLens** icon is added to the Desktop and the Start menu. No admin rights are needed; it installs for your Windows user only.
+
+### Step 3 · First opening
+
+EquityLens opens in its own window. While you look around, the first scans start by themselves in the background: market prices, IPO lists and the Top Picks scans for India and the US. The ring in the top bar shows how far they are, and pages fill in as they finish. You can keep using the app meanwhile. The first run is the longest one, because it downloads years of prices and every company's financials once; later runs only fetch what changed (see [Scans](#scans)).
+
+<img src="docs/screenshots/install/home_india.png" alt="EquityLens home, India" width="90%"/>
+
+### Step 4 · For US stocks: add your name and email for SEC
+
+US company financials come from SEC EDGAR, the US filings database. SEC asks every app to say who is asking, so go to **⚙️ Settings → 🇺🇸 US data (SEC)**, type your **name** and **email** and click **Save**. Without them SEC can refuse, and the US Top Picks scan stops with that reason on screen. They're sent only to sec.gov and kept on your laptop.
+
+### Step 5 · Optional
+
+- **⚙️ Settings → AI**: add a Claude, ChatGPT or Gemini key, or use free local Ollama, for AI research notes and chat.
+- **⚙️ Settings → 📨 Telegram alerts**: breaking news and your stocks' filings on your phone.
+- **⚙️ Settings → 📱 Use on your phone**: scan the QR code to open EquityLens on your phone.
+
+### Uninstall
+
+Windows **Settings → Apps → Installed apps → EquityLens → Uninstall**. This removes the app. Your data (database, settings, watchlists, keys) stays: in the `profile` folder under `%LOCALAPPDATA%\Programs\EquityLens`, or in your own EquityLens folder if you chose *Use my existing EquityLens data*. Installing again later picks up where you left off. To remove everything, delete `%LOCALAPPDATA%\Programs\EquityLens` after uninstalling.
+
+---
+
+<a id="updates"></a>
+
+## ⬆️ Updates
+
+**No downloads and no commands.** When a new version is published, EquityLens shows it by itself:
+
+- A **⬆ Update** icon with a red dot appears in the top bar. Click it to see what's new, then **Update & restart**.
+- **⚙️ Settings → ⬆ App version & updates** always shows the version you have, *Up to date · checked … ago*, and a **Check for updates** button.
+
+EquityLens checks GitHub when it starts and every hour. An update is downloaded and checked (sha256) before you're asked, and installing it takes a few seconds: a scan that is running pauses and carries on by itself after the restart, and your data, settings and watchlists stay. If the new version fails its start-up check, the previous version starts again.
+
+<details>
+<summary><b>For the owner: publishing an update</b></summary>
+
+Push to `main`. GitHub Actions gives the push the next version number (`v1.0.0`, `v1.0.1`, …), builds and tests the installer and the update ZIP on Windows, and publishes both on [Releases](https://github.com/dhanunjaya-kd/equitylens/releases). Every installed EquityLens sees it within the hour (or at once with **Check for updates**). A stable tag pushed by hand (for example `v1.4.0`) publishes that version instead.
+
+Running EquityLens from a Git folder (`git clone` + `EquityLens.vbs`) also updates in-app: it compares the folder with GitHub and, on **Update & restart**, fast-forwards it, installs new Python packages if `requirements.txt` changed, and restarts. If you edited a file that the update also changes, it stops and names the file instead of overwriting it.
+</details>
+
+---
+
+<a id="scans"></a>
+
+## 🔄 Scans: what runs, when, and what each one is for
+
+Most pages read saved results, so they open quickly. **Scans** are the background jobs that fill those results. They're all listed in **⚙️ Settings → Scans and background jobs**, each with an *Auto* switch, its status, when it last ran and a **Run now** button.
+
+<img src="docs/screenshots/install/settings_scans.png" alt="Settings: scans and background jobs" width="100%"/>
+
+### When they run: once after each market close
+
+- **Auto** (default): each scan runs **once after every market close**, the first time the app is open after NSE (India, 15:30 IST) or New York (US, early morning IST) closes.
+- Opening the app again the same evening, on **Saturday or Sunday**, on an **exchange holiday** or **during market hours** starts nothing: the saved values from the last close stay. Example: open it on Saturday and it scans once for Friday's close; Sunday starts nothing; the next scan is after Monday's close.
+- A day counts as a market session only when NIFTY's (India) or the S&P 500's (US) own daily candle for that day exists, so holidays need no list.
+- Closing the app in the middle of a scan is fine: it carries on from where it stopped the next time.
+- Heavy scans run one at a time; the rest wait in the queue. **Manual** mode runs nothing by itself, only what you start with **Run now** or **Run all**.
+- Not scans, so they keep their own schedule all day: **News and breaking** (every 5 minutes), the **Pre-market board and NIFTY opening call** (weekdays 08:20–09:15) and **FII / DII figures** (weekday evenings).
+
+### What each scan is for
+
+| Scan | What it does | Where you use the result |
+|---|---|---|
+| **Market prices · India** | Daily prices of the NSE stock list you picked (NIFTY 500 by default) | Market Movers, Scanners, Chart patterns, Heatmap, Smart Money (money flow), Dashboard |
+| **NSE classification and shares** | NSE sector and issued shares for stocks that don't have them yet | Money-flow groups, Heatmap box sizes |
+| **IPO lists (NSE, SEBI, Nasdaq)** | Open, upcoming and recently listed issues | IPO research, Home |
+| **IPO 2-year history · India / US** | Listings of the last 2 years and how they did since | IPO research → Last 2 years, lock-in calendar |
+| **Top Picks scan · NIFTY 500** | Scores every company (business quality, valuation, red flags) | Top Picks, Screener, signature scans, scores on Home |
+| **Market prices · US (≥ $300M)** | Daily prices of the S&P 500, Nasdaq-100 and every US stock worth $300M or more | US Market Movers, Scanners, Chart patterns, Heatmap, Smart Money |
+| **US stock list (Nasdaq)** | Every listed US stock with its market cap | The *All US* view, US market caps |
+| **Top Picks scan · US stocks ≥ $300M** | Scores every US company from its SEC filings | US Top Picks, Screener, scores |
+| **Data check · support and resistance zones** | Tests past price zones: how often each one held | The tested record on every Price map |
+| **Data check · entry decision record** | Tests the entry rules on past data | The tested record on every Entry card |
+
+### Why later scans are much faster than the first one
+
+- **Prices:** the first run downloads about 5 years of daily candles per stock and keeps them on your laptop. After that, each run only adds the newest month, checked against the saved days (a stock split reloads that stock's history).
+- **Top Picks:** a company's financials change only when it reports results, about 4 times a year. So a scan reads a company's filings again only if it is new, it **reported results since it was last read** (US: SEC's daily filing lists; India: NSE's board meetings for results) or its saved numbers are **over 30 days old** (oldest first, a limited number per scan). Every other company is **scored again from its saved financials and the latest close**, with no download. US companies are read 4 at a time, within SEC's limit of 10 requests a second; India's screener.in is read one company at a time, politely.
+- Top Picks shows, while it runs and afterwards, how many companies were read from the filings, how many were scored again, how many failed and why, and how long the scan took.
+
+---
+
+## 🆕 What's new
 
 | | Added | Where |
 |:-:|---|---|
 | 🇺🇸 | **Every US stock of $300 M+**: daily history, Scanners, Chart patterns, 52-week and volume lists and the Top Picks scan now cover the S&P 500, the Nasdaq-100 and every listed US stock with a market cap of $300 M or more (`EQL_US_MIN_CAP` to change). Candles are kept on disk and topped up with the newest month, so later loads take minutes. Top Picks shows why companies failed and stops early when they all fail for the same reason; SEC's required name and email go in Settings → US data (SEC) | Top Picks · Scanners · Settings |
 | ⚡ | **Fast daily scans**: Top Picks reads a company's financials again only when it filed new results (US: SEC daily filing indexes; India: NSE board meetings for results), when it's new, or when its saved numbers are over 30 days old (oldest first, a limited number per scan); every other company is scored again from its saved financials and the latest saved close. US companies are read 4 at a time within SEC's 10-requests-a-second limit. Top Picks shows how many were read and re-scored, and how long the scan took | Top Picks |
-| ⬆️ | **Update from inside the app**: an ⬆ Update icon (red dot) in the top bar after each push to GitHub, for installed and Git-folder apps alike; click it for what's new, then Update & restart. Running scans pause and carry on after the restart, so the app never freezes | Top bar |
+| ⬆️ | **Update from inside the app**: an ⬆ Update icon (red dot) in the top bar when a new version is out, and ⚙️ Settings → App version & updates with **Check for updates**; click for what's new, then Update & restart. Running scans pause and carry on after the restart, so the app never freezes | Top bar · Settings |
 | 📈 | **Live terminal** (a screen, no orders), TradingView-style: drawing tools (trend line, ray, horizontal / vertical line, rectangle, Fib retracement, measure), indicators menu (VWAP, EMA 9/20/50/200, SMA 20/50, Bollinger, Supertrend, RSI and MACD panes), last price with countdown to the candle close, watchlist, intraday candles with VWAP, NSE quote, circuit band, 5-level market depth and delivery %, option chain by expiry with OI bars, PCR and max pain, futures with basis, price alerts; NSE stocks, NIFTY / BANKNIFTY / FINNIFTY / MIDCPNIFTY, stock F&O and US stocks | Sidebar → Terminal |
 | 📎 | **Data sources switch**: source lines are hidden everywhere by default; Settings → Data sources shows them | Settings |
 | 🔄 | **Scans and background jobs** in one list: market prices (India / US), NSE classification, IPO lists and 2-year history, US stock list, Top Picks scans, data checks — each with Auto / Manual, Run now, progress and time left, plus all scans together with Run all. **Auto** runs each scan once after every market close, the first time the app is open after NSE (India) or New York (US) closes; reopening it the same evening, on weekends, on exchange holidays or in market hours starts nothing and keeps the saved values (a session counts only when the index's own candle for that day exists, so holidays need no list). A scan cut short by closing the app carries on next time (heavy scans one at a time); **Manual** runs only what you start. A spinning indicator in the top bar and a "Running now" card on Home show what is running | Settings → Scans |
@@ -167,6 +286,35 @@ All screenshots are taken with live data on a real 🇮🇳 company (**Gravita I
 <tr>
 <td align="center"><img src="docs/screenshots/desktop/movers_fno.png"/><br/><b>🎯 F&O stocks only</b></td>
 <td align="center"><img src="docs/screenshots/desktop/movers_light.png"/><br/><b>☀️ Light theme</b></td>
+</tr>
+</table>
+
+### 🇺🇸 US market (live data)
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="docs/screenshots/us/home.png"/><br/><b>🏠 Home: indices, today strip, Top Picks</b></td>
+<td align="center" width="50%"><img src="docs/screenshots/us/dashboard.png"/><br/><b>📊 Market dashboard: mood gauge and index pulse</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/us/sector_rotation.png"/><br/><b>🔄 Sector rotation vs the S&P 500</b></td>
+<td align="center"><img src="docs/screenshots/us/market_movers.png"/><br/><b>🔥 Market movers across all US stocks</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/us/scanners.png"/><br/><b>🔎 Scanners, each one written rule</b></td>
+<td align="center"><img src="docs/screenshots/us/scanner_results.png"/><br/><b>📋 Scanner results with each rule's tested record</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/us/chart_patterns.png"/><br/><b>📐 Chart patterns with breakout, target and stop</b></td>
+<td align="center"><img src="docs/screenshots/us/terminal.png"/><br/><b>📈 Live terminal (a screen, no orders)</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/us/calendar.png"/><br/><b>📅 US earnings and economy calendar</b></td>
+<td align="center"><img src="docs/screenshots/us/smart_money.png"/><br/><b>🧭 Where money is flowing, by sector</b></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/us/institutions.png"/><br/><b>🏛️ Big money in index futures (CFTC)</b></td>
+<td align="center"><img src="docs/screenshots/us/portfolio.png"/><br/><b>💼 Connect a US broker (read-only)</b></td>
 </tr>
 </table>
 
@@ -638,24 +786,16 @@ Tap **🇮🇳 IND** or **🇺🇸 US** at the top. Search, movers, calendar, sm
 
 ## 🚀 Getting started
 
-### Requirements
+### Requirements (running from source)
 
-- Windows 10/11 (macOS / Linux work with the manual steps)
+- Windows 10/11 (macOS / Linux work with the manual steps); the installer needs none of the below
 - [Python 3.11+](https://www.python.org/downloads/)
 - Internet connection
 - *Optional:* an AI key (Claude, OpenAI or Gemini) or [Ollama](https://ollama.com) · [Tailscale](https://tailscale.com) to open it on your phone · Node.js only if you want to change the frontend
 
-### Windows installer and one-click updates
+### Windows installer
 
-Download **EquityLens-Setup-x64.exe** from a [published Windows release](https://github.com/dhanunjaya-kd/equitylens/releases). Run it once and open the **EquityLens** desktop shortcut. The installer includes Python, the backend and the built web app.
-
-Already using a Git checkout? Finish running scans, stop the old server and select your existing EquityLens folder during setup. The desktop app uses that folder's backend profile in place, including its database and `.env`. Keep that folder and use the new shortcut. Keeping the same localhost address, port and browser profile also preserves browser-stored settings.
-
-The app checks for a newer stable release on launch and hourly while open. When the verified download is ready, click **Update & restart**, or **Update after scan** while a scan is running. Keep the window open during the restart. If the new server fails its startup check, the launcher restarts the previous version.
-
-**Running from a Git folder** (`git clone` + `EquityLens.vbs` / `start.bat`): the app compares your folder with GitHub on launch and hourly. When there are new changes, the top bar shows **⬆ Update available · N changes**; click it to see what's new, then **Update & restart**. EquityLens fast-forwards the folder, installs new Python packages if `requirements.txt` changed, and restarts by itself. Your data, settings and watchlists are not touched. If you edited a file that the update also changes, it stops and names the file instead of overwriting it. Git must be installed (it is, if you cloned the folder).
-
-**Publishing an update.** Push to `main`. Git-folder installs see it within the hour. The Windows release workflow also gives the push the next version number (`v1.0.0`, `v1.0.1`, …), builds and tests the installer and update ZIP, and publishes both on GitHub Releases, so installed apps see it too. A stable tag pushed by hand (e.g. `v1.4.0`) publishes that version instead.
+Most people should use the installer: see **[⬇️ Download and install](#download)**. The steps below are for running EquityLens from the source code (developers, macOS / Linux).
 
 ### Install and run from source
 
@@ -700,14 +840,14 @@ python run.py
 
 | # | Step | Why |
 |:-:|---|---|
-| 1 | Copy `backend/.env.example` to `backend/.env` and set `EQL_SEC_USER_AGENT` to your name and email | The SEC requires it for US data (sent only to sec.gov) |
+| 1 | ⚙️ Settings → **🇺🇸 US data (SEC)** → your name and email (or `EQL_SEC_USER_AGENT` in `backend/.env`) | SEC requires it for US data (sent only to sec.gov) |
 | 2 | Run `python selftest.py` in `backend/` | Checks every live source end to end and prints exactly what was read |
 | 3 | New to stocks? Open **📘 Beginner guide** | 11 steps, a checklist and the walkthrough video |
 | 4 | Search any stock | Full report in about 5 seconds, cached for 24 hours (↻ Refresh fetches new data) |
 | 5 | ⚙️ Settings → choose an AI provider | Optional: Claude, ChatGPT, Gemini, or free local Ollama |
-| 6 | Top Picks → pick **NIFTY 50 / 100 / 500 / All NSE** (or S&P 500) → **Start scan** | Builds the rankings used by Top Picks, the screener and the signature scans. Start with NIFTY 50 (~3 min); re-run weekly |
+| 6 | Leave the first scans running (top-bar ring) | They build the rankings used by Top Picks, the screener and the signature scans, then run again by themselves once after each market close ([Scans](#scans)). Top Picks → **Start scan** runs one by hand |
 | 7 | ⚙️ Settings → **Data checks** → run the **entry backtest** and the **level test** once | Fills the track records shown on every entry card and price map (first run takes a while; progress is shown in the app, no terminal needed) |
-| 8 | Open **Movers**, **Calendar** and **Money** once | First load downloads the index's daily prices and NSE files (a few minutes); after that they refresh in the background |
+| 8 | Open **Movers**, **Calendar** and **Money** | They fill from the price scans; after that they update once after each market close |
 | 9 | Leave EquityLens running for about 30 minutes the first time | **FII / DII** history downloads by itself in the background (NSE positions ~20 min, NSDL, sector reports, SEBI and CFTC a few minutes each); **News** fills within minutes. **Data status** at the bottom of the FII / DII page shows each source |
 | 10 | *Optional:* ⚙️ Settings → **📨 Telegram alerts** | Breaking news and your stocks' filings on your phone (about 2 minutes to set up) |
 
@@ -733,12 +873,15 @@ python run.py
 
 | Variable | Default | What it does |
 |---|---|---|
-| `EQL_SEC_USER_AGENT` | — | Your name and contact for SEC EDGAR (required for US stocks) |
+| `EQL_SEC_USER_AGENT` | — | Your name and email for SEC EDGAR (required for US stocks; easier: ⚙️ Settings → US data (SEC)) |
 | `EQL_AI_PROVIDER` | `claude` | `claude` · `openai` · `gemini` · `ollama` · `demo` |
 | `EQL_REQUIRED_RETURN` | `0.12` | Target yearly return used in reverse DCF and the default DCF |
 | `EQL_FAIR_EXIT_PE` | `20` | Exit P/E for reverse DCF |
 | `EQL_CACHE_TTL_HOURS` | `24` | How long a fetched stock is reused |
-| `EQL_SCAN_DELAY` | `3` | Seconds between companies in a scan (keeps requests polite) |
+| `EQL_SCAN_DELAY` | `3` | Seconds between India companies read in a scan (keeps screener.in requests polite) |
+| `EQL_US_MIN_CAP` | `300` | US stocks with daily history and in the US Top Picks scan: S&P 500 + Nasdaq-100 + every stock with at least this market cap ($ million) |
+| `EQL_US_SCAN_DELAY` | `0.5` | Seconds between US companies read in a scan (SEC's own 10-requests-a-second pacing still applies) |
+| `EQL_FUND_MAX_DAYS` | `30` | A company's saved financials are read again after this many days even without new results |
 | `EQL_PORT` | `8600` | Web port |
 | `EQL_PASSWORD` | — | Sign-in password. **Required** on a cloud server or shared Wi-Fi |
 | `EQL_HOST` | `0.0.0.0` | `127.0.0.1` = only this computer (use behind Caddy on a server) |
