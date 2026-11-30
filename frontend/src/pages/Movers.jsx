@@ -47,7 +47,7 @@ function Spark({ data, up }) {
   if (!data || data.length < 2) return <svg width="70" height="26" />
   const min = Math.min(...data), max = Math.max(...data), w = 70, h = 26
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${h - 2 - ((v - min) / (max - min || 1)) * (h - 4)}`).join(' ')
-  return <svg width={w} height={h} className="spark"><polyline points={pts} fill="none" stroke={up ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.6" /></svg>
+  return <svg width={w} height={h} className="spark"><polyline points={pts} fill="none" stroke={up ? 'var(--chart-up)' : 'var(--chart-down)'} strokeWidth="1.6" /></svg>
 }
 
 function Gauge({ score, label, tone }) {

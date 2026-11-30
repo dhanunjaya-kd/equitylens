@@ -17,7 +17,8 @@ import './styles.css'
 import { polyfillCountryFlagEmojis } from 'country-flag-emoji-polyfill'
 import flagFont from 'country-flag-emoji-polyfill/dist/TwemojiCountryFlags.woff2?url'
 import { BottomNav, Loading, MarketToggle, SearchBox, SideNav, TopActions } from './components/ui'
-import { applyTheme, canGoBack, getMarket, getTheme, go, goBack, isDesktop, isUS, marketCurrency, parseHash, routeKey, setCurrency, setMarketLS, syncNavIdx, me } from './util'
+import { flipTheme, useAppearance, workspaces } from './appearance'
+import { canGoBack, getMarket, go, goBack, isDesktop, isUS, marketCurrency, parseHash, routeKey, setCurrency, setMarketLS, syncNavIdx, me } from './util'
 import IndexStrip from './components/IndexStrip'
 import BreakingBar from './components/BreakingBar'
 import { Gate } from './components/Access'
@@ -85,9 +86,8 @@ function App() {
   const [route, setRoute] = useState(parseHash())
   const [market, setMarket] = useState(getMarket())
   const [desk, setDesk] = useState(isDesktop())
-  const [theme, setTheme] = useState(getTheme())
-  useEffect(() => { applyTheme(theme) }, [theme])
-  const flipTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark')
+  const { workspace } = useAppearance()
+  const theme = workspaces[workspace].mode
   useEffect(() => {
     const mq = window.matchMedia('(min-width: 1100px)')
     const on = () => setDesk(mq.matches)
@@ -153,7 +153,7 @@ function App() {
           {desk && <TopActions page={route.page} theme={theme} onTheme={flipTheme} />}
         </div>
       </header>
-      <main className={route.page === 'terminal' ? 'wrap wrap-wide' : 'wrap'} key={market + theme}>
+      <main className={route.page === 'terminal' ? 'wrap wrap-wide' : 'wrap'} key={market}>
         <BreakingBar market={route.page === 'stock' ? (isUS(route.symbol) ? 'US' : 'IN') : market} />
         {route.page !== 'settings' && <IndexStrip market={route.page === 'stock' ? (isUS(route.symbol) ? 'US' : 'IN') : market} />}
         {alive.map((p) => (

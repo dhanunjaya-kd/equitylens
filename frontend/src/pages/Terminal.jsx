@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers, createTextWatermark } from 'lightweight-charts'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, getMarket, num, ok, saveLocal, signed } from '../util'
+import { palettes, useAppearance, workspaces } from '../appearance'
+import { api, cssVar, getMarket, num, ok, saveLocal, signed } from '../util'
 import { chime } from '../components/BreakingBar'
 import { INDICATORS, BY_ID, calc as icalc } from '../indicators'
 import IndicatorPicker, { addRecent } from '../components/IndicatorPicker'
@@ -47,12 +48,11 @@ function usePoll(fn, ms, deps) {
 }
 
 // ---------------------------------------------------------------- chart (TradingView-style)
-const UP = '#2dd4bf', DOWN = '#fb7185'          // EquityLens teal / rose
 const FRAME_LABEL = { '1m': '1m', '3m': '3m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1D': 'D', '1W': 'W' }
 const PERIOD = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 }
 const mmss = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`)
 
-function drawSessionPivots(view, data, seriesType) {
+function drawSessionPivots(view, data, seriesType, colours) {
   const pivots = data.pivots
   const key = JSON.stringify([pivots, data.bars.at(-1)?.t])
   if (key === view.pivotKey) return
@@ -64,7 +64,7 @@ function drawSessionPivots(view, data, seriesType) {
     .filter(t => new Date(t * 1000).toISOString().slice(0, 10) === pivots.session)
   for (const [title, value] of Object.entries(pivots.levels)) {
     const series = view.chart.addSeries(seriesType, {
-      title, color: title === 'PP' ? '#8775ca' : title.startsWith('R') ? '#d45454' : '#159681',
+      title, color: title === 'PP' ? colours[4] : title.startsWith('R') ? colours[1] : colours[0],
       lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: true,
       pointMarkersVisible: points.length === 1, crosshairMarkerVisible: false,
     })
@@ -103,7 +103,18 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   const [sel, setSel] = useState(-1)
   const [textAt, setTextAt] = useState(null)                  // { x, y, p } while typing a text drawing
   const [lab, setLab] = useState(null)
-  const dark = document.documentElement.dataset.theme !== 'light'
+  const { workspace, palette } = useAppearance()
+  const mode = workspaces[workspace].mode
+  const dark = mode === 'dark'
+  const colours = palettes[palette][mode]
+  const [up, down, volumeUp, volumeDown] = colours
+  // Retain each indicator's identity across charts and legends.
+  const indicatorColour = (indicator, index) => {
+    if (indicator.id === 'st') return colours[index]
+    if (indicator.id === 'adx') return [colours[4], up, down][index]
+    const slot = (INDICATORS.indexOf(indicator) + index) % colours.length
+    return colours[slot]
+  }
   const daily = ['1D', '1W'].includes(frame)
   const setShapes = (s) => { setShapesRaw(s); saveDraw(sym, s) }
   useEffect(() => { setShapesRaw(loadDraw(sym)); setTemp(null); setSel(-1) }, [sym])
@@ -129,7 +140,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   // build the chart with one series per indicator line (price pane, or a pane of its own)
   useEffect(() => {
     if (!box.current) return undefined
-    const bg = dark ? '#0f1216' : '#ffffff', txt = dark ? '#b2b5be' : '#131722', border = dark ? '#2a2e39' : '#e0e3eb'
+    const bg = cssVar('--card'), txt = cssVar('--text'), border = cssVar('--line')
     const chart = createChart(box.current, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: bg }, textColor: txt, fontSize: 12, attributionLogo: false,
@@ -143,10 +154,10 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     createTextWatermark(chart.panes()[0], { horzAlign: 'center', vertAlign: 'center',
       lines: [{ text: sym.replace('US:', ''), color: dark ? 'rgba(178,181,190,0.07)' : 'rgba(19,23,34,0.06)', fontSize: 64, fontStyle: 'bold' }] })
     const main = line
-      ? chart.addSeries(LineSeries, { color: '#38bdf8', lineWidth: 2, lastValueVisible: false, priceLineStyle: LineStyle.Dotted })
-      : chart.addSeries(CandlestickSeries, { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN, lastValueVisible: false, priceLineStyle: LineStyle.Dotted })
-    const L = (ln, pane, own) => chart.addSeries(LineSeries, {
-      color: ln.color, lineWidth: ln.width || 1.5, priceLineVisible: false, lastValueVisible: own, crosshairMarkerVisible: false, title: ln.label,
+      ? chart.addSeries(LineSeries, { color: up, lineWidth: 2, lastValueVisible: false, priceLineStyle: LineStyle.Dotted })
+      : chart.addSeries(CandlestickSeries, { upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down, lastValueVisible: false, priceLineStyle: LineStyle.Dotted })
+    const L = (ln, pane, own, color) => chart.addSeries(LineSeries, {
+      color, lineWidth: ln.width || 1.5, priceLineVisible: false, lastValueVisible: own, crosshairMarkerVisible: false, title: ln.label,
       lineStyle: ln.dash ? LineStyle.Dashed : LineStyle.Solid, ...(ln.dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.6 } : {}),
     }, pane)
     const s = {}
@@ -160,7 +171,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       const p = own ? pane++ : 0
       const se = { lines: {}, hist: null }
       if (x.hist) se.hist = chart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: !x.lines.length, title: x.lines.length ? '' : x.short }, p)
-      for (const ln of x.lines) se.lines[ln.k] = L(ln, p, own)
+      x.lines.forEach((ln, i) => { se.lines[ln.k] = L(ln, p, own, indicatorColour(x, i)) })
       const first = Object.values(se.lines)[0] || se.hist
       for (const lv of x.levels || []) first?.createPriceLine({ price: lv, color: '#787b8688', lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false })
       s[x.id] = se
@@ -172,7 +183,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       setLeg(r.byTime.get(pt.time) || null)
     })
     return () => { chart.remove(); ref.current = null }
-  }, [sym, frame, line, dark, ikey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sym, frame, line, workspace, colours, ikey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // data
   useEffect(() => {
@@ -182,24 +193,24 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     const bars = d.bars
     const T = (b) => b.t + off                                   // exchange local time on the axis
     r.main.setData(bars.map((b) => (line ? { time: T(b), value: b.c } : { time: T(b), open: b.o, high: b.h, low: b.l, close: b.c })))
-    drawSessionPivots(r, d, LineSeries)
+    drawSessionPivots(r, d, LineSeries, colours)
     const put = (se, vals) => { if (se) se.setData(bars.map((b, i) => (ok(vals[i]) ? { time: T(b), value: vals[i] } : { time: T(b) }))) }
     const s = r.s
     const hasVol = bars.some((b) => b.v > 0)
-    if (s.vol) s.vol.setData(hasVol ? bars.map((b) => ({ time: T(b), value: b.v, color: b.c >= b.o ? 'rgba(8,153,129,0.45)' : 'rgba(242,54,69,0.45)' })) : [])
+    if (s.vol) s.vol.setData(hasVol ? bars.map((b) => ({ time: T(b), value: b.v, color: b.c >= b.o ? volumeUp + '99' : volumeDown + '99' })) : [])
     const ctx = { perYear: perYearOf(frame, isUSs(sym)), dayOf: (b) => new Date((b.t + off) * 1000).toISOString().slice(0, 10) }
     for (const x of INDICATORS) {
       const se = s[x.id]
       if (!se || x.special === 'vol') continue
       if (x.special === 'swings') {
-        se.setMarkers(icalc.swings(bars).map((p) => ({ time: T(bars[p.i]), position: p.kind === 'H' ? 'aboveBar' : 'belowBar', color: p.kind === 'H' ? DOWN : UP, shape: p.kind === 'H' ? 'arrowDown' : 'arrowUp', size: 0.6 })))
+        se.setMarkers(icalc.swings(bars).map((p) => ({ time: T(bars[p.i]), position: p.kind === 'H' ? 'aboveBar' : 'belowBar', color: p.kind === 'H' ? down : up, shape: p.kind === 'H' ? 'arrowDown' : 'arrowUp', size: 0.6 })))
         continue
       }
       if (x.special === 'vwap') { put(se.lines.v, daily ? [] : (d.vwap || [])); continue }
       if (x.special === 'zigzag') { const zz = icalc.zigzag(bars); se.lines.v.setData(zz.map((p) => ({ time: T(bars[p.i]), value: p.p }))); continue }
       const out = x.run(bars, ctx)
       for (const ln of x.lines) put(se.lines[ln.k], out[ln.k])
-      if (se.hist) { const hv = out[x.hist]; se.hist.setData(bars.map((b, i) => (ok(hv[i]) ? { time: T(b), value: hv[i], color: x.id === 'rvol' ? (hv[i] >= 1 ? 'rgba(8,153,129,0.6)' : 'rgba(120,123,134,0.5)') : hv[i] >= 0 ? 'rgba(8,153,129,0.6)' : 'rgba(242,54,69,0.6)' } : { time: T(b) }))) }
+      if (se.hist) { const hv = out[x.hist]; se.hist.setData(bars.map((b, i) => (ok(hv[i]) ? { time: T(b), value: hv[i], color: x.id === 'rvol' ? (hv[i] >= 1 ? up + 'bb' : 'rgba(120,123,134,0.5)') : hv[i] >= 0 ? up + 'bb' : down + 'bb' } : { time: T(b) }))) }
     }
     const ps = r.chart.panes()
     if (ps.length > 1 && box.current) {
@@ -214,7 +225,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       if (n > 160) r.chart.timeScale().setVisibleLogicalRange({ from: n - 150, to: n + 8 }); else r.chart.timeScale().fitContent()
       r.fitted = true
     }
-  }, [d, frame, line, expanded, ikey]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d, frame, line, expanded, workspace, colours, ikey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // live: NSE's last price moves the current candle (only while that candle's period is running)
   useEffect(() => {
@@ -231,7 +242,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   useEffect(() => {
     const r = ref.current
     if (r) r.chart.applyOptions({ handleScroll: tool === 'cursor', handleScale: tool === 'cursor' })
-  }, [tool, d])
+  }, [tool, d, workspace, colours, ikey, line])
 
   // price label with the countdown to the candle close, and the drawings (redrawn every second and on every move)
   const redraw = useRef(() => {})
@@ -263,7 +274,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     r?.chart.timeScale().subscribeVisibleLogicalRangeChange(onMove)
     r?.chart.subscribeCrosshairMove(onMove)
     return () => { clearInterval(t); try { r?.chart.timeScale().unsubscribeVisibleLogicalRangeChange(onMove); r?.chart.unsubscribeCrosshairMove(onMove) } catch { /* chart gone */ } }
-  }, [d, shapes, temp, hideDraw, frame, line, live, dark, ikey, sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d, shapes, temp, hideDraw, frame, line, live, workspace, colours, ikey, sel]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // drawing with mouse, pen or finger (pointer events), state kept in refs so no tap is lost between renders
   const st = useRef({})
@@ -416,16 +427,16 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
               onBlur={(e) => commitText(e.currentTarget.value.trim())} />
           )}
           {lab && (
-            <div className="tv-last" style={{ top: lab.y - (lab.left ? 17 : 10), width: lab.w, background: lab.up ? UP : DOWN }}>
+            <div className="tv-last" style={{ top: lab.y - (lab.left ? 17 : 10), width: lab.w, background: lab.up ? up : down, color: dark ? '#101012' : '#fff' }}>
               <b>{num(lab.price, 2)}</b>{lab.left ? <span>{mmss(lab.left)}</span> : null}
             </div>
           )}
           <div className="tv-legend">
             <div className="t1"><b>{US_NAMES[sym] || name || sym.replace('US:', '')}</b> · {FRAME_LABEL[frame]} · {exch}</div>
-            {Lg && <div className="t2">O<span style={{ color: tone(Lg.c - Lg.o) }}>{f2(Lg.o)}</span> H<span style={{ color: tone(Lg.c - Lg.o) }}>{f2(Lg.h)}</span> L<span style={{ color: tone(Lg.c - Lg.o) }}>{f2(Lg.l)}</span> C<span style={{ color: tone(Lg.c - Lg.o) }}>{f2(Lg.c)}</span>
-              {ok(ch) && <span style={{ color: tone(ch) }}> {signed(ch, 2)} ({signed((ch / Lg.prev) * 100, 2, '%')})</span>}
+            {Lg && <div className="t2">O<span style={{ color: Lg.c >= Lg.o ? up : down }}>{f2(Lg.o)}</span> H<span style={{ color: Lg.c >= Lg.o ? up : down }}>{f2(Lg.h)}</span> L<span style={{ color: Lg.c >= Lg.o ? up : down }}>{f2(Lg.l)}</span> C<span style={{ color: Lg.c >= Lg.o ? up : down }}>{f2(Lg.c)}</span>
+              {ok(ch) && <span style={{ color: ch >= 0 ? up : down }}> {signed(ch, 2)} ({signed((ch / Lg.prev) * 100, 2, '%')})</span>}
               {Lg.v > 0 && ind.vol && <span className="muted"> · Vol {big(Lg.v)}</span>}</div>}
-            {active.length > 0 && <div className="t3">{active.map((x) => <span key={x.id} className="tv-ichip" style={{ color: x.lines[0]?.color || 'var(--muted)' }}>{x.short}<button onClick={() => toggleInd(x.id)} title={`Remove ${x.name}`}>✕</button></span>)}</div>}
+            {active.length > 0 && <div className="t3">{active.map((x) => <span key={x.id} className="tv-ichip" style={{ color: x.lines.length ? indicatorColour(x, 0) : 'var(--muted)' }}>{x.short}<button onClick={() => toggleInd(x.id)} title={`Remove ${x.name}`}>✕</button></span>)}</div>}
             {hint && <div className="t4">{hint}{tool === 'path' && temp?.fixed?.length >= 2 && <button className="tv-done" onClick={() => { setShapes([...shapes, { k: 'path', p: temp.fixed }]); setTemp(null); setTool('cursor') }}>Done</button>}</div>}
             {sel >= 0 && tool === 'cursor' && <div className="t4">Drawing selected · <button className="tv-done" onClick={() => { setShapes(shapes.filter((_, i) => i !== sel)); setSel(-1) }}>Delete it</button></div>}
           </div>
@@ -544,8 +555,8 @@ function Chain({ sym, live }) {
                 <YAxis stroke="var(--muted)" fontSize={10} width={42} />
                 <Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="put" name="Put OI Chg" fill="#22c55e" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="call" name="Call OI Chg" fill="#ef4444" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="put" name="Put OI Chg" fill="var(--chart-oi-a)" radius={[3, 3, 0, 0]} />
+                <Bar dataKey="call" name="Call OI Chg" fill="var(--chart-oi-b)" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -557,8 +568,8 @@ function Chain({ sym, live }) {
                 <XAxis dataKey="k" stroke="var(--muted)" fontSize={10} />
                 <YAxis stroke="var(--muted)" fontSize={10} width={34} />
                 <Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }} />
-                <Line type="monotone" dataKey="ce_iv" name="Call IV" stroke="#2dd4bf" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="pe_iv" name="Put IV" stroke="#38bdf8" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="ce_iv" name="Call IV" stroke="var(--chart-iv-a)" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="pe_iv" name="Put IV" stroke="var(--chart-iv-b)" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

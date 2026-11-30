@@ -64,9 +64,9 @@ export function LatestQuarter({ d }) {
             <YAxis yAxisId="r" orientation="right" stroke="var(--muted)" fontSize={10} tickLine={false} tickFormatter={(v) => `${v}%`} hide={!opm} />
             <Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 10, fontSize: 12 }} />
             <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar yAxisId="l" dataKey="Sales" fill="#38bdf8" radius={[3, 3, 0, 0]} />
-            <Bar yAxisId="l" dataKey="Net profit" fill="#2dd4bf" radius={[3, 3, 0, 0]} />
-            {opm && <Line yAxisId="r" dataKey="OPM" stroke="#f59e0b" strokeWidth={2} dot={{ r: 2 }} />}
+            <Bar yAxisId="l" dataKey="Sales" fill="var(--chart-oi-a)" radius={[3, 3, 0, 0]} />
+            <Bar yAxisId="l" dataKey="Net profit" fill="var(--chart-up)" radius={[3, 3, 0, 0]} />
+            {opm && <Line yAxisId="r" dataKey="OPM" stroke="var(--chart-oi-b)" strokeWidth={2} dot={{ r: 2 }} />}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

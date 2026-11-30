@@ -285,13 +285,6 @@ export const isDesktop = () => typeof window !== 'undefined' && window.matchMedi
 
 // ---- theme (dark / light)
 export const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || '#888'
-export const getTheme = () => readLS('eql_theme', (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark')
-export const applyTheme = (t) => {
-  document.documentElement.dataset.theme = t
-  try { localStorage.setItem('eql_theme', t) } catch { /* ignore */ }
-  const m = document.querySelector('meta[name="theme-color"]')
-  if (m) m.setAttribute('content', t === 'light' ? '#f4f6f9' : '#0b1016')
-}
 export const logoUrl = (sym, name = '') => `/api/logo/${encodeURIComponent(sym)}${name ? `?name=${encodeURIComponent(name)}` : ''}`
 
 // 🎯 F&O-only switch (India): one setting shared by every list page

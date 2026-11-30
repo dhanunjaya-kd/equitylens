@@ -5,7 +5,7 @@ function Spark({ data, up, w = 56, h = 22 }) {
   if (!data || data.length < 2) return null
   const min = Math.min(...data), max = Math.max(...data)
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * w},${h - 2 - ((v - min) / (max - min || 1)) * (h - 4)}`).join(' ')
-  return <svg width={w} height={h} className="ix-spark"><polyline points={pts} fill="none" stroke={up ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.5" /></svg>
+  return <svg width={w} height={h} className="ix-spark"><polyline points={pts} fill="none" stroke={up ? 'var(--chart-up)' : 'var(--chart-down)'} strokeWidth="1.5" /></svg>
 }
 
 // 🇮🇳 NIFTY 50 · BANK NIFTY · SENSEX · INDIA VIX   |   🇺🇸 S&P 500 · NASDAQ · DOW · RUSSELL 2000 · VIX

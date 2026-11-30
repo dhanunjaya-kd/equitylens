@@ -7,11 +7,8 @@ import { Badge, Loading, Tile } from '../components/ui'
 import { api, cssVar, isDesktop, num, ok, pct, rs, saveLocal, signed } from '../util'
 import { Md } from './AI'
 
-const COL = {
-  up: '#22c55e', down: '#ef4444', ema20: '#38bdf8', ema50: '#f59e0b', ema200: '#e879f9', bb: '#64748b',
-  st_up: '#22c55e', st_dn: '#ef4444', rsi: '#a78bfa', macd: '#38bdf8', sig: '#f59e0b', adx: 'var(--text)', pdi: '#22c55e', mdi: '#ef4444',
-  grid: '#1a2531', text: '#8b98a5',
-}
+import { palettes, useAppearance, workspaces } from '../appearance'
+
 const OVERLAYS = [['cone', 'Future range'], ['ema20', 'EMA 20'], ['ema50', 'EMA 50'], ['ema200', 'EMA 200'], ['bb', 'Bollinger'], ['st', 'Supertrend'], ['levels', 'Support/Resistance'], ['cross', 'Crosses']]
 const PANES = [['vol', 'Volume'], ['rsi', 'RSI'], ['macd', 'MACD'], ['adx', 'ADX']]
 const RANGES = { '1d': [['3M', 63], ['6M', 126], ['1Y', 252], ['3Y', 756], ['5Y', 1300]], '1wk': [['1Y', 52], ['3Y', 156], ['5Y', 260], ['10Y', 530]] }
@@ -38,6 +35,13 @@ export default function StockChart({ symbol }) {
 }
 
 function ResearchChart({ symbol }) {
+  const { workspace, palette } = useAppearance()
+  const colours = palettes[palette][workspaces[workspace].mode]
+  const COL = useMemo(() => {
+    const [up, down, blue, orange, violet, yellow] = colours
+    return { up, down, ema20: blue, ema50: orange, ema200: violet, bb: yellow, st_up: up, st_dn: down,
+      rsi: violet, macd: blue, sig: orange, adx: 'var(--text)', pdi: up, mdi: down }
+  }, [colours])
   const [interval, setInterval_] = useState('1d')
   const [data, setData] = useState(null)
   const [err, setErr] = useState(null)
@@ -85,7 +89,7 @@ function ResearchChart({ symbol }) {
       main = chart.addSeries(CandlestickSeries, { upColor: COL.up, downColor: COL.down, borderVisible: false, wickUpColor: COL.up, wickDownColor: COL.down }, 0)
       main.setData(d.t.map((t, i) => ({ time: t, open: d.o[i], high: d.h[i], low: d.l[i], close: d.c[i] })))
     } else {
-      main = chart.addSeries(LineSeries, { color: '#2dd4bf', lineWidth: 2 }, 0)
+      main = chart.addSeries(LineSeries, { color: COL.up, lineWidth: 2 }, 0)
       main.setData(d.t.map((t, i) => ({ time: t, value: d.c[i] })))
     }
     if (over.ema20) L(0, COL.ema20, 'ema20')
@@ -101,12 +105,12 @@ function ResearchChart({ symbol }) {
     if (over.cone && d.outlook?.cone_points?.length) {
       const last = { time: d.t[d.t.length - 1], value: d.c[d.c.length - 1] }
       const opt = { lineWidth: 1.5, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false }
-      chart.addSeries(LineSeries, { ...opt, color: '#22c55e', title: '80% high' }, 0).setData([last, ...d.outlook.cone_points.map((p) => ({ time: p.t, value: p.hi }))])
-      chart.addSeries(LineSeries, { ...opt, color: '#ef4444', title: '80% low' }, 0).setData([last, ...d.outlook.cone_points.map((p) => ({ time: p.t, value: p.lo }))])
+      chart.addSeries(LineSeries, { ...opt, color: COL.up, title: '80% high' }, 0).setData([last, ...d.outlook.cone_points.map((p) => ({ time: p.t, value: p.hi }))])
+      chart.addSeries(LineSeries, { ...opt, color: COL.down, title: '80% low' }, 0).setData([last, ...d.outlook.cone_points.map((p) => ({ time: p.t, value: p.lo }))])
     }
     if (over.levels) {
-      d.levels.resistance.forEach((p) => main.createPriceLine({ price: p, color: '#ef444499', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: 'R' }))
-      d.levels.support.forEach((p) => main.createPriceLine({ price: p, color: '#22c55e99', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: 'S' }))
+      d.levels.resistance.forEach((p) => main.createPriceLine({ price: p, color: COL.down + '99', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: 'R' }))
+      d.levels.support.forEach((p) => main.createPriceLine({ price: p, color: COL.up + '99', lineStyle: LineStyle.Dotted, lineWidth: 1, axisLabelVisible: true, title: 'S' }))
     }
     if (over.cross && d.markers.length) {
       createSeriesMarkers(main, d.markers.map((m) => ({
@@ -118,21 +122,21 @@ function ResearchChart({ symbol }) {
       const vol = chart.addSeries(HistogramSeries, { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false }, 0)
       vol.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } })
       main.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.22 } })
-      vol.setData(d.t.map((t, i) => ({ time: t, value: d.v[i], color: d.c[i] >= (d.o[i] ?? d.c[i - 1] ?? 0) ? '#22c55e55' : '#ef444455' })))
+      vol.setData(d.t.map((t, i) => ({ time: t, value: d.v[i], color: d.c[i] >= (d.o[i] ?? d.c[i - 1] ?? 0) ? COL.ema20 + '99' : COL.ema50 + '99' })))
     }
     // ---- lower panes
     let pane = 1
     const used = []
     if (panes.rsi) {
       const r = L(pane, COL.rsi, 'rsi', { lineWidth: 1.5, lastValueVisible: true })
-      ;[[70, '#ef4444aa'], [50, '#64748b77'], [30, '#22c55eaa']].forEach(([p, c]) => r.createPriceLine({ price: p, color: c, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false }))
+      ;[[70, COL.down + 'aa'], [50, '#64748b77'], [30, COL.up + 'aa']].forEach(([p, c]) => r.createPriceLine({ price: p, color: c, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false }))
       used.push(pane++)
     }
     if (panes.macd) {
       const h = chart.addSeries(HistogramSeries, { priceLineVisible: false, lastValueVisible: false }, pane)
       h.setData(d.t.map((t, i) => (d.macd_hist[i] === null ? { time: t } : {
         time: t, value: d.macd_hist[i],
-        color: d.macd_hist[i] >= 0 ? (d.macd_hist[i] >= (d.macd_hist[i - 1] ?? 0) ? '#22c55e' : '#22c55e77') : (d.macd_hist[i] <= (d.macd_hist[i - 1] ?? 0) ? '#ef4444' : '#ef444477'),
+        color: d.macd_hist[i] >= 0 ? (d.macd_hist[i] >= (d.macd_hist[i - 1] ?? 0) ? COL.up : COL.up + '77') : (d.macd_hist[i] <= (d.macd_hist[i - 1] ?? 0) ? COL.down : COL.down + '77'),
       })))
       L(pane, COL.macd, 'macd'); L(pane, COL.sig, 'macd_signal')
       used.push(pane++)
@@ -163,7 +167,7 @@ function ResearchChart({ symbol }) {
       if (idx[key] !== undefined) show(idx[key])
     })
     return () => chart.remove()
-  }, [data, rows, over, panes, range, interval])
+  }, [data, rows, over, panes, range, interval, COL, workspace])
 
   if (err) return <div className="card empty">Chart unavailable: {err}</div>
   if (!data) return <Loading text="Loading price history…" />
@@ -198,7 +202,7 @@ function ResearchChart({ symbol }) {
             {RANGES[interval].map(([l]) => <button key={l} className={`tab ${range === l ? 'on' : ''}`} style={{ padding: '6px 9px' }} onClick={() => setRange(l)}>{l}</button>)}
           </div>
         </div>
-        <Legend d={data} i={i} over={over} panes={panes} />
+        <Legend COL={COL} d={data} i={i} over={over} panes={panes} />
         <div ref={box} style={{ height, width: '100%', borderRadius: 10, overflow: 'hidden' }} />
         <div style={{ marginTop: 8 }}>
           {OVERLAYS.map(([k, l]) => (k === 'st' && !data.ohlc) ? null : (
@@ -242,9 +246,9 @@ function ResearchChart({ symbol }) {
             <li><span className="ic" style={{ color: COL.ema200 }}>■</span><b>EMA 20/50/200:</b> short, medium and long-term trend. Price above a rising 200 EMA = long-term uptrend.</li>
             <li><span className="ic" style={{ color: '#fbbf24' }}>▲</span><b>Golden / death cross:</b> 50 EMA crossing above (GC) or below (DC) the 200 EMA.</li>
             <li><span className="ic" style={{ color: COL.rsi }}>■</span><b>RSI:</b> momentum 0–100. Above 70 stretched, below 30 washed out, above 50 bullish.</li>
-            <li><span className="ic" style={{ color: COL.macd }}>■</span><b>MACD:</b> blue above orange = momentum turning up; growing green bars = strengthening.</li>
-            <li><span className="ic" style={{ color: COL.adx }}>■</span><b>ADX:</b> trend strength. Above 25 = trending; green +DI vs red −DI shows who's winning.</li>
-            <li><span className="ic" style={{ color: COL.st_up }}>■</span><b>Supertrend:</b> green line under price = buy mode, red above = sell mode.</li>
+            <li><span className="ic" style={{ color: COL.macd }}>■</span><b>MACD:</b> MACD above its signal line shows rising momentum. Taller positive bars show it strengthening.</li>
+            <li><span className="ic" style={{ color: COL.adx }}>■</span><b>ADX:</b> trend strength. Above 25 = trending; compare +DI and −DI to see which direction is stronger.</li>
+            <li><span className="ic" style={{ color: COL.st_up }}>■</span><b>Supertrend:</b> the line sits below price in an uptrend and above it in a downtrend.</li>
             <li><span className="ic" style={{ color: COL.bb }}>■</span><b>Bollinger:</b> 2 standard deviations around the 20-day average; squeezes often come before big moves.</li>
           </ul>
         </div>
@@ -255,7 +259,7 @@ function ResearchChart({ symbol }) {
   )
 }
 
-function Legend({ d, i, over, panes }) {
+function Legend({ COL, d, i, over, panes }) {
   const v = (k) => (d[k] && ok(d[k][i]) ? d[k][i] : null)
   const chg = i > 0 ? (d.c[i] / d.c[i - 1] - 1) * 100 : null
   return (

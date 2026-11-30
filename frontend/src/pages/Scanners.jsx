@@ -68,8 +68,8 @@ function Spark20({ data, level, w = 120, h = 36 }) {
   return (
     <svg viewBox={`0 0 ${w} ${h}`} width={w} height={h} className="brk-spark">
       {level && <line x1="0" x2={w} y1={Y(level)} y2={Y(level)} strokeDasharray="3 3" className="lvl" />}
-      <polyline points={data.map((v, i) => `${X(i)},${Y(v)}`).join(' ')} fill="none" stroke={up ? 'var(--good)' : 'var(--bad)'} strokeWidth="1.6" />
-      <circle cx={X(data.length - 1)} cy={Y(data[data.length - 1])} r="2.4" fill={up ? 'var(--good)' : 'var(--bad)'} />
+      <polyline points={data.map((v, i) => `${X(i)},${Y(v)}`).join(' ')} fill="none" stroke={up ? 'var(--chart-up)' : 'var(--chart-down)'} strokeWidth="1.6" />
+      <circle cx={X(data.length - 1)} cy={Y(data[data.length - 1])} r="2.4" fill={up ? 'var(--chart-up)' : 'var(--chart-down)'} />
     </svg>
   )
 }

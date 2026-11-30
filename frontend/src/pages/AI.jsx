@@ -1,5 +1,6 @@
 import { marked } from 'marked'
 import { AccountsCard, LogsCard, PhoneCard } from '../components/Access'
+import ThemeCentre from '../components/ThemeCentre'
 import DataChecks from '../components/DataChecks'
 import Automation from '../components/Automation'
 import { sourcesShown, setSourcesShown } from '../util'
@@ -270,6 +271,10 @@ function SecurityVaultCard() {
 }
 
 export function Settings() {
+  return <><ThemeCentre /><SettingsDetails /></>
+}
+
+function SettingsDetails() {
   const [s, setS] = useState(null), [saved, setSaved] = useState(false), [test, setTest] = useState(null), [busy, setBusy] = useState(false)
   const [gm, setGm] = useState(null), [gmErr, setGmErr] = useState(null)
   useEffect(() => { api('/api/ai/settings').then(setS) }, [])

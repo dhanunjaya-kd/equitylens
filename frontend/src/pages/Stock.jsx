@@ -19,7 +19,7 @@ const TABS = [
   ['overview', 'Overview'], ['ai', '✨ AI'], ['chart', 'Chart'], ['pricemap', '📍 Price map'], ['future', 'Future 3·5·10y'], ['valuation', 'Valuation Lab'], ['forensics', 'Forensics'],
   ['financials', 'Financials'], ['quality', 'Quality'], ['ownership', 'Ownership'], ['money', '🧭 Smart money'], ['price', 'Price'], ['documents', 'Reports'],
 ]
-const C = { a: '#2dd4bf', b: '#38bdf8', c: '#a78bfa', d: '#f59e0b', e: '#f472b6', good: '#22c55e', bad: '#ef4444', grid: 'var(--grid)', muted: 'var(--muted)' }
+import { chartSeries as C } from '../appearance'
 const axis = { stroke: C.muted, fontSize: 11, tickLine: false }
 const tip = { contentStyle: { background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 10, fontSize: 12 }, labelStyle: { color: 'var(--text)' } }
 

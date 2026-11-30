@@ -14,7 +14,7 @@ export const dmy = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateStrin
 export const dm = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 export const mon = (ym) => (ym ? new Date(`${ym}-15T12:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '—')
 const label = (k) => (k && k.length === 7 ? mon(k) : dmy(k))
-export const C_FII = '#60a5fa', C_DII = '#a78bfa', C_IDX = '#fbbf24', C_CLIENT = '#22c55e', C_PRO = '#f97316'
+export const C_FII = 'var(--chart-oi-a)', C_DII = 'var(--chart-iv-a)', C_IDX = 'var(--chart-iv-b)', C_CLIENT = 'var(--chart-up)', C_PRO = 'var(--chart-oi-b)'
 
 export function Chips({ opts, value, onChange, disabled = () => false }) {
   return (
@@ -129,7 +129,7 @@ export function Spark({ vals, w = 96, h = 26 }) {
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="fd-spark" style={{ display: 'block' }}>
       <line x1="0" x2={w} y1={h / 2} y2={h / 2} stroke="var(--line)" />
-      {v.map((x, i) => <rect key={i} x={i * bw + 0.5} width={Math.max(1, bw - 1)} y={x >= 0 ? h / 2 - (x / m) * (h / 2) : h / 2} height={Math.max(0.5, (Math.abs(x) / m) * (h / 2))} fill={x >= 0 ? 'var(--good)' : 'var(--bad)'} opacity=".85" />)}
+      {v.map((x, i) => <rect key={i} x={i * bw + 0.5} width={Math.max(1, bw - 1)} y={x >= 0 ? h / 2 - (x / m) * (h / 2) : h / 2} height={Math.max(0.5, (Math.abs(x) / m) * (h / 2))} fill={x >= 0 ? 'var(--chart-up)' : 'var(--chart-down)'} opacity=".85" />)}
     </svg>
   )
 }

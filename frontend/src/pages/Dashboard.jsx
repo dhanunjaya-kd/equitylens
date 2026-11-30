@@ -66,7 +66,7 @@ function Pulse({ p }) {
           {cur.n < 30 ? ' Few days: treat with care.' : ''}
         </div>
       ) : <div className="small muted" style={{ marginTop: 8 }}>The record of past days builds with the next price update.</div>}
-      {hist.length > 10 && <div style={{ marginTop: 6 }}><div className="small muted">Last {hist.length} sessions</div><Spark data={hist.map((x) => x[1])} w={320} h={40} color="var(--accent)" /></div>}
+      {hist.length > 10 && <div style={{ marginTop: 6 }}><div className="small muted">Last {hist.length} sessions</div><Spark data={hist.map((x) => x[1])} w={320} h={40} color="var(--chart-up)" /></div>}
       <div className="small muted" style={{ marginTop: 6 }}>Describes today from the stocks in the app's price list; it is not a forecast. Past record uses today's list of stocks (survivors only).</div>
     </div>
   )
@@ -108,7 +108,7 @@ function IndexPulse({ ix }) {
                 <>
                   <div className="dash-ixv">{num(i.price, 2)}</div>
                   <div className="small" style={{ color: c }}>{up ? '▲' : '▼'} {signed(i.change_pct, 2, '%')} · {signed(i.change, 2)} pts</div>
-                  <Spark data={i.spark} open={i.prev_close} color={c} />
+                  <Spark data={i.spark} open={i.prev_close} color={(vix ? !up : up) ? 'var(--chart-up)' : 'var(--chart-down)'} />
                   <div className="small muted">{ok(i.high) ? `H ${num(i.high, 0)}` : ''} {ok(i.low) ? `· L ${num(i.low, 0)}` : ''} {ok(i.prev_close) ? `· prev ${num(i.prev_close, 0)}` : ''}</div>
                 </>
               )}

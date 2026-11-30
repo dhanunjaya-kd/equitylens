@@ -5,7 +5,7 @@ import India from './FiiDiiIndia'
 
 // ---------------------------------------------------------------- US
 const GROUPS = ['asset_mgr', 'lev_funds', 'dealer', 'other', 'nonrep']
-const GC = { asset_mgr: '#60a5fa', lev_funds: '#f97316', dealer: '#a78bfa', other: '#94a3b8', nonrep: '#22c55e' }
+const GC = { asset_mgr: 'var(--chart-oi-a)', lev_funds: 'var(--chart-oi-b)', dealer: 'var(--chart-iv-a)', other: 'var(--chart-iv-b)', nonrep: 'var(--chart-up)' }
 function USView({ d }) {
   const [code, setCode] = useState('13874A'), [rng, setRng] = useState(156)
   const m = d.markets?.[code]

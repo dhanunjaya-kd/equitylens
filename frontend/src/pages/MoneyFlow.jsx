@@ -43,7 +43,7 @@ function Combined({ stocks }) {
   const pts = line.map((v, k) => `${(k / (n - 1)) * W},${H - ((v - lo) / (hi - lo || 1)) * H}`).join(' ')
   const up = line[n - 1] >= line[0]
   return (
-    <div className="small muted"><svg width={W} height={H + 4} style={{ display: 'block' }}><polyline points={pts} fill="none" stroke={up ? 'var(--good)' : 'var(--bad)'} strokeWidth="2" /></svg>
+    <div className="small muted"><svg width={W} height={H + 4} style={{ display: 'block' }}><polyline points={pts} fill="none" stroke={up ? 'var(--chart-up)' : 'var(--chart-down)'} strokeWidth="2" /></svg>
       Equal-weight line of {ser.length} stocks, last {n} sessions: {signed(line[n - 1] - 100, 1, '%')}</div>
   )
 }
