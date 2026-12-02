@@ -840,6 +840,7 @@ Tap **🇮🇳 IND** or **🇺🇸 US** at the top. Search, movers, calendar, sm
 
 - Windows 10/11 (macOS / Linux work with the manual steps); the installer needs none of the below
 - [Python 3.11+](https://www.python.org/downloads/)
+- [Git](https://git-scm.com/downloads) to clone the repository. Run `git --version` in your terminal to check that Git is available.
 - Internet connection
 - *Optional:* an AI key (Claude, OpenAI or Gemini) or [Ollama](https://ollama.com) · [Tailscale](https://tailscale.com) to open it on your phone · Node.js only if you want to change the frontend
 
