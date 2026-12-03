@@ -84,9 +84,15 @@ mkdir -p data/logs
 
 # --- start in the background and open it -----------------------------------------------------------
 nohup venv/bin/python run.py >> data/logs/console.log 2>&1 &
+server_pid=$!
 echo "Starting EquityLens..."
 for _ in $(seq 1 90); do
   if running; then open_app; echo "Stop it with ./start.sh stop  ·  live log: ./start.sh log"; exit 0; fi
+  if ! kill -0 "$server_pid" 2>/dev/null; then
+    echo "EquityLens exited before it was ready. Last lines of the log:"
+    tail -n 20 data/logs/console.log
+    exit 1
+  fi
   sleep 1
 done
 echo "EquityLens did not start within 90 seconds. Last lines of the log:"
