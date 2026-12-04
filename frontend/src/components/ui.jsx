@@ -141,12 +141,25 @@ export function Logo({ sym, name = '', size = 28 }) {
   return <img className="logo" src={logoUrl(sym, name)} width={size} height={size} loading="lazy" alt="" onError={() => setBad(true)} style={{ width: size, height: size }} />
 }
 
-// Every page, for the side panel (desktop) and the "More" sheet (phone / tablet): one list, so both show the same pages
+// Every page, for the side panel (desktop) and the "More" sheet (phone / tablet): one list, so both show the same pages.
+// Grouped like MarketEdge's side menu; the group order here is the order on screen.
+export const NAV_GROUPS = ['Research', 'Markets', 'Trading signals', 'My space', 'Calendar & learn']
 export function navItems(market) {
-  return [['home', '', 'Search', I.search], ['dashboard', 'dashboard', 'Dashboard', I.dash], ['premarket', 'premarket', 'Pre-market', I.sun], ['movers', 'movers', 'Market Movers', I.fire], ['scanners', 'scanners', 'Scanners', I.radar], ['patterns', 'patterns', 'Chart patterns', I.pattern], ['news', 'news', 'News', I.news], ['terminal', 'terminal', 'Terminal', I.term], ['ipo', 'ipo', 'IPO research', I.rocket], ['heatmap', 'heatmap', 'Heatmap', I.grid], ['calendar', 'calendar', 'Calendar', I.cal], ['money', 'money', 'Smart Money', I.money], ['fiidii', 'fiidii', 'FII / DII', I.bank], ['portfolio', 'portfolio', 'My Portfolio', I.brief], ['rankings', 'rankings', 'Top Picks', I.rank], ['screener', 'screener', 'Screener', I.filter],
-    ['watch', 'watch', 'Watchlist', I.star], ['compare', 'compare', 'Compare', I.compare], ['guide', 'guide', 'Beginner guide', I.book]]
+  return [
+    ['home', '', 'Search', I.search, 'Research'], ['rankings', 'rankings', 'Top Picks', I.rank, 'Research'], ['screener', 'screener', 'Screener', I.filter, 'Research'],
+    ['compare', 'compare', 'Compare', I.compare, 'Research'], ['ipo', 'ipo', 'IPO research', I.rocket, 'Research'],
+    ['dashboard', 'dashboard', 'Dashboard', I.dash, 'Markets'], ['premarket', 'premarket', 'Pre-market', I.sun, 'Markets'], ['movers', 'movers', 'Market Movers', I.fire, 'Markets'],
+    ['heatmap', 'heatmap', 'Heatmap', I.grid, 'Markets'], ['terminal', 'terminal', 'Terminal', I.term, 'Markets'], ['news', 'news', 'News', I.news, 'Markets'],
+    ['scanners', 'scanners', 'Scanners', I.radar, 'Trading signals'], ['patterns', 'patterns', 'Chart patterns', I.pattern, 'Trading signals'],
+    ['money', 'money', 'Smart Money', I.money, 'Trading signals'], ['fiidii', 'fiidii', 'FII / DII', I.bank, 'Trading signals'],
+    ['watch', 'watch', 'Watchlist', I.star, 'My space'], ['portfolio', 'portfolio', 'My Portfolio', I.brief, 'My space'],
+    ['calendar', 'calendar', 'Calendar', I.cal, 'Calendar & learn'], ['guide', 'guide', 'Beginner guide', I.book, 'Calendar & learn']]
     .filter(([k]) => market !== 'US' || !IN_ONLY.includes(k))
-    .map(([k, path, label, icon]) => [k, path, market === 'US' && k === 'fiidii' ? 'Institutions' : label, icon])
+    .map(([k, path, label, icon, group]) => [k, path, market === 'US' && k === 'fiidii' ? 'Institutions' : label, icon, group])
+}
+export function navGroups(market) {
+  const items = navItems(market)
+  return NAV_GROUPS.map((g) => [g, items.filter((it) => it[4] === g)]).filter(([, list]) => list.length)
 }
 const MORE_ICON = <g fill="currentColor"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></g>
 
@@ -164,10 +177,18 @@ export function BottomNav({ page }) {
         <div className="more-sheet" onClick={() => setOpen(false)}>
           <div className="more-box" onClick={(e) => e.stopPropagation()}>
             <div className="row between" style={{ marginBottom: 10 }}><b>All pages</b><button className="btn small" onClick={() => setOpen(false)}>Close</button></div>
+            {navGroups(getMarket()).map(([g, list]) => (
+              <div key={g}>
+                <div className="nav-sec">{g}</div>
+                <div className="more-grid">
+                  {list.map(([k, path, label, icon]) => (
+                    <button key={k} className={page === k ? 'on' : ''} onClick={() => nav(path)}><svg viewBox="0 0 24 24">{icon}</svg><span>{label}</span></button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            <div className="nav-sec">App</div>
             <div className="more-grid">
-              {all.map(([k, path, label, icon]) => (
-                <button key={k} className={page === k ? 'on' : ''} onClick={() => nav(path)}><svg viewBox="0 0 24 24">{icon}</svg><span>{label}</span></button>
-              ))}
               <button className={page === 'settings' ? 'on' : ''} onClick={() => nav('settings')}><span style={{ fontSize: 20 }}>⚙️</span><span>Settings</span></button>
             </div>
           </div>
@@ -231,12 +252,30 @@ export function UniverseChips({ counts }) {
 }
 export const FnoBadge = ({ lot }) => <span className="fno-badge" title={lot ? `F&O stock · lot size ${lot}` : 'F&O stock'}>F&O</span>
 
+// Drawn flags (flag emoji show up as plain letters on many Windows PCs)
+export function Flag({ c, w = 18 }) {
+  const h = Math.round(w * 2 / 3)
+  if (c === 'US') return (
+    <svg className="flag" viewBox="0 0 19 12" width={w} height={h} aria-hidden="true">
+      <rect width="19" height="12" fill="#fff" />
+      <g fill="#B22234">{[0, 2, 4, 6, 8, 10].map((y) => <rect key={y} y={y} width="19" height="1" />)}<rect y="11.5" width="19" height=".5" /></g>
+      <rect width="8" height="6.5" fill="#3C3B6E" />
+    </svg>
+  )
+  return (
+    <svg className="flag" viewBox="0 0 18 12" width={w} height={h} aria-hidden="true">
+      <rect width="18" height="4" fill="#FF9933" /><rect y="4" width="18" height="4" fill="#fff" /><rect y="8" width="18" height="4" fill="#138808" />
+      <circle cx="9" cy="6" r="1.55" fill="none" stroke="#000080" strokeWidth=".55" /><circle cx="9" cy="6" r=".35" fill="#000080" />
+    </svg>
+  )
+}
+
 export function MarketToggle({ market, onChange }) {
   return (
     <div className="mkt">
-      {[['IN', '🇮🇳', 'IND'], ['US', '🇺🇸', 'US']].map(([k, f, l]) => (
+      {[['IN', 'IND'], ['US', 'US']].map(([k, l]) => (
         <button key={k} className={market === k ? 'on' : ''} onClick={() => onChange(k)} aria-label={`${l} stocks`}>
-          <span className="fl">{f}</span>{l}
+          <Flag c={k} />{l}
         </button>
       ))}
     </div>
@@ -275,7 +314,7 @@ export function MarketOnly({ market, what }) {
 const IN_ONLY = ['premarket']
 
 export function SideNav({ page, market, onMarket, theme, onTheme }) {
-  const items = navItems(market)
+  const groups = navGroups(market)
   // Icons only until the mouse rests on the panel; then it opens over the page. The pin keeps it open (remembered).
   const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('eql_nav_pin') === '1' } catch { return false } })
   const [hover, setHover] = useState(false)
@@ -295,20 +334,31 @@ export function SideNav({ page, market, onMarket, theme, onTheme }) {
   const other = market === 'IN' ? 'US' : 'IN'
   return (
     <aside className={`sidenav ${wide ? 'wide' : 'slim'} ${pinned ? 'pinned' : ''}`} onMouseEnter={enter} onMouseLeave={leave}>
-      <div className="brand side" onClick={() => nav('')} title="EquityLens"><img src="/icon.svg" alt="" /><i className="sn-label sn-brand">Equity<span>Lens</span></i></div>
-      <button className={`sn-pin ${pinned ? 'on' : ''}`} onClick={() => setPinned(!pinned)} title={pinned ? 'Unpin: show icons only' : 'Pin: keep the menu open'} aria-label={pinned ? 'Unpin menu' : 'Pin menu open'}>
-        <svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 4h6l-1 5 3 3v2H7v-2l3-3z" /><path d="M12 14v6" /></g></svg>
-      </button>
+      <div className="sn-head">
+        <div className="brand side" onClick={() => nav('')} title="EquityLens">
+          <span className="sn-logo"><img src="/icon.svg" alt="" /></span>
+          <span className="sn-label sn-brand"><b>Equity<span>Lens</span></b><small>Fundamental research</small></span>
+        </div>
+        <button className={`sn-pin ${pinned ? 'on' : ''}`} onClick={() => setPinned(!pinned)} title={pinned ? 'Unpin: show icons only' : 'Pin: keep the menu open'} aria-label={pinned ? 'Unpin menu' : 'Pin menu open'}>
+          <svg viewBox="0 0 24 24"><path d={pinned ? 'M14.5 6 8.5 12l6 6' : 'M9.5 6l6 6-6 6'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </button>
+      </div>
       <div className="sn-mkt"><MarketToggle market={market} onChange={onMarket} /></div>
       <button className="sn-mkt-mini" onClick={() => onMarket(other)} title={`${market === 'IN' ? 'Indian' : 'US'} market. Click for ${other === 'IN' ? 'Indian' : 'US'}`}>
-        <span className="fl">{market === 'IN' ? '🇮🇳' : '🇺🇸'}</span>{market === 'IN' ? 'IN' : 'US'}
+        <Flag c={market} w={15} />{market === 'IN' ? 'IN' : 'US'}
       </button>
-      {items.map(([k, path, label, icon]) => (
-        <button key={k} className={`sn ${page === k ? 'on' : ''}`} onClick={() => nav(path)} title={wide ? undefined : label} aria-label={label}>
-          <svg viewBox="0 0 24 24">{icon}</svg><span className="sn-label">{label}</span>
-        </button>
-      ))}
-      <div className="grow" />
+      <nav className="sn-list">
+        {groups.map(([g, list]) => (
+          <div className="sn-group" key={g}>
+            <div className="sn-sec"><span className="sn-label">{g}</span></div>
+            {list.map(([k, path, label, icon]) => (
+              <button key={k} className={`sn ${page === k ? 'on' : ''}`} onClick={() => nav(path)} title={wide ? undefined : label} aria-label={label}>
+                <svg viewBox="0 0 24 24">{icon}</svg><span className="sn-label">{label}</span>
+              </button>
+            ))}
+          </div>
+        ))}
+      </nav>
       <div className="small muted sn-foot">Research aid, not investment advice.</div>
     </aside>
   )
