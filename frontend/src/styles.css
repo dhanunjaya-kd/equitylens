@@ -205,13 +205,15 @@ html, body { overflow-x: clip; }
 .sidenav { display: none; }
 @media (min-width: 1100px) {
   body { padding-bottom: 0; font-size: 15.5px; }
-  .shell.desk { display: grid; grid-template-columns: 68px minmax(0, 1fr); min-height: 100vh; transition: grid-template-columns .18s ease; }
+  .shell.desk { display: grid; grid-template-columns: 68px minmax(0, 1fr); min-height: 100vh; }
   body.nav-wide .shell.desk { grid-template-columns: 240px minmax(0, 1fr); }
   /* Side panel in the MarketEdge style: logo tile, grouped sections, outlined active item */
   .sidenav { display: flex; flex-direction: column; gap: 0; position: sticky; top: 0; align-self: start; height: 100vh; padding: 16px 10px 12px;
     border-right: 1px solid var(--line); background: var(--side); width: 100%; overflow: hidden; z-index: 50; }
-  .sidenav .sn-label { white-space: nowrap; transition: opacity .12s ease; }
-  .sidenav.slim .sn-label, .sidenav.slim .sn-foot, .sidenav.slim .sn-pin { opacity: 0; pointer-events: none; }
+  .sidenav .sn-label { white-space: nowrap; }
+  .sidenav.slim .sn-label, .sidenav.slim .sn-foot { display: none; }
+  .sidenav.slim .sn-head { flex-direction: column; gap: 10px; min-width: 0; padding: 0 0 12px; }
+  .sidenav.slim .brand.side { flex: none; }
   .sn-head { display: flex; align-items: center; gap: 8px; padding: 0 2px 14px; min-width: 216px; }
   .brand.side { flex: 1; min-width: 0; padding: 0; cursor: pointer; white-space: nowrap; gap: 10px; }
   .sn-logo { width: 38px; height: 38px; flex: none; border-radius: 10px; display: flex; align-items: center; justify-content: center;
@@ -222,10 +224,9 @@ html, body { overflow-x: clip; }
   .sn-brand b span { color: var(--accent); }
   .sn-brand small { font-size: 9px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; color: var(--muted); margin-top: 3px; }
   .sn-pin { flex: none; width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--card);
-    color: var(--muted); cursor: pointer; padding: 5px; transition: opacity .12s ease; }
+    color: var(--muted); cursor: pointer; padding: 5px; }
   .sn-pin svg { width: 100%; height: 100%; display: block; }
   .sn-pin:hover { color: var(--text); border-color: var(--muted); }
-  .sn-pin.on { color: var(--accent); border-color: rgba(45, 212, 191, .45); }
   .sn-mkt { margin: 0 2px 6px; min-width: 216px; }
   .sidenav.slim .sn-mkt { display: none; }
   .sidenav .mkt { width: 216px; } .sidenav .mkt button { flex: 1; justify-content: center; }
@@ -241,7 +242,7 @@ html, body { overflow-x: clip; }
   .sn-sec::after { content: ''; flex: 1; height: 1px; background: var(--line); }
   .sidenav.slim .sn-sec { height: 17px; padding: 0 8px; }
   .sidenav.slim .sn-sec .sn-label { display: none; }
-  .sn-foot { padding: 10px 12px 0; line-height: 1.5; min-width: 200px; transition: opacity .12s ease; border-top: 1px solid var(--line); margin-top: 8px; }
+  .sn-foot { padding: 10px 12px 0; line-height: 1.5; min-width: 200px; border-top: 1px solid var(--line); margin-top: 8px; }
   .sn { display: flex; align-items: center; gap: 12px; background: none; border: 1px solid transparent; color: var(--muted); padding: 7px 12px; flex: none;
     border-radius: 9px; font-size: 14px; font-weight: 600; text-align: left; overflow: hidden; cursor: pointer; transition: background .12s, color .12s, border-color .12s; }
   .sn svg { width: 19px; height: 19px; flex: none; }

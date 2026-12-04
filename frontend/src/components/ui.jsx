@@ -315,32 +315,27 @@ const IN_ONLY = ['premarket']
 
 export function SideNav({ page, market, onMarket, theme, onTheme }) {
   const groups = navGroups(market)
-  // Icons only until the mouse rests on the panel; then it opens over the page. The pin keeps it open (remembered).
-  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem('eql_nav_pin') === '1' } catch { return false } })
-  const [hover, setHover] = useState(false)
-  const timer = useRef(null)
-  // The menu never covers the page: when it opens (pinned or on hover) the page column narrows beside it
-  const wide = pinned || hover
-  useEffect(() => { try { localStorage.setItem('eql_nav_pin', pinned ? '1' : '0') } catch { /* ignore */ } }, [pinned])
+  // Like MarketEdge: the chevron opens / closes the menu, nothing opens on hover. Open by default, choice remembered.
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem('eql_nav_pin') !== '0' } catch { return true } })
+  const wide = open
+  useEffect(() => { try { localStorage.setItem('eql_nav_pin', open ? '1' : '0') } catch { /* ignore */ } }, [open])
   useEffect(() => {
-    document.body.classList.toggle('nav-wide', wide)
-    const t = setTimeout(() => window.dispatchEvent(new Event('resize')), 220)   // charts re-measure the new page width
+    // The page column switches width in one step (no sliding) so heavy pages don't re-layout on every frame
+    document.body.classList.toggle('nav-wide', open)
+    const t = setTimeout(() => window.dispatchEvent(new Event('resize')), 30)   // charts re-measure the new page width once
     return () => clearTimeout(t)
-  }, [wide])
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const enter = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setHover(true), 220) }
-  const leave = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setHover(false), 200) }
-  const nav = (path) => { go(path); if (!pinned) { clearTimeout(timer.current); setHover(false) } }
+  }, [open])
+  const nav = (path) => go(path)
   const other = market === 'IN' ? 'US' : 'IN'
   return (
-    <aside className={`sidenav ${wide ? 'wide' : 'slim'} ${pinned ? 'pinned' : ''}`} onMouseEnter={enter} onMouseLeave={leave}>
+    <aside className={`sidenav ${wide ? 'wide' : 'slim'}`}>
       <div className="sn-head">
         <div className="brand side" onClick={() => nav('')} title="EquityLens">
           <span className="sn-logo"><img src="/icon.svg" alt="" /></span>
           <span className="sn-label sn-brand"><b>Equity<span>Lens</span></b><small>Fundamental research</small></span>
         </div>
-        <button className={`sn-pin ${pinned ? 'on' : ''}`} onClick={() => setPinned(!pinned)} title={pinned ? 'Unpin: show icons only' : 'Pin: keep the menu open'} aria-label={pinned ? 'Unpin menu' : 'Pin menu open'}>
-          <svg viewBox="0 0 24 24"><path d={pinned ? 'M14.5 6 8.5 12l6 6' : 'M9.5 6l6 6-6 6'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        <button className="sn-pin" onClick={() => setOpen(!open)} title={open ? 'Collapse menu' : 'Expand menu'} aria-label={open ? 'Collapse menu' : 'Expand menu'} aria-expanded={open}>
+          <svg viewBox="0 0 24 24"><path d={open ? 'M14.5 6 8.5 12l6 6' : 'M9.5 6l6 6-6 6'} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
       </div>
       <div className="sn-mkt"><MarketToggle market={market} onChange={onMarket} /></div>
