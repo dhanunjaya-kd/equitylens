@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers, createTextWatermark } from 'lightweight-charts'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, PriceScaleMode, createChart, createSeriesMarkers, createTextWatermark } from 'lightweight-charts'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { palettes, useAppearance, workspaces } from '../appearance'
 import { api, cssVar, getMarket, num, ok, saveLocal, signed } from '../util'
@@ -7,7 +7,8 @@ import { chime } from '../components/BreakingBar'
 import { INDICATORS, BY_ID, calc as icalc } from '../indicators'
 import IndicatorPicker, { addRecent } from '../components/IndicatorPicker'
 import { RunningCard } from '../components/Automation'
-import { TOOL, TOOL_GROUPS, drawShapes, hitTest } from '../components/drawing'
+import { COLOURS, DRAW_C, TOOL, TOOL_GROUPS, drawShapes, hitTest, makeXY } from '../components/drawing'
+import { AIPanel, AutoPanel, CandlesPanel, EventsPanel, FlowPanel, GapsPanel, LevelsPanel, NotesPanel, PatternPanel, ScannerPanel } from '../components/TermPanels'
 
 // Live terminal: a screen, no orders. NSE stocks, index options, stock F&O, US stocks.
 // Every panel shows the time its source stamped. A figure that fails a check is left out with the reason.
@@ -49,6 +50,7 @@ function usePoll(fn, ms, deps) {
 
 // ---------------------------------------------------------------- chart (TradingView-style)
 const FRAME_LABEL = { '1m': '1m', '3m': '3m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1D': 'D', '1W': 'W' }
+const SCALE_MODE = { normal: PriceScaleMode.Normal, log: PriceScaleMode.Logarithmic, pct: PriceScaleMode.Percentage }
 const PERIOD = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 }
 const mmss = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`)
 
@@ -84,7 +86,11 @@ function pivotCaption(data) {
 const IND_KEY = (ind) => INDICATORS.filter((x) => ind[x.id]).map((x) => x.id).join(',')
 const perYearOf = (frame, us) => ({ '1D': 252, '1W': 52 }[frame] || Math.round(252 * ((us ? 390 : 375) / ({ '1m': 1, '3m': 3, '5m': 5, '15m': 15, '30m': 30, '1h': 60, '4h': 240 }[frame] || 5))))
 
-export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded, setExpanded }) {
+const RANGES = [['1D', '1m', 1], ['5D', '5m', 5], ['1M', '30m', 31], ['3M', '1h', 92], ['6M', '4h', 183], ['YTD', '1D', 'ytd'], ['1Y', '1D', 365], ['5Y', '1W', 1826], ['All', '1W', 0]]
+const Ic = ({ d, children, s }) => <svg viewBox="0 0 24 24" className="tv-ic" style={s ? { width: s, height: s } : null} aria-hidden="true">{d ? <path d={d} /> : children}</svg>
+const clockOf = (us) => new Date().toLocaleTimeString('en-GB', { timeZone: us ? 'America/New_York' : 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded, setExpanded, head, status }) {
   const box = useRef(), cv = useRef(), wrap = useRef()
   const ref = useRef(null)
   const [d, setD] = useState(null)
@@ -92,17 +98,32 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   const [ind, setInd] = useState(() => ({ vol: true, vwap: true, ...loadJ('eql_term_ind', {}) }))
   const [line, setLine] = useState(() => loadJ('eql_term_line', false))
   const [picker, setPicker] = useState(false)
+  const [typeMenu, setTypeMenu] = useState(false)
   const [leg, setLeg] = useState(null)
   const [tool, setTool] = useState('cursor')
   const [fly, setFly] = useState(null)                        // open tool group
+  const [flyQ, setFlyQ] = useState('')
+  const [flyPin, setFlyPin] = useState(() => loadJ('eql_fly_pin', false))
+  const [hover, setHover] = useState(null)
   const [lastOf, setLastOf] = useState(() => loadJ('eql_tool_last', {}))
+  const [pins, setPins] = useState(() => loadJ('eql_tool_pins', []))
   const [magnet, setMagnet] = useState(() => loadJ('eql_magnet', false))
+  const [stay, setStay] = useState(() => loadJ('eql_draw_stay', false))
+  const [lockAll, setLockAll] = useState(false)
   const [shapes, setShapesRaw] = useState(() => loadDraw(sym))
+  const [undo, setUndo] = useState([])
+  const [redo, setRedo] = useState([])
   const [hideDraw, setHideDraw] = useState(false)
+  const [objOpen, setObjOpen] = useState(false)
   const [temp, setTemp] = useState(null)
   const [sel, setSel] = useState(-1)
+  const [selPos, setSelPos] = useState(null)
   const [textAt, setTextAt] = useState(null)                  // { x, y, p } while typing a text drawing
   const [lab, setLab] = useState(null)
+  const [scale, setScale] = useState(() => loadJ('eql_term_scale', 'normal'))
+  const [auto, setAuto] = useState(true)
+  const [rangeK, setRangeK] = useState(null)
+  const [clock, setClock] = useState(() => clockOf(isUSs(sym)))
   const { workspace, palette } = useAppearance()
   const mode = workspaces[workspace].mode
   const dark = mode === 'dark'
@@ -116,13 +137,23 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     return colours[slot]
   }
   const daily = ['1D', '1W'].includes(frame)
-  const setShapes = (s) => { setShapesRaw(s); saveDraw(sym, s) }
-  useEffect(() => { setShapesRaw(loadDraw(sym)); setTemp(null); setSel(-1) }, [sym])
+  const setShapes = (s, record = true) => {
+    if (record) { setUndo((u) => [...u.slice(-49), shapesRef.current]); setRedo([]) }
+    setShapesRaw(s); saveDraw(sym, s)
+  }
+  const shapesRef = useRef(shapes)
+  shapesRef.current = shapes
+  const doUndo = () => { if (!undo.length) return; setRedo([...redo, shapes]); const prev = undo[undo.length - 1]; setUndo(undo.slice(0, -1)); setShapes(prev, false); setSel(-1) }
+  const doRedo = () => { if (!redo.length) return; setUndo([...undo, shapes]); const nx = redo[redo.length - 1]; setRedo(redo.slice(0, -1)); setShapes(nx, false); setSel(-1) }
+  useEffect(() => { setShapesRaw(loadDraw(sym)); setTemp(null); setSel(-1); setUndo([]); setRedo([]) }, [sym])
+  useEffect(() => { const t = setInterval(() => setClock(clockOf(isUSs(sym))), 1000); return () => clearInterval(t) }, [sym])
   const toggleInd = (k) => { const o = { ...ind, [k]: !ind[k] }; setInd(o); saveJ('eql_term_ind', o); if (o[k]) addRecent(k) }
   const pickTool = (k) => {
-    setTool(k); setTemp(null); setFly(null); setSel(-1)
-    if (k !== 'cursor') { const g = TOOL[k].group; const o = { ...lastOf, [g]: k }; setLastOf(o); saveJ('eql_tool_last', o) }
+    setTool(k); setTemp(null); setSel(-1); setFlyQ('')
+    if (!flyPin) setFly(null)
+    if (k !== 'cursor' && TOOL[k]?.group) { const g = TOOL[k].group; const o = { ...lastOf, [g]: k }; setLastOf(o); saveJ('eql_tool_last', o) }
   }
+  const togglePin = (k) => { const o = pins.includes(k) ? pins.filter((x) => x !== k) : [...pins, k]; setPins(o); saveJ('eql_tool_pins', o) }
   const ikey = IND_KEY(ind)
   useEffect(() => {
     let active = true
@@ -145,10 +176,10 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: bg }, textColor: txt, fontSize: 12, attributionLogo: false,
         fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif', panes: { separatorColor: border } },
-      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+      grid: { vertLines: { visible: false }, horzLines: { color: dark ? 'rgba(139,152,165,0.07)' : 'rgba(19,23,34,0.05)' } },
       crosshair: { mode: CrosshairMode.Normal, vertLine: { color: dark ? '#758696' : '#9598a1', labelBackgroundColor: dark ? '#2a2e39' : '#131722' },
         horzLine: { color: dark ? '#758696' : '#9598a1', labelBackgroundColor: dark ? '#2a2e39' : '#131722' } },
-      rightPriceScale: { borderColor: border, scaleMargins: { top: 0.08, bottom: 0.18 }, minimumWidth: 78 },
+      rightPriceScale: { borderColor: border, scaleMargins: { top: 0.08, bottom: 0.18 }, minimumWidth: 78, mode: SCALE_MODE[scale] },
       timeScale: { borderColor: border, timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 7 },
     })
     createTextWatermark(chart.panes()[0], { horzAlign: 'center', vertAlign: 'center',
@@ -182,8 +213,18 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       if (!r || !pt || !pt.time || !r.byTime) { setLeg(null); return }
       setLeg(r.byTime.get(pt.time) || null)
     })
+    setAuto(true)
     return () => { chart.remove(); ref.current = null }
   }, [sym, frame, line, workspace, colours, ikey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // price scale: normal / log / percent, and auto-fit
+  useEffect(() => { ref.current?.chart.priceScale('right').applyOptions({ mode: SCALE_MODE[scale] }); saveJ('eql_term_scale', scale) }, [scale, d])
+  useEffect(() => {
+    const r = ref.current
+    if (!r) return undefined
+    const t = setInterval(() => { try { const a = r.chart.priceScale('right').options().autoScale; setAuto((x) => (x === a ? x : a)) } catch { /* gone */ } }, 700)
+    return () => clearInterval(t)
+  }, [d, line, ikey, workspace])
 
   // data
   useEffect(() => {
@@ -222,7 +263,14 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     r.bars = bars; r.off = off
     if (!r.fitted) {
       const n = bars.length
-      if (n > 160) r.chart.timeScale().setVisibleLogicalRange({ from: n - 150, to: n + 8 }); else r.chart.timeScale().fitContent()
+      const rg = RANGES.find((x) => x[0] === rangeK && x[1] === frame)
+      if (rg && n) {
+        const lastT = bars[n - 1].t
+        const cut = rg[2] === 'ytd' ? Date.UTC(new Date((lastT + off) * 1000).getUTCFullYear(), 0, 1) / 1000 - off
+          : rg[2] === 0 ? -Infinity : rg[0] === '1D' ? lastT - ((lastT + off) % 86400) : lastT - rg[2] * 86400
+        const from = Math.max(0, bars.findIndex((b) => b.t >= cut))
+        r.chart.timeScale().setVisibleLogicalRange({ from: from - 0.5, to: n + 4 })
+      } else if (n > 160) r.chart.timeScale().setVisibleLogicalRange({ from: n - 150, to: n + 8 }); else r.chart.timeScale().fitContent()
       r.fitted = true
     }
   }, [d, frame, line, expanded, workspace, colours, ikey]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -245,7 +293,6 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   }, [tool, d, workspace, colours, ikey, line])
 
   // price label with the countdown to the candle close, and the drawings (redrawn every second and on every move)
-  const redraw = useRef(() => {})
   useEffect(() => {
     const tick = () => {
       const r = ref.current, c = cv.current
@@ -265,8 +312,15 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = `${w}px`; c.style.height = `${h}px` }
       const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       drawShapes(ctx, w, h, r.chart, r.main, hideDraw ? [] : shapes, temp, dark, sel)
+      if (sel >= 0 && shapes[sel] && !hideDraw) {
+        const { X, Y } = makeXY(r.chart, r.main)
+        const pts = shapes[sel].p.map((p) => [X(p), Y(p)]).filter(([a, bb]) => a !== null && bb !== null)
+        if (pts.length) {
+          const x = Math.min(Math.max(...pts.map((p) => p[0])), w - 300), yy = Math.min(...pts.map((p) => p[1]))
+          setSelPos((o) => (o && Math.abs(o.x - x) < 1 && Math.abs(o.y - yy) < 1 ? o : { x: Math.max(4, x - 60), y: Math.max(4, yy - 50) }))
+        } else setSelPos(null)
+      } else setSelPos(null)
     }
-    redraw.current = tick
     tick()
     const t = setInterval(tick, 1000)
     const r = ref.current
@@ -278,7 +332,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
 
   // drawing with mouse, pen or finger (pointer events), state kept in refs so no tap is lost between renders
   const st = useRef({})
-  st.current = { tool, temp, shapes, magnet, sel, hideDraw }
+  st.current = { tool, temp, shapes, magnet, sel, hideDraw, stay, lockAll }
   useEffect(() => {
     const el = box.current
     if (!el) return undefined
@@ -297,13 +351,18 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       return { t: r.bars[i].t + (r.off || 0), f: +f.toFixed(3), v: +(+v).toFixed(2), i }
     }
     let drag = null
-    const finish = (sh) => { setShapes(sh); setTemp(null); setTool('cursor') }
+    const finish = (sh) => {
+      const tl = st.current.tool
+      setShapes(sh); setTemp(null)
+      if (!st.current.stay || tl === 'text') setTool('cursor')
+    }
     const down = (e) => {
-      const { tool: tl, temp: tp, shapes: sh } = st.current
+      const { tool: tl, shapes: sh } = st.current
+      const tp = st.current.temp?.done ? null : st.current.temp
       if (e.button !== undefined && e.button !== 0) return
       if (tl === 'cursor') {                                  // tap a drawing to select it
         const r = ref.current, c = cv.current
-        if (!r || !c || st.current.hideDraw) return
+        if (!r || !c || st.current.hideDraw || st.current.lockAll) return
         const [x, y, rc] = local(e)
         const i = hitTest(x, y, rc.width - r.chart.priceScale('right').width(), r.chart, r.main, sh, c.getContext('2d'))
         setSel(i)
@@ -317,44 +376,51 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       if (need === -1) { drag = { k: tl, p: [P] }; setTemp(drag); el.setPointerCapture?.(e.pointerId); return }
       if (tl === 'text') { const [x, y] = local(e); setTextAt({ x, y, p: P }); return }
       if (need === 1) { finish([...sh, { k: tl, p: [P] }]); return }
-      if (need === 0) {                                       // path: tap point after point; tap the last point again (or Enter) to finish
+      if (need === 0) {                                       // path / polyline: tap point after point; tap the last point again (or Enter) to finish
         const fx = tp?.fixed || []
         if (fx.length >= 2) {
           const last = fx[fx.length - 1]
-          if (last.t === P.t && Math.abs(last.v - P.v) / Math.max(1, Math.abs(P.v)) < 0.004) { finish([...sh, { k: 'path', p: fx }]); return }
+          if (last.t === P.t && Math.abs(last.v - P.v) / Math.max(1, Math.abs(P.v)) < 0.004) { finish([...sh, { k: tl, p: fx }]); return }
         }
-        setTemp({ k: 'path', fixed: [...fx, P], p: [...fx, P] }); return
+        setTemp({ k: tl, fixed: [...fx, P], p: [...fx, P] }); return
       }
       if (!tp) { setTemp({ k: tl, fixed: [P], p: [P], i0: pt.i }); return }
       const pts = [...tp.fixed, P]
-      if (pts.length >= need) finish([...sh, { k: tl, p: pts.slice(0, need), bars: Math.abs(pt.i - (tp.i0 ?? pt.i)) }])
-      else setTemp({ ...tp, fixed: pts, p: pts })
+      if (pts.length >= need) {
+        if (tl === 'zoom') {                                   // not kept: shows the chosen candles
+          const a = Math.min(tp.i0 ?? pt.i, pt.i), b = Math.max(tp.i0 ?? pt.i, pt.i)
+          if (b > a) ref.current?.chart.timeScale().setVisibleLogicalRange({ from: a - 0.5, to: b + 0.5 })
+          setTemp(null); setTool('cursor'); return
+        }
+        if (tl === 'ruler') { setTemp({ ...tp, fixed: pts, p: pts, k: 'measure', bars: Math.abs(pt.i - (tp.i0 ?? pt.i)), done: true }); return }
+        finish([...sh, { k: tl, p: pts.slice(0, need), bars: Math.abs(pt.i - (tp.i0 ?? pt.i)) }])
+      } else setTemp({ ...tp, fixed: pts, p: pts })
     }
     const move = (e) => {
       const { temp: tp, tool: tl } = st.current
       if (drag) { const pt = at(e); if (pt) { drag = { ...drag, p: [...drag.p, { t: pt.t, f: pt.f, v: pt.v }] }; setTemp(drag) } e.preventDefault(); e.stopPropagation(); return }
-      if (!tp || tl === 'cursor' || !tp.fixed) return
+      if (!tp || tl === 'cursor' || !tp.fixed || tp.done) return
       const pt = at(e)
-      if (pt) setTemp({ ...tp, p: [...tp.fixed, { t: pt.t, f: pt.f, v: pt.v }] })
+      if (pt) setTemp({ ...tp, p: [...tp.fixed, { t: pt.t, f: pt.f, v: pt.v }], ...(tl === 'ruler' ? { k: 'measure', bars: Math.abs(pt.i - (tp.i0 ?? pt.i)) } : {}) })
     }
-    const up = () => {
+    const upE = () => {
       if (!drag) return
       const done = drag; drag = null
       if (done.p.length > 1) finish([...st.current.shapes, done]); else { setTemp(null) }
     }
     el.addEventListener('pointerdown', down, true)
     el.addEventListener('pointermove', move, true)
-    el.addEventListener('pointerup', up, true)
-    el.addEventListener('pointercancel', up, true)
-    return () => { el.removeEventListener('pointerdown', down, true); el.removeEventListener('pointermove', move, true); el.removeEventListener('pointerup', up, true); el.removeEventListener('pointercancel', up, true) }
+    el.addEventListener('pointerup', upE, true)
+    el.addEventListener('pointercancel', upE, true)
+    return () => { el.removeEventListener('pointerdown', down, true); el.removeEventListener('pointermove', move, true); el.removeEventListener('pointerup', upE, true); el.removeEventListener('pointercancel', upE, true) }
   }, [sym, frame]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const k = (e) => {
-      if (e.target.tagName === 'INPUT') return
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return
       const { temp: tp, sel: sl, shapes: sh } = st.current
-      if (e.key === 'Escape') { setTemp(null); setTool('cursor'); setSel(-1); setFly(null) }
-      if (e.key === 'Enter' && tp?.k === 'path' && tp.fixed?.length >= 2) { setShapes([...sh, { k: 'path', p: tp.fixed }]); setTemp(null); setTool('cursor') }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && sl >= 0) { setShapes(sh.filter((_, i) => i !== sl)); setSel(-1) }
+      if (e.key === 'Escape') { setTemp(null); setTool('cursor'); setSel(-1); setFly(null); setObjOpen(false); setTypeMenu(false) }
+      if (e.key === 'Enter' && (tp?.k === 'path' || tp?.k === 'polyline') && tp.fixed?.length >= 2) { setShapes([...sh, { k: tp.k, p: tp.fixed }]); setTemp(null); setTool('cursor') }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sl >= 0 && !sh[sl]?.lock) { setShapes(sh.filter((_, i) => i !== sl)); setSel(-1) }
     }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -364,61 +430,92 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     if (!c) return
     const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = `${sym.replace('US:', '')}_${frame}.png`; a.click()
   }
+  const zoomBy = (k) => { const ts = ref.current?.chart.timeScale(); if (!ts) return; const bs = ts.options().barSpacing; ts.applyOptions({ barSpacing: Math.max(1, Math.min(60, bs * k)) }) }
+  const scrollBy = (n) => { const ts = ref.current?.chart.timeScale(); if (!ts) return; ts.scrollToPosition(ts.scrollPosition() + n, true) }
+  const resetView = () => { const r = ref.current; if (!r) return; r.chart.timeScale().resetTimeScale(); r.chart.priceScale('right').applyOptions({ autoScale: true }); setAuto(true) }
+  const pickRange = (rg) => {
+    setRangeK(rg[0])
+    if (rg[1] !== frame) setFrame(rg[1])
+    else if (ref.current) { ref.current.fitted = false; setD((x) => (x ? { ...x } : x)) }
+  }
+  const updSel = (patch) => { if (sel < 0 || !shapes[sel]) return; setShapes(shapes.map((x, i) => (i === sel ? { ...x, ...patch } : x))) }
   const last = d?.bars?.length ? { ...d.bars[d.bars.length - 1], prev: d.bars.length > 1 ? d.bars[d.bars.length - 2].c : d.prev } : null
   const Lg = leg || last
   const ch = Lg && ok(Lg.prev) ? Lg.c - Lg.prev : null
   const exch = isUSs(sym) ? (isIdx(sym) ? 'US index' : 'US') : isIdx(sym) ? 'NSE index' : 'NSE'
   const f2 = (v) => (ok(v) ? num(v, 2) : '—')
   const active = INDICATORS.filter((x) => ind[x.id] && x.id !== 'vol' && !(x.intraday && daily))
-  const hint = tool === 'cursor' ? null : TOOL[tool].need === -1 ? `${TOOL[tool].label} · drag on the chart · Esc to cancel`
-    : tool === 'path' ? `Path · tap each point; tap the last point again (or Enter) to finish · Esc to cancel`
-      : temp ? `Tap point ${(temp.fixed?.length || 0) + 1} of ${TOOL[tool].need} · Esc to cancel` : `${TOOL[tool].label} · tap the chart · Esc to cancel`
+  const T = TOOL[tool]
+  const hint = tool === 'cursor' ? null : T.need === -1 ? `${T.label} · ${T.how || 'drag on the chart'} · Esc to cancel`
+    : T.need === 0 ? `${T.label} · ${T.how} · Esc to cancel`
+      : temp && !temp.done ? `${T.label} · point ${(temp.fixed?.length || 0) + 1} of ${T.need} · Esc to cancel` : temp?.done ? `${T.label} · tap again to measure again · Esc to stop` : `${T.label} · ${T.how || 'tap the chart'} · Esc to cancel`
   const commitText = (t) => { if (t && textAt) setShapes([...shapes, { k: 'text', p: [textAt.p], text: t }]); setTextAt(null); setTool('cursor') }
+  const group = TOOL_GROUPS.find((g) => g.key === fly)
+  const flyTools = group ? group.tools.filter(([, label]) => !flyQ || label.toLowerCase().includes(flyQ.toLowerCase())) : []
+  const sections = [...new Set(flyTools.map((t) => t[4]))]
+  const usOpenNow = isUSs(sym)
+  const shown = (k) => TOOL[k]?.icon
+  const RB = ({ k, label, on, onClick, children, dis, cls = '' }) => <button aria-label={label} title={label} className={`tx-tb ${on ? 'on' : ''} ${cls}`} onClick={onClick} disabled={dis}>{children}</button>
   return (
-    <div className="tv" ref={wrap}>
-      <div className="tv-bar">
-        <div className="tv-frames">{Object.entries(FRAME_LABEL).map(([k, l]) => <button key={k} className={frame === k ? 'on' : ''} onClick={() => setFrame(k)}>{l}</button>)}</div>
+    <div className={`tv tx-chart ${expanded ? 'big' : ''}`} ref={wrap}>
+      <div className="tv-bar tx-top">
+        {head}
+        <div className="tv-frames">{Object.entries(FRAME_LABEL).map(([k, l]) => <button key={k} className={frame === k ? 'on' : ''} onClick={() => { setRangeK(null); setFrame(k) }}>{l}</button>)}</div>
+        <div className="tv-menu-wrap">
+          <button className="tv-btn" title="Chart type" onClick={() => setTypeMenu(!typeMenu)}>
+            {line ? <Ic d="M3 17l5-6 4 3 5-7 4 4" /> : <Ic><path d="M7 4v16M17 4v16" /><rect x="5" y="8" width="4" height="7" /><rect x="15" y="6" width="4" height="9" /></Ic>}<Ic s={11} d="M6 9l6 6 6-6" /></button>
+          {typeMenu && (
+            <div className="tv-menu" style={{ width: 170 }}>
+              <label onClick={() => { setLine(false); saveJ('eql_term_line', false); setTypeMenu(false) }}><Ic><path d="M7 4v16M17 4v16" /><rect x="5" y="8" width="4" height="7" /><rect x="15" y="6" width="4" height="9" /></Ic>Candles{!line ? ' ✓' : ''}</label>
+              <label onClick={() => { setLine(true); saveJ('eql_term_line', true); setTypeMenu(false) }}><Ic d="M3 17l5-6 4 3 5-7 4 4" />Line{line ? ' ✓' : ''}</label>
+            </div>
+          )}
+        </div>
+        <button className={`tv-btn ${picker ? 'on' : ''}`} onClick={() => setPicker(true)}><Ic d="M3 18l5-7 4 4 6-9M17 6h3v3" /> Indicators{active.length ? <span className="tx-count">{active.length}</span> : null}</button>
+        {onAlert && <button className="tv-btn" onClick={onAlert} title="Price alert"><Ic d="M6 17h12l-1.5-2V11a4.5 4.5 0 0 0-9 0v4zM10 20h4" /> Alert</button>}
         <span className="tv-sep" />
-        <button className={`tv-btn ${!line ? 'on' : ''}`} onClick={() => { setLine(false); saveJ('eql_term_line', false) }} title="Candles">
-          <svg viewBox="0 0 24 24" className="tv-ic"><path d="M7 4v16M17 4v16" /><rect x="5" y="8" width="4" height="7" /><rect x="15" y="6" width="4" height="9" /></svg></button>
-        <button className={`tv-btn ${line ? 'on' : ''}`} onClick={() => { setLine(true); saveJ('eql_term_line', true) }} title="Line">
-          <svg viewBox="0 0 24 24" className="tv-ic"><path d="M3 17l5-6 4 3 5-7 4 4" /></svg></button>
-        <span className="tv-sep" />
-        <button className={`tv-btn ${picker ? 'on' : ''}`} onClick={() => setPicker(true)}>
-          <svg viewBox="0 0 24 24" className="tv-ic"><path d="M3 18l5-7 4 4 6-9M17 6h3v3" /></svg> Indicators{active.length ? ` · ${active.length}` : ''}</button>
-        <button hidden={!onAlert} className="tv-btn" onClick={onAlert} title="Price alert"><svg viewBox="0 0 24 24" className="tv-ic"><path d="M6 17h12l-1.5-2V11a4.5 4.5 0 0 0-9 0v4zM10 20h4" /></svg> Alert</button>
+        <button className="tv-btn" title="Undo" aria-label="Undo" onClick={doUndo} disabled={!undo.length}><Ic d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3" /></button>
+        <button className="tv-btn" title="Redo" aria-label="Redo" onClick={doRedo} disabled={!redo.length}><Ic d="M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3" /></button>
         <span className="grow" />
-        <button className="tv-btn" title="Fit all candles" onClick={() => ref.current?.chart.timeScale().fitContent()}><svg viewBox="0 0 24 24" className="tv-ic"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
-        <button className="tv-btn" title="Save a picture of the chart" onClick={shot}><svg viewBox="0 0 24 24" className="tv-ic"><rect x="3" y="7" width="18" height="13" rx="2" /><circle cx="12" cy="13.5" r="3.5" /><path d="M8 7l2-3h4l2 3" /></svg></button>
-        <button className={`tv-btn ${expanded ? 'on' : ''}`} title={expanded ? 'Normal size' : 'Bigger chart'} onClick={() => setExpanded(!expanded)}><svg viewBox="0 0 24 24" className="tv-ic">{expanded ? <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M9 9l-4-4M15 9l4-4M9 15l-4 4M15 15l4 4" />}</svg></button>
+        {status}
+        <button className="tv-btn" title="Fit all candles" onClick={() => ref.current?.chart.timeScale().fitContent()}><Ic d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></button>
+        <button className="tv-btn" title="Save a picture of the chart" onClick={shot}><Ic><rect x="3" y="7" width="18" height="13" rx="2" /><circle cx="12" cy="13.5" r="3.5" /><path d="M8 7l2-3h4l2 3" /></Ic></button>
+        <button className={`tv-btn ${expanded ? 'on' : ''}`} title={expanded ? 'Normal size' : 'Full screen'} onClick={() => setExpanded(!expanded)}><Ic d={expanded ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M9 9l-4-4M15 9l4-4M9 15l-4 4M15 15l4 4'} /></button>
       </div>
-      <div className="tv-body">
-        <div className="tv-tools">
-          <button title="Crosshair · tap a drawing to select it" className={tool === 'cursor' ? 'on' : ''} onClick={() => pickTool('cursor')}><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18" /></svg></button>
+      <div className="tv-body tx-body">
+        <nav className="tx-rail" aria-label="Drawing tools">
+          <RB label="Crosshair · tap a drawing to select it" on={tool === 'cursor'} cls="cross" onClick={() => pickTool('cursor')}><Ic><circle cx="12" cy="12" r="6" /><path d="M12 2v5M12 17v5M2 12h5M17 12h5" /></Ic></RB>
+          <i className="tx-rsep" />
           {TOOL_GROUPS.map((g) => {
             const cur = TOOL[lastOf[g.key]] || TOOL[g.tools[0][0]]
             const on = TOOL[tool]?.group === g.key
+            const many = g.tools.length > 1
             return (
-              <div key={g.key} className="tv-grp">
-                <button title={`${g.label} · ${cur.label}`} className={on ? 'on' : ''} onClick={() => (g.tools.length === 1 ? pickTool(cur.k) : setFly(fly === g.key ? null : g.key))}>
-                  <svg viewBox="0 0 24 24">{(on ? TOOL[tool] : cur).icon}</svg>{g.tools.length > 1 && <i className="tv-more" />}
-                </button>
-                {fly === g.key && (
-                  <div className="tv-fly">
-                    <div className="small muted" style={{ padding: '2px 8px 6px' }}>{g.label}</div>
-                    {g.tools.map(([k, label, , icon]) => <button key={k} className={tool === k ? 'on' : ''} onClick={() => pickTool(k)}><svg viewBox="0 0 24 24">{icon}</svg><span>{label}</span></button>)}
-                  </div>
-                )}
-              </div>
+              <RB key={g.key} label={many ? g.label : cur.label} on={on || fly === g.key} onClick={() => (many ? setFly(fly === g.key ? null : g.key) : pickTool(cur.k))}>
+                <svg viewBox="0 0 24 24" className="tv-ic" aria-hidden="true">{(on ? TOOL[tool] : cur).icon}</svg>{many && <span className="tx-chev">›</span>}
+              </RB>
             )
           })}
-          <span className="tv-tsep" />
-          <button title={magnet ? 'Magnet on: points snap to the candle open, high, low or close' : 'Magnet off'} className={magnet ? 'on' : ''} onClick={() => { setMagnet(!magnet); saveJ('eql_magnet', !magnet) }}><svg viewBox="0 0 24 24"><path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4" /></svg></button>
-          <button title="Undo last drawing" onClick={() => setShapes(shapes.slice(0, -1))} disabled={!shapes.length}><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3" /></svg></button>
-          <button title={hideDraw ? 'Show drawings' : 'Hide drawings'} className={hideDraw ? 'on' : ''} onClick={() => setHideDraw(!hideDraw)}><svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="2.5" />{hideDraw && <path d="M4 4l16 16" />}</svg></button>
-          <button title={sel >= 0 ? 'Delete the selected drawing' : 'Remove all drawings on this symbol'} className={sel >= 0 ? 'on' : ''} onClick={() => { if (sel >= 0) { setShapes(shapes.filter((_, i) => i !== sel)); setSel(-1) } else if (shapes.length && window.confirm?.('Remove every drawing on this symbol?') !== false) setShapes([]) }} disabled={!shapes.length}><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg></button>
-        </div>
-        <div className="tv-wrap" style={{ cursor: tool === 'cursor' ? 'default' : 'crosshair', touchAction: tool === 'cursor' ? 'auto' : 'none' }} onClick={() => fly && setFly(null)}>
+          <i className="tx-rsep" />
+          <RB label="Ruler: measure between two points (not kept)" on={tool === 'ruler'} onClick={() => pickTool(tool === 'ruler' ? 'cursor' : 'ruler')}><Ic><rect x="3" y="8" width="18" height="8" rx="1.5" /><path d="M7 8v3M11 8v4M15 8v3M19 8v3" /></Ic></RB>
+          <RB label="Zoom into an area: tap the first and last candle" on={tool === 'zoom'} onClick={() => pickTool(tool === 'zoom' ? 'cursor' : 'zoom')}><Ic><path d="M4 8V4h4M20 8V4h-4M4 16v4h4" /><circle cx="14" cy="14" r="4" /><path d="M20 20l-3-3" /></Ic></RB>
+          <RB label={magnet ? 'Magnet on: points snap to the candle open, high, low or close' : 'Magnet off'} on={magnet} onClick={() => { setMagnet(!magnet); saveJ('eql_magnet', !magnet) }}><Ic d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4" /></RB>
+          <RB label={stay ? 'Keep drawing: on (the tool stays picked)' : 'Keep drawing: off'} on={stay} onClick={() => { setStay(!stay); saveJ('eql_draw_stay', !stay) }}><Ic><path d="M4 20l4-1 10-10-3-3L5 16zM14 7l3 3" /><circle cx="19" cy="19" r="2" /></Ic></RB>
+          <RB label={lockAll ? 'Drawings locked: tap to unlock' : 'Lock all drawings'} on={lockAll} onClick={() => { setLockAll(!lockAll); setSel(-1) }}><Ic><rect x="5" y="11" width="14" height="9" rx="2" /><path d={lockAll ? 'M8 11V8a4 4 0 0 1 8 0v3' : 'M8 11V8a4 4 0 0 1 7.5-2'} /></Ic></RB>
+          <RB label={hideDraw ? 'Show drawings' : 'Hide drawings'} on={hideDraw} onClick={() => setHideDraw(!hideDraw)}><Ic><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="2.5" />{hideDraw && <path d="M4 4l16 16" />}</Ic></RB>
+          <RB label="Indicators" on={picker} cls="fx" onClick={() => setPicker(true)}><span>fx</span></RB>
+          {pins.length > 0 && <i className="tx-rsep" />}
+          {pins.filter((k) => TOOL[k]).map((k) => <RB key={k} label={`Pinned: ${TOOL[k].label}`} on={tool === k} onClick={() => pickTool(k)}><svg viewBox="0 0 24 24" className="tv-ic" aria-hidden="true">{shown(k)}</svg></RB>)}
+          <span className="grow" />
+          <div className="tx-rel">
+            <RB label={`Drawings on this chart (${shapes.length})`} on={objOpen} onClick={() => setObjOpen(!objOpen)}><Ic d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" />{shapes.length > 0 && <b className="tx-badge">{shapes.length}</b>}</RB>
+          </div>
+          <RB label={sel >= 0 ? 'Delete the selected drawing' : 'Remove all drawings on this symbol'} cls="bad" dis={!shapes.length} onClick={() => {
+            if (sel >= 0) { if (!shapes[sel]?.lock) { setShapes(shapes.filter((_, i) => i !== sel)); setSel(-1) } }
+            else if (shapes.length && window.confirm?.('Remove every drawing on this symbol? Locked ones stay.') !== false) setShapes(shapes.filter((x) => x.lock))
+          }}><Ic d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></RB>
+        </nav>
+        <div className="tv-wrap" style={{ cursor: tool === 'cursor' ? 'default' : 'crosshair', touchAction: tool === 'cursor' ? 'auto' : 'none' }} onClick={() => { if (fly && !flyPin) setFly(null); if (typeMenu) setTypeMenu(false) }}>
           <div ref={box} className={`tv-chart ${expanded ? 'big' : ''}`} />
           <canvas ref={cv} className="tv-draw" />
           {textAt && (
@@ -437,20 +534,84 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
               {ok(ch) && <span style={{ color: ch >= 0 ? up : down }}> {signed(ch, 2)} ({signed((ch / Lg.prev) * 100, 2, '%')})</span>}
               {Lg.v > 0 && ind.vol && <span className="muted"> · Vol {big(Lg.v)}</span>}</div>}
             {active.length > 0 && <div className="t3">{active.map((x) => <span key={x.id} className="tv-ichip" style={{ color: x.lines.length ? indicatorColour(x, 0) : 'var(--muted)' }}>{x.short}<button onClick={() => toggleInd(x.id)} title={`Remove ${x.name}`}>✕</button></span>)}</div>}
-            {hint && <div className="t4">{hint}{tool === 'path' && temp?.fixed?.length >= 2 && <button className="tv-done" onClick={() => { setShapes([...shapes, { k: 'path', p: temp.fixed }]); setTemp(null); setTool('cursor') }}>Done</button>}</div>}
-            {sel >= 0 && tool === 'cursor' && <div className="t4">Drawing selected · <button className="tv-done" onClick={() => { setShapes(shapes.filter((_, i) => i !== sel)); setSel(-1) }}>Delete it</button></div>}
+            {hint && <div className="t4">{hint}{(tool === 'path' || tool === 'polyline') && temp?.fixed?.length >= 2 && <button className="tv-done" onClick={() => { setShapes([...shapes, { k: tool, p: temp.fixed }]); setTemp(null); if (!stay) setTool('cursor') }}>Done</button>}</div>}
           </div>
+          {selPos && sel >= 0 && shapes[sel] && tool === 'cursor' && (
+            <div className="tx-seltb" style={{ left: selPos.x, top: selPos.y }} onPointerDown={(e) => e.stopPropagation()}>
+              {COLOURS.map((c) => <button key={c} aria-label={`Colour ${c}`} className={(shapes[sel].c || DRAW_C) === c ? 'on' : ''} onClick={() => updSel({ c })}><i style={{ background: c }} /></button>)}
+              <span className="tv-sep" />
+              {[1.2, 2, 3].map((w) => <button key={w} aria-label={`Line width ${w}`} className={(shapes[sel].w || 1.6) === w ? 'on' : ''} onClick={() => updSel({ w })}><i className="ln" style={{ height: w }} /></button>)}
+              <span className="tv-sep" />
+              <button aria-label={shapes[sel].lock ? 'Unlock' : 'Lock'} title={shapes[sel].lock ? 'Unlock' : 'Lock'} onClick={() => updSel({ lock: !shapes[sel].lock })}>{shapes[sel].lock ? '🔒' : '🔓'}</button>
+              <button aria-label="Delete drawing" title="Delete" className="bad" disabled={shapes[sel].lock} onClick={() => { setShapes(shapes.filter((_, i) => i !== sel)); setSel(-1) }}><Ic s={15} d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></button>
+            </div>
+          )}
+            {objOpen && (
+            <div className="tx-pop tx-objs">
+              <div className="tx-pop-h"><b>Drawings on {sym.replace('US:', '')}</b><button className="tx-x" aria-label="Close" onClick={() => setObjOpen(false)}>✕</button></div>
+              {!shapes.length ? <div className="small muted" style={{ padding: '6px 10px 10px' }}>No drawings yet.</div> : shapes.map((x, i) => (
+                <div key={i} className={`tx-obj ${sel === i ? 'on' : ''}`}>
+                  <button onClick={() => { setSel(i); setLockAll(false) }}><svg viewBox="0 0 24 24" className="tv-ic" style={{ color: x.c || DRAW_C }} aria-hidden="true">{TOOL[x.k]?.icon}</svg>{TOOL[x.k]?.label || x.k}{x.text ? `: ${x.text}` : ''}</button>
+                  <button title={x.lock ? 'Unlock' : 'Lock'} onClick={() => setShapes(shapes.map((y, j) => (j === i ? { ...y, lock: !y.lock } : y)))}>{x.lock ? '🔒' : '🔓'}</button>
+                  <button title="Delete" disabled={x.lock} onClick={() => { setShapes(shapes.filter((_, j) => j !== i)); setSel(-1) }}>✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="tx-zoom">
+            <button aria-label="Zoom in" title="Zoom in" onClick={() => zoomBy(1.3)}><Ic s={16}><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5M8.5 11h5M11 8.5v5" /></Ic></button>
+            <button aria-label="Zoom out" title="Zoom out" onClick={() => zoomBy(1 / 1.3)}><Ic s={16}><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5M8.5 11h5" /></Ic></button>
+            <button aria-label="Reset view" title="Reset view" onClick={resetView}><Ic s={16} d="M4 12h16M4 8v8M20 8v8" /></button>
+            <button aria-label="Scroll left" title="Scroll left" onClick={() => scrollBy(-15)}><Ic s={16} d="M15 6l-6 6 6 6" /></button>
+            <button aria-label="Scroll right" title="Scroll right" onClick={() => scrollBy(15)}><Ic s={16} d="M9 6l6 6-6 6" /></button>
+          </div>
+          {group && (
+            <section className="tx-fly" aria-label={group.label} onClick={(e) => e.stopPropagation()}>
+              <div className="tx-fly-h">
+                <div><b>{group.label}</b><small>{group.tools.length} tools · ★ pins a tool to the rail</small></div>
+                <button aria-label="Keep this panel open" title={flyPin ? 'Stays open after picking a tool' : 'Closes after picking a tool'} className={flyPin ? 'on' : ''} onClick={() => { setFlyPin(!flyPin); saveJ('eql_fly_pin', !flyPin) }}><Ic s={15} d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" /></button>
+                <button aria-label="Close" onClick={() => setFly(null)}><Ic s={15} d="M6 6l12 12M18 6L6 18" /></button>
+              </div>
+              {group.tools.length > 6 && <label className="tx-fly-q"><Ic s={14}><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></Ic><input value={flyQ} onChange={(e) => setFlyQ(e.target.value)} placeholder="Find a tool" /></label>}
+              <div className="tx-fly-b">
+                {sections.map((sec) => (
+                  <div key={sec}>
+                    <div className="tx-fly-s">{sec}</div>
+                    <div className="tx-tiles">
+                      {flyTools.filter((t) => t[4] === sec).map(([k, label, , icon]) => (
+                        <div key={k} className={`tx-tile ${tool === k ? 'on' : ''}`} onMouseEnter={() => setHover(k)} onMouseLeave={() => setHover(null)}>
+                          <button className="pick" onClick={() => pickTool(k)}><svg viewBox="0 0 24 24" className="tv-ic" aria-hidden="true">{icon}</svg><span>{label}</span></button>
+                          <button className={`star ${pins.includes(k) ? 'on' : ''}`} aria-label={pins.includes(k) ? `Unpin ${label}` : `Pin ${label} to the rail`} onClick={() => togglePin(k)}>★</button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+                {!flyTools.length && <div className="small muted" style={{ padding: 8 }}>No tool matches.</div>}
+              </div>
+              <div className="tx-fly-f">{hover ? `${TOOL[hover].label} · ${TOOL[hover].how}` : 'Point at a tool to see how it is placed'}</div>
+            </section>
+          )}
         </div>
       </div>
+      <div className="tx-bottom">
+        {RANGES.map((rg) => <button key={rg[0]} className={rangeK === rg[0] ? 'on' : ''} onClick={() => pickRange(rg)}>{rg[0]}</button>)}
+        <span className="tv-sep" />
+        <span className="small muted tx-src">{err ? <span style={{ color: 'var(--bad)' }}>{err}</span> : d ? <span className="src-note">{`${d.source} · ${d.yahoo}${pivotCaption(d)}${ind.vwap && !daily ? ' · VWAP from these candles' : ''}${ind.ichimoku ? ' · Ichimoku spans are not drawn beyond the last candle' : ''}`}</span> : 'Loading candles…'}</span>
+        <span className="grow" />
+        <span className={`tx-mkt ${live ? 'on' : ''}`}><i />{usOpenNow ? (live ? 'US open' : 'US closed') : live ? 'NSE open' : 'NSE closed'}</span>
+        <span className="tx-clock" title={usOpenNow ? 'New York time' : 'India time'}>{clock} {usOpenNow ? 'ET' : 'IST'}</span>
+        <button className={scale === 'pct' ? 'on' : ''} title="Percent scale" onClick={() => setScale(scale === 'pct' ? 'normal' : 'pct')}>%</button>
+        <button className={scale === 'log' ? 'on' : ''} title="Log scale" onClick={() => setScale(scale === 'log' ? 'normal' : 'log')}>Log</button>
+        <button className={auto ? 'on' : ''} title="Fit prices to the visible candles" onClick={() => { ref.current?.chart.priceScale('right').applyOptions({ autoScale: true }); setAuto(true) }}>Auto</button>
+      </div>
       {picker && <IndicatorPicker on={ind} onToggle={toggleInd} onClose={() => setPicker(false)} intraday={!daily} />}
-      <div className="small muted term-src src-note">{err ? <span style={{ color: 'var(--bad)' }}>{err}</span> : d ? `${d.source} · ${d.yahoo}${pivotCaption(d)}${ind.vwap && !daily ? ' · VWAP from these candles' : ''}${ind.ichimoku ? ' · Ichimoku spans are not drawn beyond the last candle' : ''}` : 'Loading candles…'}</div>
-      {err && <div className="small" style={{ color: 'var(--bad)', padding: '0 10px 8px' }}>{err}</div>}
     </div>
   )
 }
 
 // ---------------------------------------------------------------- stats strip above the chart (replaces the side panel)
-function Stats({ sym, q, t, y }) {
+function Stats({ sym, q, t, y, list }) {
   const cur = isUSs(sym) ? '$' : isIdx(sym) ? '' : '₹'
   const items = q ? [
     ['Open', px(q.open, cur)], ['High', px(q.high, cur)], ['Low', px(q.low, cur)], ['Prev close', px(q.prev, cur)], ['VWAP', px(q.vwap, cur)],
@@ -462,7 +623,8 @@ function Stats({ sym, q, t, y }) {
     const today = y.bars.filter((b) => new Date((b.t + y.offset) * 1000).toISOString().slice(0, 10) === new Date((y.bars[y.bars.length - 1].t + y.offset) * 1000).toISOString().slice(0, 10))
     return [['Open', px(today[0]?.o, cur)], ['High', px(today.length ? Math.max(...today.map((b) => b.h)) : null, cur)], ['Low', px(today.length ? Math.min(...today.map((b) => b.l)) : null, cur)], ['Prev close', px(y.prev, cur)]]
   })() : []
-  if (!items.length) return null
+  if (!items.length) return list ? <div className="small muted tx-pad">Loading prices…</div> : null
+  if (list) return <div className="tx-pad">{items.map(([k, v]) => <div key={k} className="term-r"><span>{k}</span><b>{v}</b></div>)}<div className="small muted src-note" style={{ marginTop: 6 }}>{q ? 'NSE quote' : 'Yahoo candles (today)'}</div></div>
   return <div className="tv-stats">{items.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}</div>
 }
 
@@ -499,7 +661,7 @@ function Depth({ t, q }) {
 }
 
 // ---------------------------------------------------------------- bottom: option chain / futures
-function Chain({ sym, live }) {
+function Chain({ sym, live, noFutures }) {
   const [d, setD] = useState(null)
   const [exp, setExp] = useState('')
   const [width, setWidth] = useState(10)
@@ -577,7 +739,7 @@ function Chain({ sym, live }) {
       )}
       </div>
       <div className="small muted" style={{ marginTop: 6 }}>Shaded = in the money. OI = open interest (contracts as NSE reports them). PCR, straddle and max pain are worked out from NSE's open interest.</div>
-      <Futures d={d.deriv} err={d.sources?.[1]?.error} />
+      {!noFutures && <Futures d={d.deriv} err={d.sources?.[1]?.error} />}
     </div>
   )
 }
@@ -638,7 +800,74 @@ function Alerts({ sym, head, alerts, setAlerts }) {
   )
 }
 
-// ---------------------------------------------------------------- page
+// ---------------------------------------------------------------- page: chart in the middle, drawing rail on the left, panels on the right
+const PANELS = [
+  ['watch', 'Watchlist', 'M12 4l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 16.4 7.2 18.9l.9-5.4L4.2 9.7l5.4-.8z', 1],
+  ['ai', 'Lens AI', 'M5 18l-1 3 3-1a9 9 0 1 0-2-2zM12 8l1 2.5 2.5 1-2.5 1L12 15l-1-2.5-2.5-1 2.5-1z', 1],
+  ['scanner', 'Scanner', 'M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0', 2],
+  ['candles', 'Candles', 'M8 4v16M16 4v16M6 8h4v7H6zM14 7h4v8h-4z', 2],
+  ['pattern', 'Pattern', 'M3 17l5-8 4 5 5-9 4 6', 2],
+  ['levels', 'Levels', 'M3 7h18M3 12h18M3 17h18', 2],
+  ['gaps', 'Gaps', 'M4 7h6M14 17h6M14 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0M4 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0', 2],
+  ['flow', 'Flow', 'M5 4v16M9 7h10M9 11h7M9 15h9M9 19h4', 2],
+  ['events', 'Events', 'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4', 2],
+  ['alerts', 'Alerts', 'M6 17h12l-1.5-2V11a4.5 4.5 0 0 0-9 0v4zM10 20h4', 3],
+  ['notes', 'Notes', 'M5 4h14v12l-4 4H5zM15 20v-4h4M8 9h8M8 13h5', 3],
+  ['auto', 'Auto', 'M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1', 3],
+  ['chain', 'Chain', 'M4 6h16M4 12h16M4 18h16M12 3v18', 4],
+  ['futures', 'Futures', 'M4 17l5-5 4 3 7-8M15 7h5v5', 4],
+  ['depth', 'Depth', 'M4 6h9M4 10h12M4 14h7M4 18h10M18 6v12', 4],
+  ['data', 'Data', 'M4 4h16v16H4zM4 10h16M10 10v10', 4],
+]
+const WIDE = { chain: 'xl', levels: 'l', ai: 'l' }
+
+function FuturesPanel({ sym, live }) {
+  const [d, setD] = useState(null)
+  usePoll(() => api(`/api/term/fno/${encodeURIComponent(sym)}`).then(setD).catch(() => {}), live ? 15000 : 120000, [sym, live])
+  if (!d) return <div className="small muted tx-pad">Loading futures…</div>
+  return <div className="tx-pad"><Futures d={d.deriv} err={d.sources?.[1]?.error} /></div>
+}
+
+function SymbolPicker({ sym, head, cur, watch, addSym, add, setAdd, addErr, setSym, wq, mk }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef()
+  useEffect(() => {
+    if (!open) return undefined
+    const off = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown', off); return () => document.removeEventListener('pointerdown', off)
+  }, [open])
+  const q = add.trim().toUpperCase()
+  const list = watch.filter((w) => !q || w.replace('US:', '').includes(q))
+  return (
+    <div className="tx-sym" ref={box}>
+      <button className="tx-sym-btn" onClick={() => setOpen(!open)} aria-label="Search symbol">
+        <svg viewBox="0 0 24 24" className="tv-ic" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
+        <b>{sym.replace('US:', '')}</b>
+        <span className="tx-tag">{isUSs(sym) ? (isIdx(sym) ? 'US index' : 'US') : isIdx(sym) ? 'Index' : head?.fno ? 'NSE · F&O' : 'NSE'}</span>
+      </button>
+      {head && ok(head.ltp) && <span className="tx-px"><b>{cur}{num(head.ltp, 2)}</b><span style={{ color: tone(head.change) }}>{signed(head.change, 2)} ({signed(head.pchange, 2, '%')})</span></span>}
+      {open && (
+        <div className="tx-pop">
+          <div className="row" style={{ gap: 6, padding: 8 }}>
+            <input autoFocus value={add} onChange={(e) => setAdd(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { addSym(); setOpen(false) } }} placeholder={mk === 'US' ? 'Type a symbol: MSFT, AMD…' : 'Type a symbol: TCS, NIFTY…'} style={{ flex: 1, minWidth: 0 }} />
+            <button className="btn small" onClick={() => { addSym(); setOpen(false) }}>Open</button>
+          </div>
+          {addErr && <div className="small" style={{ color: 'var(--warn)', padding: '0 10px 6px' }}>{addErr}</div>}
+          <div className="tx-list">
+            {list.map((w) => (
+              <button key={w} className={`tx-row ${w === sym ? 'on' : ''}`} onClick={() => { setSym(w); setOpen(false) }}>
+                <span><b>{w.replace('US:', '')}</b><small>{US_NAMES[w] || (isIdx(w) ? 'Index' : '')}</small></span>
+                <span>{wq[w]?.price ? num(wq[w].price, 2) : '—'}<small style={{ color: tone(wq[w]?.pchange) }}>{ok(wq[w]?.pchange) ? signed(wq[w].pchange, 2, '%') : ''}</small></span>
+              </button>
+            ))}
+          </div>
+          <div className="small muted tx-pad">Enter opens the symbol and adds it to your watchlist.</div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function Terminal() {
   const mk = getMarket() === 'US' ? 'US' : 'IN'
   const LS = `eql_term_watch_${mk}`
@@ -651,12 +880,15 @@ export default function Terminal() {
     const mine = (old || []).filter((s) => (mk === 'US') === isUSs(s))
     return mine.length ? mine : DEFAULT_WATCH[mk]
   }
-  const [watch, setWatch] = useState(startList)
-  const [sym, setSym] = useState(() => startList()[0])
+  // a symbol sent from another page (IPO table "Chart") opens first and joins the watchlist
+  const [opened] = useState(() => { const o = loadJ('eql_term_open', null); try { localStorage.removeItem('eql_term_open') } catch { /* ignore */ } return typeof o === 'string' && (mk === 'US') === isUSs(o) ? o : null })
+  const [watch, setWatch] = useState(() => { const w = startList(); return opened && !w.includes(opened) ? [...w, opened] : w })
+  const [sym, setSym] = useState(() => opened || startList()[0])
   const [addErr, setAddErr] = useState('')
   const [frame, setFrameRaw] = useState(() => loadJ('eql_term_frame2', '5m'))
   const setFrame = (f) => { setFrameRaw(f); saveJ('eql_term_frame2', f) }
-  const [tab, setTab] = useState('chain')
+  const [panel, setPanelRaw] = useState(() => loadJ('eql_term_panel', window.innerWidth > 1100 ? 'watch' : null))
+  const setPanel = (p) => { const v = p === panel ? null : p; setPanelRaw(v); saveJ('eql_term_panel', v) }
   const [nseq, setNseq] = useState(null)
   const [yq, setYq] = useState(null)
   const [wq, setWq] = useState({})
@@ -665,8 +897,16 @@ export default function Terminal() {
   const [sseOn, setSseOn] = useState(false)
   const [alerts, setAlertsRaw] = useState(() => loadJ('eql_term_alerts', []))
   const setAlerts = (a) => { setAlertsRaw(a); saveLocal('eql_term_alerts', a) }
+  const root = useRef()
+  const [h, setH] = useState(null)
   const nse = !isUSs(sym) && !isIdx(sym)
   const live = mk === 'US' ? usOpen() : nseOpen()
+  // the terminal fills the window below the app's own header
+  useEffect(() => {
+    const fit = () => { const el = root.current; if (!el) return; const top = el.getBoundingClientRect().top + window.scrollY; setH(Math.max(520, window.innerHeight - top - 10)) }
+    fit(); const t = setTimeout(fit, 400)
+    window.addEventListener('resize', fit); return () => { clearTimeout(t); window.removeEventListener('resize', fit) }
+  }, [])
   useEffect(() => {
     saveJ(LS, watch)
     const all = loadJ('eql_term_watch_v2', {})
@@ -737,52 +977,81 @@ export default function Terminal() {
     if (!watch.includes(s)) setWatch([...watch, s])
     setSym(s); setAdd('')
   }
-  const tabs = [['chain', hasChain ? 'Option chain & futures' : null], ['depth', nse ? 'Market depth' : null], ['alerts', `Alerts${alerts.filter((a) => !a.hit).length ? ` · ${alerts.filter((a) => !a.hit).length}` : ''}`]].filter(([, l]) => l)
-  const t = tabs.some(([k]) => k === tab) ? tab : tabs[0][0]
-  const bottomRef = useRef()
-  const goAlerts = () => { setTab('alerts'); setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50) }
+  const pickSym = (s) => {
+    let x = s
+    if (mk === 'US' && !x.startsWith('US:')) x = `US:${x}`
+    if (!watch.includes(x)) setWatch([...watch, x])
+    setSym(x)
+  }
+  const nAlerts = alerts.filter((a) => !a.hit).length
+  const why = { chain: hasChain ? null : 'Option chain is for indices and F&O stocks', futures: hasChain ? null : 'Futures are for indices and F&O stocks', depth: nse ? null : 'Market depth is shown for NSE stocks' }
+  const p = panel && !why[panel] ? panel : null
+  const title = PANELS.find((x) => x[0] === p)?.[1]
+  const liveTag = <span className={`tx-live ${sseOn || live ? 'on' : ''}`}><i />{sseOn ? 'Live · SSE' : mk === 'US' ? (live ? 'US open' : 'Last prices') : live ? 'Live · 3 s' : 'Last prices'}{head?.time ? <small className="src-note"> {head.src} {head.time}</small> : null}</span>
   return (
-    <div className={`term ${expanded ? 'expanded' : ''}`}>
-      <div className="term-top">
-        <div className="row" style={{ gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
-          <h2 style={{ margin: 0 }}>{sym.replace('US:', '')}</h2>
-          <span className="muted small">{US_NAMES[sym] || head?.name || ''}</span>
-          {head && ok(head.ltp) && <><b className="term-ltp">{cur}{num(head.ltp, 2)}</b><b style={{ color: tone(head.change) }}>{signed(head.change, 2)} ({signed(head.pchange, 2, '%')})</b></>}
-          <span className={`ipo-cd ${live ? 'warm' : ''}`}>{sseOn ? '● Live Stream (SSE)' : mk === 'US' ? (live ? '🟢 US market open' : 'US market closed · last prices') : live ? '🟢 NSE open · live every 3 s' : 'NSE closed · last prices'}</span>
-          {head?.time && <span className="small muted">as of {head.time}<span className="src-note"> ({head.src})</span></span>}
+    <div className={`tx ${expanded ? 'expanded' : ''}`} ref={root} style={h && !expanded ? { height: h } : null}>
+      <div className="tx-running"><RunningCard /></div>
+      <div className="tx-grid">
+        <div className="tx-center card">
+          <Chart sym={sym} frame={frame} setFrame={setFrame} name={head?.name} live={live} ltp={q?.ltp} onAlert={() => setPanelRaw('alerts')} expanded={expanded} setExpanded={setExpanded}
+            head={<SymbolPicker sym={sym} head={head} cur={cur} watch={watch} addSym={addSym} add={add} setAdd={setAdd} addErr={addErr} setSym={setSym} wq={wq} mk={mk} />}
+            status={liveTag} />
         </div>
-        <button className="btn small" onClick={goAlerts}>🔔 Quick Alert</button>
-      </div>
-      <RunningCard />
-      <Stats sym={sym} q={q} t={nseq?.trade} y={!q ? yq : null} />
-      <div className="term-grid">
-        <div className="card term-watch">
-          <div className="row" style={{ gap: 6, marginBottom: 8 }}>
-            <input value={add} onChange={(e) => setAdd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addSym()} placeholder={mk === 'US' ? 'Add: MSFT, AMD…' : 'Add: TCS, NIFTY…'} style={{ flex: 1, minWidth: 0, padding: '7px 9px' }} />
-            <button className="btn small" onClick={addSym}>+</button>
-          </div>
-          {addErr && <div className="small" style={{ color: 'var(--warn)', marginBottom: 6 }}>{addErr}</div>}
-          {watch.map((w) => {
-            const x = wq[w]
-            return (
-              <div key={w} className={`term-w ${w === sym ? 'on' : ''}`} onClick={() => setSym(w)}>
-                <span className="s">{w.replace('US:', '')}{isIdx(w) && <small> IDX</small>}</span>
-                <span className="p">{x?.price ? num(x.price, 2) : '—'}<small style={{ color: tone(x?.pchange) }}>{ok(x?.pchange) ? signed(x.pchange, 2, '%') : ''}</small></span>
-                <button className="x" title="Remove" onClick={(e) => { e.stopPropagation(); setWatch(watch.filter((z) => z !== w)) }}>×</button>
-              </div>
-            )
-          })}
-          <div className="small muted src-note" style={{ marginTop: 6 }}>Watchlist prices: Yahoo, every 15 s</div>
-        </div>
-        <div className="card term-center">
-          <Chart sym={sym} frame={frame} setFrame={setFrame} name={head?.name} live={live} ltp={q?.ltp} onAlert={goAlerts} expanded={expanded} setExpanded={setExpanded} />
-        </div>
-      </div>
-      <div className="card" ref={bottomRef}>
-        <div className="row" style={{ gap: 6, marginBottom: 10 }}>{tabs.map(([k, l]) => <button key={k} className={`tab ${t === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
-        {t === 'chain' && <Chain key={sym} sym={sym} live={live} />}
-        {t === 'depth' && <Depth t={nseq?.trade} q={q} />}
-        {t === 'alerts' && <Alerts sym={sym} head={head} alerts={alerts} setAlerts={setAlerts} />}
+        {p && !expanded && (
+          <aside className={`tx-panel card ${WIDE[p] || ''}`} aria-label={title}>
+            <div className="tx-panel-h"><b>{title}</b><span className="small muted">{sym.replace('US:', '')}</span><span className="grow" /><button className="tx-x" aria-label="Close panel" onClick={() => setPanel(null)}>✕</button></div>
+            <div className="tx-panel-b">
+              {p === 'watch' && (
+                <div>
+                  <div className="row" style={{ gap: 6, padding: '0 10px 8px' }}>
+                    <input aria-label="Add symbol" value={add} onChange={(e) => setAdd(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addSym()} placeholder={mk === 'US' ? 'Add: MSFT, AMD…' : 'Add: TCS, NIFTY…'} style={{ flex: 1, minWidth: 0, padding: '7px 9px' }} />
+                    <button className="btn small" aria-label="Add" onClick={addSym}>+</button>
+                  </div>
+                  {addErr && <div className="small" style={{ color: 'var(--warn)', padding: '0 10px 6px' }}>{addErr}</div>}
+                  <div className="tx-whead"><span>Symbol</span><span>Last</span><span>Chg%</span></div>
+                  {watch.map((w) => {
+                    const x = wq[w]
+                    return (
+                      <div key={w} className={`term-w tx-w ${w === sym ? 'on' : ''}`} onClick={() => setSym(w)}>
+                        <span className="s">{w.replace('US:', '')}{isIdx(w) && <small> IDX</small>}</span>
+                        <span className="p">{x?.price ? num(x.price, 2) : '—'}</span>
+                        <span className="c" style={{ color: tone(x?.pchange) }}>{ok(x?.pchange) ? signed(x.pchange, 2, '%') : ''}</span>
+                        <button className="x" title="Remove" onClick={(e) => { e.stopPropagation(); setWatch(watch.filter((z) => z !== w)) }}>×</button>
+                      </div>
+                    )
+                  })}
+                  <div className="small muted src-note tx-pad">Watchlist prices: Yahoo, every 15 s</div>
+                </div>
+              )}
+              {p === 'data' && <Stats sym={sym} q={q} t={nseq?.trade} y={!q ? yq : null} list />}
+              {p === 'chain' && <div className="tx-pad"><Chain key={sym} sym={sym} live={live} noFutures /></div>}
+              {p === 'futures' && <FuturesPanel sym={sym} live={live} />}
+              {p === 'depth' && <div className="tx-pad"><Depth t={nseq?.trade} q={q} /></div>}
+              {p === 'alerts' && <div className="tx-pad"><Alerts sym={sym} head={head} alerts={alerts} setAlerts={setAlerts} /></div>}
+              {p === 'ai' && <AIPanel sym={sym} name={head?.name} isIndex={isIdx(sym)} />}
+              {p === 'scanner' && <ScannerPanel sym={sym} onPick={pickSym} />}
+              {p === 'candles' && <CandlesPanel sym={sym} />}
+              {p === 'pattern' && <PatternPanel sym={sym} />}
+              {p === 'levels' && <LevelsPanel sym={sym} isIndex={isIdx(sym)} />}
+              {p === 'gaps' && <GapsPanel sym={sym} />}
+              {p === 'flow' && <FlowPanel sym={sym} />}
+              {p === 'events' && <EventsPanel sym={sym} />}
+              {p === 'notes' && <NotesPanel sym={sym} />}
+              {p === 'auto' && <AutoPanel />}
+            </div>
+          </aside>
+        )}
+        <nav className="tx-prail" aria-label="Panels">
+          {PANELS.map(([k, label, icon, g], i) => (
+            <Fragment key={k}>
+              {i > 0 && PANELS[i - 1][3] !== g && <i className="tx-psep" />}
+              <button className={p === k ? 'on' : ''} disabled={!!why[k]} title={why[k] || label} onClick={() => setPanel(k)}>
+                <svg viewBox="0 0 24 24" className="tv-ic" aria-hidden="true"><path d={icon} /></svg><span>{label}</span>
+                {k === 'alerts' && nAlerts > 0 && <b className="tx-badge warn">{nAlerts}</b>}
+              </button>
+            </Fragment>
+          ))}
+        </nav>
       </div>
     </div>
   )

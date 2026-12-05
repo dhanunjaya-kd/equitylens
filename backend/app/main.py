@@ -607,6 +607,21 @@ def term_candles(symbol: str, frame: str = "5m"):
         raise HTTPException(502, f"Prices not available: {e}")
 
 
+@app.get("/api/term/studies/{symbol}")
+def term_studies_get(symbol: str):
+    from . import term_studies
+    try:
+        return term_studies.studies(symbol)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Daily candles not available: {e}")
+
+
+@app.get("/api/term/events/{symbol}")
+def term_events_get(symbol: str):
+    from . import term_studies
+    return term_studies.events(symbol)
+
+
 @app.get("/api/term/watch")
 def term_watch(symbols: str = ""):
     from . import terminal
@@ -893,6 +908,16 @@ def ipo_history(market: str = "IN", refresh: bool = False):
     """Listings of the last 2 years: listing-day and since-listing moves, IPO-base status and (India) lock-in dates."""
     from . import ipo
     return ipo.history(market, refresh)
+
+
+@app.get("/api/ipo/profiles")
+def ipo_profiles(listed: str = "", issues: str = ""):
+    """What each company does, its revenue split, classification and latest filing, for the IPO table.
+    listed = SYM,SYM (listed companies); issues = SYM:SERIES,... (open or upcoming issues)."""
+    from . import ipo_profile
+    ls = [s for s in listed.split(",") if s.strip()][:400]
+    iss = [tuple((x.split(":", 1) + ["EQ"])[:2]) for x in issues.split(",") if x.strip()][:60]
+    return ipo_profile.get(ls, iss)
 
 
 @app.get("/api/ipo/detail/{symbol}")

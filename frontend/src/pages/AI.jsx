@@ -86,7 +86,7 @@ function Note({ sym }) {
 
 const SUGGEST = ['Is the debt a worry?', 'Why did margins change?', 'What could go wrong in 5 years?', 'Is it cheap or expensive vs history?', 'Explain the forensic scores simply']
 
-function Chat({ sym, name }) {
+export function Chat({ sym, name }) {
   const [msgs, setMsgs] = useState([]), [stream, setStream] = useState(''), [q, setQ] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(null)
   const end = useRef()
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [msgs, stream, busy])

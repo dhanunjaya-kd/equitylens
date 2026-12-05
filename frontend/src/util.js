@@ -240,7 +240,7 @@ export function parseHash(hash = window.location.hash) {
   if (parts[0] === 'money') return { page: 'money', tab: parts[1] }
   if (parts[0] === 'fiidii') return { page: 'fiidii', tab: parts[1] }
   if (parts[0] === 'news') return { page: 'news' }
-  if (parts[0] === 'ipo') return { page: 'ipo', tab: parts[1] || 'open' }
+  if (parts[0] === 'ipo') return { page: 'ipo', tab: parts[1] || 'all' }
   if (parts[0] === 'terminal') return { page: 'terminal' }
   if (parts[0] === 'scanners') return { page: 'scanners' }
   if (parts[0] === 'patterns') return { page: 'patterns' }
