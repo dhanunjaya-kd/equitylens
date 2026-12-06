@@ -145,4 +145,19 @@ if __name__ == "__main__":
     if os.getenv("EQL_PROFILE"):
         from app import desktop_updates
         desktop_updates.shutdown = lambda: setattr(server, "should_exit", True)
-    server.run()
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    # The server has finished. Background work (a scan, a page download) may still hold a worker thread, and Python
+    # would wait for it before the process ends, so an update or a restart waited for minutes ("the old server is
+    # still closing"). Save what's pending and end the process now; SQLite keeps every finished write.
+    log = logging.getLogger("equitylens")
+    log.info("server stopped - process exits")
+    try:
+        from app import store
+        store._conn().execute("PRAGMA wal_checkpoint(PASSIVE)")
+    except Exception:  # noqa: BLE001
+        pass
+    logging.shutdown()
+    os._exit(0)

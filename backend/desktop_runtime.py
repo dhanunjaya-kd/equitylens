@@ -168,8 +168,17 @@ def wait_for_parent(pid):
             return
         raise ctypes.WinError(ctypes.get_last_error())
     try:
-        if api.WaitForSingleObject(handle, 120000) != 0:
-            raise RuntimeError("The old server is still closing. Reopen EquityLens to retry.")
+        if api.WaitForSingleObject(handle, 60000) != 0:
+            # It stopped serving (the port is free) but a background thread keeps the process alive: end it.
+            with socket.socket() as sock:
+                if sock.connect_ex(("127.0.0.1", listen_port())) == 0:
+                    raise RuntimeError("The old server is still running. Reopen EquityLens to retry.")
+            term = ctypes.WinDLL("kernel32", use_last_error=True)
+            h2 = term.OpenProcess(0x0001 | 0x00100000, False, pid)   # PROCESS_TERMINATE | SYNCHRONIZE
+            if h2:
+                term.TerminateProcess(h2, 0)
+                term.WaitForSingleObject(h2, 15000)
+                term.CloseHandle(h2)
     finally:
         api.CloseHandle(handle)
 
