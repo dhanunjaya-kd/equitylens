@@ -1,4 +1,6 @@
 import { Chart } from './Terminal'
+import { useStudies } from '../components/TermPanels'
+import { patKey } from '../components/patternShapes'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
@@ -19,18 +21,50 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 const fmtDay = (d) => { if (!d) return '—'; const [y, m, dd] = d.split('-'); return `${+dd} ${MON[+m - 1]} ${y}` }
 const fmtStamp = (s) => { const [d, t] = s.split('T'); return `${fmtDay(d)}, ${t.slice(0, 5)} IST` }
 
+// "Open on chart" from Chart patterns hands over {sym, frame, type, tf, formed}: the chart opens on that pattern's own
+// timeframe (D or W) with the pattern drawn in full and brought into view.
+const takeHandoff = (symbol) => {
+  try {
+    const h = JSON.parse(localStorage.getItem('eql_chart_pat') || 'null')
+    if (h && h.sym === symbol) { localStorage.removeItem('eql_chart_pat'); return h }
+  } catch { /* private mode */ }
+  return null
+}
+
 export default function StockChart({ symbol }) {
+  const [hand] = useState(() => takeHandoff(symbol))
   const [intraday, setIntraday] = useState(true)
-  const [frame, setFrame] = useState('5m')
+  const [frame, setFrame] = useState(hand?.frame || '5m')
   const [expanded, setExpanded] = useState(false)
-  if (symbol.startsWith('US:')) return <ResearchChart symbol={symbol} />
+  const us = symbol.startsWith('US:')
+  const [studies] = useStudies(us ? null : symbol)
+  const [focus, setFocus] = useState(null)
+  const pats = useMemo(() => (studies?.ok ? studies.patterns || [] : []), [studies])
+  useEffect(() => {
+    if (!hand || !pats.length) return
+    const exact = pats.find((x) => x.type === hand.type && x.tf === hand.tf && x.formed === hand.formed)
+    const same = exact || pats.find((x) => x.type === hand.type && x.tf === hand.tf)
+    if (same) setFocus(patKey(same))
+  }, [hand, pats])
+  const overlay = useMemo(() => ({ patterns: pats, focus }), [pats, focus])
+  if (us) return <ResearchChart symbol={symbol} />
   return <>
     <div className="row" style={{gap: 6, marginBottom: 8}}>
-      <button className={intraday ? 'btn primary' : 'btn'} onClick={() => setIntraday(true)}>Intraday pivots</button>
+      <button className={intraday ? 'btn primary' : 'btn'} onClick={() => setIntraday(true)}>Live chart</button>
       <button className={intraday ? 'btn' : 'btn primary'} onClick={() => setIntraday(false)}>Daily / Weekly research</button>
     </div>
+    {intraday && pats.length > 0 && (
+      <div className="row pat-strip" style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+        <span className="small muted">Chart patterns:</span>
+        {pats.map((x) => {
+          const k = patKey(x), on = k === focus
+          return <button key={k} className={`btn small ${on ? 'primary' : ''}`} onClick={() => { setFocus(on ? null : k); if (!on) setFrame(x.tf === 'W' ? '1W' : '1D') }}
+            title={`Trigger ${x.level ?? '—'} · Target ${x.target ?? '—'} · Stop ${x.stop ?? '—'}`}>{x.bias === 'up' ? '▲' : x.bias === 'down' ? '▼' : '◆'} {x.name} · {x.tf === 'W' ? '1W' : '1D'}</button>
+        })}
+      </div>
+    )}
     {intraday ? <Chart key={symbol} sym={symbol} frame={frame} setFrame={setFrame}
-      name={symbol} expanded={expanded} setExpanded={setExpanded} /> : <ResearchChart symbol={symbol} />}
+      name={symbol} expanded={expanded} setExpanded={setExpanded} overlay={overlay} /> : <ResearchChart symbol={symbol} />}
   </>
 }
 
@@ -39,7 +73,7 @@ function ResearchChart({ symbol }) {
   const colours = palettes[palette][workspaces[workspace].mode]
   const COL = useMemo(() => {
     const [up, down, blue, orange, violet, yellow] = colours
-    return { up, down, ema20: blue, ema50: orange, ema200: violet, bb: yellow, st_up: up, st_dn: down,
+    return { up: '#22c55e', down: '#ef4444', ema20: blue, ema50: orange, ema200: violet, bb: yellow, st_up: up, st_dn: down,
       rsi: violet, macd: blue, sig: orange, adx: 'var(--text)', pdi: up, mdi: down }
   }, [colours])
   const [interval, setInterval_] = useState('1d')

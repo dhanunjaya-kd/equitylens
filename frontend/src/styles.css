@@ -1083,8 +1083,8 @@ html[data-src="off"] .src-note, html[data-src="off"] .src { display: none !impor
 .pat-chart-wrap { position: relative; background: var(--card2); border-radius: 10px; padding: 4px; margin-top: 4px; }
 .pat-tf { position: absolute; left: 8px; top: 6px; font-size: 10.5px; font-weight: 700; color: var(--muted); }
 .pat-chart { width: 100%; height: auto; display: block; }
-.pat-chart .cu line, .pat-chart .cu rect { stroke: var(--chart-up); fill: var(--chart-up); }
-.pat-chart .cd line, .pat-chart .cd rect { stroke: var(--chart-down); fill: var(--chart-down); }
+.pat-chart .cu line, .pat-chart .cu rect { stroke: #22c55e; fill: #22c55e; }
+.pat-chart .cd line, .pat-chart .cd rect { stroke: #ef4444; fill: #ef4444; }
 .pat-chart .dim { opacity: .4; }
 .pat-chart line { stroke-width: 1; }
 .pat-chart .pat-line { stroke: var(--chart-oi-b); stroke-width: 1.6; }
@@ -1504,3 +1504,11 @@ html[data-src="off"] .src-note, html[data-src="off"] .src { display: none !impor
 .pat-bar .pb-dot { position: absolute; top: -4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--card); border: 2.5px solid var(--text); }
 .pat-chart .pat-tag-t { fill: #fff; font-size: 10.5px; font-weight: 700; }
 .pat-chart .pat-br-t { font-size: 9px; font-weight: 600; }
+/* panel under the chart: the chart keeps the larger share, the panel gets enough room to read */
+.tx-drawer.below { flex: 0 0 38%; min-height: 220px; height: auto; margin-top: 8px; padding-top: 8px; border-top: 0 !important; }
+.tx-drawer.below .tx-panel-h { padding: 2px 12px 8px 12px; gap: 10px; }
+.tx-col > .tx-center { min-height: 320px; }
+
+/* every candle in EquityLens is green (up) / red (down) */
+svg g.cu line, svg g.cu rect { stroke: #22c55e; fill: #22c55e; }
+svg g.cd line, svg g.cd rect { stroke: #ef4444; fill: #ef4444; }

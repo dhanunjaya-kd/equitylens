@@ -141,7 +141,7 @@ function PatternCard({ r, p, d, open, onLearn }) {
       )}
       <div className="row pat-actions">
         <button className="btn small" onClick={onLearn}>{open ? 'Hide' : 'Learn this pattern'}</button>
-        <button className="btn small" onClick={() => go(`stock/${r.symbol}/chart`)}>Open on chart</button>
+        <button className="btn small" onClick={() => { try { localStorage.setItem('eql_chart_pat', JSON.stringify({ sym: r.symbol, frame: p.tf === 'W' ? '1W' : '1D', type: p.type, tf: p.tf, formed: p.formed })) } catch { /* private mode */ } go(`stock/${r.symbol}/chart`) }}>Open on chart</button>
       </div>
     </div>
   )

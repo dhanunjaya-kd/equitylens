@@ -145,7 +145,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   const dark = mode === 'dark'
   const colours = palettes[palette][mode]
   // Terminal: always green up / red down candles, whatever the colour theme
-  const [up, down, volumeUp, volumeDown] = classic ? ['#22c55e', '#ef4444', '#22c55e', '#ef4444'] : colours
+  const [up, down, volumeUp, volumeDown] = ['#22c55e', '#ef4444', '#22c55e', '#ef4444']   // candles are green / red everywhere in EquityLens
   // Retain each indicator's identity across charts and legends.
   const indicatorColour = (indicator, index) => {
     if (indicator.id === 'st') return colours[index]
@@ -936,6 +936,8 @@ export default function Terminal() {
   const setFrame = (f) => { setFrameRaw(f); saveJ('eql_term_frame2', f) }
   const [panel, setPanelRaw] = useState(() => loadJ('eql_term_panel', window.innerWidth > 1100 ? 'watch' : null))
   const setPanel = (p) => { const v = p === panel ? null : p; setPanelRaw(v); saveJ('eql_term_panel', v) }
+  const [panelFull, setPanelFullRaw] = useState(() => loadJ('eql_term_pfull', false))   // panel below the chart (default) or filling the area
+  const setPanelFull = (v) => { setPanelFullRaw(v); saveJ('eql_term_pfull', v) }
   const [nseq, setNseq] = useState(null)
   const [yq, setYq] = useState(null)
   const [wq, setWq] = useState({})
@@ -1057,16 +1059,17 @@ export default function Terminal() {
     <div className={`tx ${expanded ? 'expanded' : ''}`} ref={root} style={h && !expanded ? { height: h } : null}>
       <div className="tx-grid">
         <div className="tx-col">
-        <div className="tx-center card" style={p && !expanded ? { display: 'none' } : null}>
+        <div className="tx-center card" style={p && !expanded && panelFull ? { display: 'none' } : null}>
           <Chart sym={sym} frame={frame} setFrame={setFrame} name={head?.name} live={live} ltp={q?.ltp} onAlert={() => setPanelRaw('alerts')} expanded={expanded} setExpanded={setExpanded}
             head={<SymbolPicker sym={sym} head={head} cur={cur} watch={watch} addSym={addSym} add={add} setAdd={setAdd} addErr={addErr} setSym={setSym} wq={wq} mk={mk} />}
             status={liveTag} overlay={overlay} classic />
         </div>
         {p && !expanded && (
-          <aside className="tx-drawer full card" aria-label={title}>
+          <aside className={`tx-drawer ${panelFull ? 'full' : 'below'} card`} aria-label={title}>
             <div className="tx-panel-h">
-              <button className="btn small" onClick={() => setPanel(null)} title="Back to the full chart">← Chart</button>
+              {panelFull && <button className="btn small" onClick={() => setPanelFull(false)} title="Show the chart again, with this panel below it">← Chart</button>}
               <b>{title}</b><span className="small muted">{sym.replace('US:', '')}{head && ok(head.ltp) ? ` · ${cur}${num(head.ltp, 2)}` : ''}</span><span className="grow" />
+              <button className="btn small" onClick={() => setPanelFull(!panelFull)} title={panelFull ? 'Chart on top, this panel below' : 'Give this panel the whole area'}>{panelFull ? '⤓ Below the chart' : '⤢ Full screen'}</button>
               <button className="tx-x" aria-label="Close panel" onClick={() => setPanel(null)}>✕</button></div>
             <div className={`tx-panel-b ${COLS.has(p) ? 'cols' : ''} ${p === 'watch' ? 'wcols' : ''}`}>
               {p === 'watch' && (
