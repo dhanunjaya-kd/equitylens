@@ -180,7 +180,7 @@ export default function Scanners() {
   const [view, setView] = useState(() => { try { return localStorage.getItem('eql_scan_view') || 'table' } catch { return 'table' } })
   const [showFailed, setShowFailed] = useState(false)
   const [limit, setLimit] = useState(40)
-  const which = mk === 'IN' ? univ : uu
+  const which = mk === 'IN' ? (fno ? 'ALL' : univ) : uu
   const load = () => api(`/api/scanners?market=${mk}&universe=${which}`).then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
   useEffect(() => { setD(null); load() }, [mk, which])
   useEffect(() => { const r = d?.status?.running; if (!r) return undefined; const t = setTimeout(load, 8000); return () => clearTimeout(t) }, [d])
@@ -217,7 +217,7 @@ export default function Scanners() {
     navigator.clipboard?.writeText(txt).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
   }
   const rules = d?.rules || {}
-  const list = mk === 'US' ? ({ SP500: 'S&P 500', NDX: 'Nasdaq-100', ALL: `All US stocks ≥ $${num(d?.us_min_cap ?? 300, 0)} M` }[which] || 'S&P 500') : ({ N50: 'NIFTY 50', N100: 'NIFTY 100', N500: 'NIFTY 500', ALL: 'All NSE' }[which] || 'NIFTY 500')
+  const list = mk === 'US' ? ({ SP500: 'S&P 500', NDX: 'Nasdaq-100', ALL: `All US stocks ≥ $${num(d?.us_min_cap ?? 300, 0)} M` }[which] || 'S&P 500') : ({ N50: 'NIFTY 50', N100: 'NIFTY 100', N500: 'NIFTY 500', ALL: fno ? 'F&O stocks' : 'All NSE' }[which] || 'NIFTY 500')
 
   return (
     <div className="scanners">
@@ -229,7 +229,7 @@ export default function Scanners() {
           </div>
           {d?.status?.running && <div className="small">Loading prices {d.status.done}/{d.status.total}…</div>}
         </div>
-        <div style={{ marginTop: 10 }}>{mk === 'IN' ? <UniverseChips /> : <UsUniverseChips />}</div>
+        <div style={{ marginTop: 10 }}>{mk === 'IN' ? <UniverseChips fnoChip /> : <UsUniverseChips />}</div>
         {mk === 'US' && which === 'ALL' && <div className="small muted" style={{ marginTop: 6 }}>Scanners need daily history, which the app keeps for the S&P 500, the Nasdaq-100 and every US stock with a market cap of ${num(d?.us_min_cap ?? 300, 0)} M or more; smaller stocks have only Nasdaq's daily snapshot.</div>}
       </div>
       {err && <div className="card" style={{ color: 'var(--bad)' }}>{err}</div>}

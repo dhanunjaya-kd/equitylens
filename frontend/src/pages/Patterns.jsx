@@ -165,7 +165,7 @@ export default function Patterns() {
   const [open, setOpen] = useState({})
   const [limit, setLimit] = useState(30)
   const [wait, setWait] = useState(false)
-  const which = mk === 'IN' ? univ : uu
+  const which = mk === 'IN' ? (fno ? 'ALL' : univ) : uu
   const load = () => api(`/api/patterns?market=${mk}&universe=${which}`).then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
   useEffect(() => { setD(null); load() }, [mk, which])
   // keep checking while prices load, or while waiting for a queued load to start
@@ -203,7 +203,7 @@ export default function Patterns() {
     return c
   }, [rows])
   const types = useMemo(() => [...new Set(rows.flatMap((r) => (r.patterns || []).map((p) => p.type)))].sort(), [rows])
-  const list = mk === 'US' ? ({ SP500: 'S&P 500', NDX: 'Nasdaq-100', ALL: `All US stocks ≥ $${num(d?.us_min_cap ?? 300, 0)} M` }[which] || 'S&P 500') : ({ N50: 'NIFTY 50', N100: 'NIFTY 100', N500: 'NIFTY 500', ALL: 'All NSE' }[which] || 'NIFTY 500')
+  const list = mk === 'US' ? ({ SP500: 'S&P 500', NDX: 'Nasdaq-100', ALL: `All US stocks ≥ $${num(d?.us_min_cap ?? 300, 0)} M` }[which] || 'S&P 500') : ({ N50: 'NIFTY 50', N100: 'NIFTY 100', N500: 'NIFTY 500', ALL: fno ? 'F&O stocks' : 'All NSE' }[which] || 'NIFTY 500')
   const rec = d?.record
 
   return (
@@ -216,7 +216,7 @@ export default function Patterns() {
           </div>
           {d?.status?.running && <div className="small">Loading prices {d.status.done}/{d.status.total}…</div>}
         </div>
-        <div style={{ marginTop: 10 }}>{mk === 'IN' ? <UniverseChips /> : <UsUniverseChips />}</div>
+        <div style={{ marginTop: 10 }}>{mk === 'IN' ? <UniverseChips fnoChip /> : <UsUniverseChips />}</div>
         <div className="tabs" style={{ marginTop: 10 }}>
           {[['classic', 'Classic'], ['gaps', 'Gaps'], ['candles', 'Candlesticks']].map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}
         </div>

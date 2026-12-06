@@ -239,14 +239,18 @@ export function UsUniverseChips() {
   if (getMarket() !== 'US') return null
   return <div className="univ">{US_UNIVERSES.map(([k, l]) => <button key={k} className={u === k ? 'on' : ''} onClick={() => setU(k)}>{l}</button>)}</div>
 }
-export function UniverseChips({ counts }) {
+// fnoChip adds "F&O": every stock with futures & options on NSE (whatever index it is in); picking an index turns it off again
+export function UniverseChips({ counts, fnoChip = false }) {
   const [u, setU] = useUniv()
+  const [fno, setFno] = useFno()
   if (getMarket() !== 'IN') return null
+  const fOn = fnoChip && fno
   return (
     <div className="univ">
       {UNIVERSES.map(([k, l]) => (
-        <button key={k} className={u === k ? 'on' : ''} onClick={() => setU(k)}>{l}{counts?.[k] ? <span className="cnt">{counts[k]}</span> : null}</button>
+        <button key={k} className={!fOn && u === k ? 'on' : ''} onClick={() => { if (fnoChip) setFno(false); setU(k) }}>{l}{counts?.[k] ? <span className="cnt">{counts[k]}</span> : null}</button>
       ))}
+      {fnoChip && <button className={fOn ? 'on' : ''} title="Stocks that have futures & options on NSE" onClick={() => { setU('ALL'); setFno(true) }}>F&O{counts?.FNO ? <span className="cnt">{counts.FNO}</span> : null}</button>}
     </div>
   )
 }
