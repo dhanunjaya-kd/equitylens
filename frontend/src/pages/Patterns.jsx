@@ -209,7 +209,6 @@ export default function Patterns() {
             </>
           ) : (
             <>
-              {d.scans?.running?.length > 0 && <div className="small muted" style={{ marginTop: 8 }}>Running now: {d.scans.running.join(', ')}. {d.scans.queued ? `${mk} prices are next in the queue.` : ''}</div>}
               {!d.scans?.queued && <button className="btn primary" style={{ marginTop: 10 }} onClick={async () => { await api(`/api/automation/run/prices_${mk.toLowerCase()}`, { method: 'POST' }).catch(() => {}); setWait(true); load() }}>Load {mk === 'US' ? 'US' : 'India'} prices now</button>}
             </>
           )}

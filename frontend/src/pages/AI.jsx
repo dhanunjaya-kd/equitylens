@@ -7,6 +7,7 @@ import { sourcesShown, setSourcesShown } from '../util'
 import TelegramCard from '../components/TelegramCard'
 import SecIdentity from '../components/SecIdentity'
 import AppUpdates from '../components/AppUpdates'
+import { LiveDataCard } from '../components/OrderFlow'
 import { BreakingSoundCard } from '../components/BreakingBar'
 import { useEffect, useRef, useState } from 'react'
 import { Badge } from '../components/ui'
@@ -88,16 +89,18 @@ const SUGGEST = ['Is the debt a worry?', 'Why did margins change?', 'What could 
 
 export function Chat({ sym, name }) {
   const [msgs, setMsgs] = useState([]), [stream, setStream] = useState(''), [q, setQ] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(null)
+  const [step, setStep] = useState('')
   const end = useRef()
   useEffect(() => { end.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [msgs, stream, busy])
   const ask = async (text) => {
     const t = (text ?? q).trim()
     if (!t || busy) return
     const next = [...msgs, { role: 'user', content: t }]
-    setMsgs(next); setQ(''); setBusy(true); setErr(null); setStream('')
+    setMsgs(next); setQ(''); setBusy(true); setErr(null); setStream(''); setStep('')
     try {
       let acc = ''
       const res = await streamSse(`/api/ai/stream/chat/${sym}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: next }) }, (ev) => {
+        if (ev.type === 'status') setStep(ev.text)
         if (ev.type === 'delta') { acc += ev.text; setStream(acc) }
       })
       setMsgs([...next, { role: 'assistant', content: res?.text || acc }])
@@ -116,7 +119,7 @@ export function Chat({ sym, name }) {
         {msgs.map((m, i) => (
           <div key={i} className={`bubble ${m.role}`}>{m.role === 'assistant' ? <Md text={m.content} /> : m.content}</div>
         ))}
-        {busy && (stream ? <div className="bubble assistant streaming"><Md text={stream} /><span className="stream-cur" /></div> : <Busy text="Thinking…" />)}
+        {busy && (stream ? <div className="bubble assistant streaming"><Md text={stream} /><span className="stream-cur" /></div> : <Busy text={step || 'Thinking…'} />)}
         <div ref={end} />
       </div>
       <Err e={err} />
@@ -364,7 +367,7 @@ function SettingsDetails() {
       </div>
       <AccountsCard />
       <BreakingSoundCard />
-      {(!me() || me().role === 'owner') && <><AppUpdates /><SecurityVaultCard /><Automation /><SecIdentity /><TelegramCard /><DataChecks /><PhoneCard /><LogsCard /></>}
+      {(!me() || me().role === 'owner') && <><AppUpdates /><LiveDataCard /><SecurityVaultCard /><Automation /><SecIdentity /><TelegramCard /><DataChecks /><PhoneCard /><LogsCard /></>}
     </>
   )
 }

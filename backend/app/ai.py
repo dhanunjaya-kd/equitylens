@@ -350,7 +350,7 @@ def stream_chat(report: dict, tech: Optional[dict], history: list[dict], focus: 
         extra += (" The user is looking at the entry decision card (entry_decision, entry_track_record). Explain it from that data;"
                   " you cannot change its verdict, and its track record is history, not a promise.")
     buf = []
-    for delta in stream_complete(_system(report, tech, extra), msgs, max_tokens=1200, s=s):
+    for delta in stream_complete(_system(report, tech, extra), msgs, max_tokens=1200, s=s, quick=True):
         buf.append(delta)
         yield {"type": "delta", "text": delta}
     yield {"type": "done", "result": {"text": "".join(buf).strip(), "model": model_label(s)}}
@@ -905,7 +905,7 @@ Then finish with:
     return {"text": complete(system, [{"role": "user", "content": prompt}], s=s), "model": model_label(s)}
 
 
-def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int] = None, s: Optional[dict] = None):
+def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int] = None, s: Optional[dict] = None, quick: bool = False):
     """Yield text deltas progressively across Claude, OpenAI, Gemini, Ollama, or Demo."""
     s = s or load_settings()
     mt = max_tokens or s["max_tokens"]
@@ -956,10 +956,18 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
             return
         if p == "gemini":
             contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in messages]
-            with requests.post(f"{GEMINI_BASE}/models/{s['gemini_model']}:streamGenerateContent?alt=sse", timeout=180, stream=True,
-                               headers={"x-goog-api-key": s["gemini_api_key"], "Content-Type": "application/json"},
-                               json={"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
-                                     "generationConfig": {"maxOutputTokens": mt + 8000}}) as r:
+            body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents,
+                    "generationConfig": {"maxOutputTokens": mt + 8000}}
+            if quick:   # chat: little hidden "thinking" before the first word (tried first; dropped if the model refuses it)
+                body["generationConfig"] = {"maxOutputTokens": mt + 1024, "thinkingConfig": {"thinkingBudget": 512}}
+            url = f"{GEMINI_BASE}/models/{s['gemini_model']}:streamGenerateContent?alt=sse"
+            hdr = {"x-goog-api-key": s["gemini_api_key"], "Content-Type": "application/json"}
+            r0 = requests.post(url, timeout=180, stream=True, headers=hdr, json=body)
+            if quick and r0.status_code == 400:
+                r0.close()
+                body["generationConfig"] = {"maxOutputTokens": mt + 8000}
+                r0 = requests.post(url, timeout=180, stream=True, headers=hdr, json=body)
+            with r0 as r:
                 _raise(r, "Gemini")
                 for line in r.iter_lines(decode_unicode=True):
                     if line and line.startswith("data:"):

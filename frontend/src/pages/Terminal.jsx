@@ -6,9 +6,9 @@ import { api, cssVar, getMarket, num, ok, saveLocal, signed } from '../util'
 import { chime } from '../components/BreakingBar'
 import { INDICATORS, BY_ID, calc as icalc } from '../indicators'
 import IndicatorPicker, { addRecent } from '../components/IndicatorPicker'
-import { RunningCard } from '../components/Automation'
+import { drawOverlay } from '../components/overlay'
 import { COLOURS, DRAW_C, TOOL, TOOL_GROUPS, drawShapes, hitTest, makeXY } from '../components/drawing'
-import { AIPanel, AutoPanel, CandlesPanel, EventsPanel, FlowPanel, GapsPanel, LevelsPanel, NotesPanel, PatternPanel, ScannerPanel } from '../components/TermPanels'
+import { AIPanel, CandlesPanel, EventsPanel, FlowPanel, GapsPanel, LevelsPanel, NotesPanel, OrderFlowPanel, PatternPanel, ScannerPanel } from '../components/TermPanels'
 
 // Live terminal: a screen, no orders. NSE stocks, index options, stock F&O, US stocks.
 // Every panel shows the time its source stamped. A figure that fails a check is left out with the reason.
@@ -104,11 +104,13 @@ function Clock({ us }) {
 const RB = ({ label, on, onClick, children, dis, cls = '' }) => <button aria-label={label} title={label} className={`tx-tb ${on ? 'on' : ''} ${cls}`} onClick={onClick} disabled={dis}>{children}</button>
 const clockOf = (us) => new Date().toLocaleTimeString('en-GB', { timeZone: us ? 'America/New_York' : 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
-export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded, setExpanded, head, status }) {
+export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded, setExpanded, head, status, overlay, classic }) {
   const box = useRef(), cv = useRef(), wrap = useRef()
   const ref = useRef(null)
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
+  const ovRef = useRef(overlay)
+  ovRef.current = overlay
   const [ind, setInd] = useState(() => ({ vol: true, vwap: true, ...loadJ('eql_term_ind', {}) }))
   const [line, setLine] = useState(() => loadJ('eql_term_line', false))
   const [picker, setPicker] = useState(false)
@@ -141,7 +143,8 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   const mode = workspaces[workspace].mode
   const dark = mode === 'dark'
   const colours = palettes[palette][mode]
-  const [up, down, volumeUp, volumeDown] = colours
+  // Terminal: always green up / red down candles, whatever the colour theme
+  const [up, down, volumeUp, volumeDown] = classic ? ['#22c55e', '#ef4444', '#22c55e', '#ef4444'] : colours
   // Retain each indicator's identity across charts and legends.
   const indicatorColour = (indicator, index) => {
     if (indicator.id === 'st') return colours[index]
@@ -273,6 +276,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     }
     r.byTime = new Map(bars.map((b, i) => [T(b), { ...b, prev: i ? bars[i - 1].c : (d.prev ?? b.o), i }]))
     r.bars = bars; r.off = off
+    r.days = bars.map((b) => new Date((b.t + off) * 1000).toISOString().slice(0, 10))
     if (!r.fitted) {
       const n = bars.length
       const rg = RANGES.find((x) => x[0] === rangeK && x[1] === frame)
@@ -325,6 +329,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = `${w}px`; c.style.height = `${h}px` }
       const ctx = c.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       drawShapes(ctx, w, h, r.chart, r.main, hideDraw ? [] : shapes, temp, dark, sel)
+      if (!hideDraw) drawOverlay(ctx, w, h, r, ovRef.current, dark)
       if (sel >= 0 && shapes[sel] && !hideDraw) {
         const { X, Y } = makeXY(r.chart, r.main)
         const pts = shapes[sel].p.map((p) => [X(p), Y(p)]).filter(([a, bb]) => a !== null && bb !== null)
@@ -342,7 +347,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     r?.chart.timeScale().subscribeVisibleLogicalRangeChange(onMove)
     r?.chart.subscribeCrosshairMove(onMove)
     return () => { clearInterval(t); cancelAnimationFrame(raf); try { r?.chart.timeScale().unsubscribeVisibleLogicalRangeChange(onMove); r?.chart.unsubscribeCrosshairMove(onMove) } catch { /* chart gone */ } }
-  }, [d, shapes, temp, hideDraw, frame, line, live, workspace, colours, ikey, sel]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [d, shapes, temp, hideDraw, frame, line, live, workspace, colours, ikey, sel, overlay]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // drawing with mouse, pen or finger (pointer events), state kept in refs so no tap is lost between renders
   const st = useRef({})
@@ -830,13 +835,15 @@ const PANELS = [
   ['events', 'Events', 'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4', 2],
   ['alerts', 'Alerts', 'M6 17h12l-1.5-2V11a4.5 4.5 0 0 0-9 0v4zM10 20h4', 3],
   ['notes', 'Notes', 'M5 4h14v12l-4 4H5zM15 20v-4h4M8 9h8M8 13h5', 3],
-  ['auto', 'Auto', 'M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1', 3],
+  ['oflow', 'Order flow', 'M4 20V10M8 20V4M12 20v-8M16 20V7M20 20v-5', 4],
   ['chain', 'Chain', 'M4 6h16M4 12h16M4 18h16M12 3v18', 4],
   ['futures', 'Futures', 'M4 17l5-5 4 3 7-8M15 7h5v5', 4],
   ['depth', 'Depth', 'M4 6h9M4 10h12M4 14h7M4 18h10M18 6v12', 4],
   ['data', 'Data', 'M4 4h16v16H4zM4 10h16M10 10v10', 4],
 ]
-const WIDE = { chain: 'xl', levels: 'l', ai: 'l' }
+// panels whose items sit side by side in the wide drawer under the chart
+const COLS = new Set(['candles', 'pattern', 'gaps', 'flow', 'events', 'data', 'alerts'])
+const istToday = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 function FuturesPanel({ sym, live }) {
   const [d, setD] = useState(null)
@@ -916,9 +923,24 @@ export default function Terminal() {
   const setAlerts = (a) => { setAlertsRaw(a); saveLocal('eql_term_alerts', a) }
   const root = useRef()
   const [h, setH] = useState(null)
+  const [dh, setDh] = useState(() => loadJ('eql_tx_drawer_h', 300))          // drawer height under the chart
+  const [pattern, setPattern] = useState(null)                                // a chart pattern drawn on the chart
+  const [lvOn, setLvOn] = useState(() => loadJ('eql_tx_levels', { prev: true, piv: false, cpr: false, zones: true, draw: false }))
+  const setLevelsOn = (o) => { setLvOn(o); saveJ('eql_tx_levels', o) }
+  const [lv, setLv] = useState(null)
+  useEffect(() => { setPattern(null) }, [sym])
   const nse = !isUSs(sym) && !isIdx(sym)
   const live = mk === 'US' ? usOpen() : nseOpen(isIdx(sym))        // indices follow F&O hours, stocks the closing auction
   const liveFno = mk === 'US' ? false : nseOpen(true)
+  const wantLv = lvOn.draw || panel === 'levels'
+  useEffect(() => {
+    if (!wantLv) return undefined
+    let alive = true
+    setLv(null)
+    api(`/api/term/levels/${encodeURIComponent(sym)}?frame=${frame}&day=${istToday()}`).then((x) => alive && setLv(x)).catch((e) => alive && setLv({ ok: false, why: e.message }))
+    return () => { alive = false }
+  }, [sym, frame, wantLv])
+  const overlay = { levels: lvOn.draw ? lv : null, levelsOn: lvOn, pattern }
   // the terminal fills the window below the app's own header
   useEffect(() => {
     const fit = () => { const el = root.current; if (!el) return; const top = el.getBoundingClientRect().top + window.scrollY; setH(Math.max(520, window.innerHeight - top - 10)) }
@@ -1008,17 +1030,24 @@ export default function Terminal() {
   const liveTag = <span className={`tx-live ${sseOn || live ? 'on' : ''}`}><i />{sseOn ? 'Live · SSE' : mk === 'US' ? (live ? 'US open' : 'Last prices') : live ? 'Live · 3 s' : 'Last prices'}{head?.time ? <small className="src-note"> {head.src} {head.time}</small> : null}</span>
   return (
     <div className={`tx ${expanded ? 'expanded' : ''}`} ref={root} style={h && !expanded ? { height: h } : null}>
-      <div className="tx-running"><RunningCard /></div>
       <div className="tx-grid">
+        <div className="tx-col">
         <div className="tx-center card">
           <Chart sym={sym} frame={frame} setFrame={setFrame} name={head?.name} live={live} ltp={q?.ltp} onAlert={() => setPanelRaw('alerts')} expanded={expanded} setExpanded={setExpanded}
             head={<SymbolPicker sym={sym} head={head} cur={cur} watch={watch} addSym={addSym} add={add} setAdd={setAdd} addErr={addErr} setSym={setSym} wq={wq} mk={mk} />}
-            status={liveTag} />
+            status={liveTag} overlay={overlay} classic />
         </div>
         {p && !expanded && (
-          <aside className={`tx-panel card ${WIDE[p] || ''}`} aria-label={title}>
+          <aside className="tx-drawer card" aria-label={title} style={{ height: Math.min(dh, Math.max(160, (h || 800) - 340)) }}>
+            <div className="tx-grip" title="Drag to make the panel taller or shorter" onPointerDown={(e) => {
+              const y0 = e.clientY, h0 = dh
+              const room = (root.current?.clientHeight || window.innerHeight) - 340      // the chart keeps at least ~300 px
+              const mv = (ev) => setDh(Math.max(160, Math.min(room, h0 + (y0 - ev.clientY))))
+              const upE = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', upE); setDh((x) => { saveJ('eql_tx_drawer_h', x); return x }) }
+              window.addEventListener('pointermove', mv); window.addEventListener('pointerup', upE)
+            }}><i /></div>
             <div className="tx-panel-h"><b>{title}</b><span className="small muted">{sym.replace('US:', '')}</span><span className="grow" /><button className="tx-x" aria-label="Close panel" onClick={() => setPanel(null)}>✕</button></div>
-            <div className="tx-panel-b">
+            <div className={`tx-panel-b ${COLS.has(p) ? 'cols' : ''} ${p === 'watch' ? 'wcols' : ''}`}>
               {p === 'watch' && (
                 <div>
                   <div className="row" style={{ gap: 6, padding: '0 10px 8px' }}>
@@ -1049,16 +1078,17 @@ export default function Terminal() {
               {p === 'ai' && <AIPanel sym={sym} name={head?.name} isIndex={isIdx(sym)} />}
               {p === 'scanner' && <ScannerPanel sym={sym} onPick={pickSym} />}
               {p === 'candles' && <CandlesPanel sym={sym} />}
-              {p === 'pattern' && <PatternPanel sym={sym} />}
-              {p === 'levels' && <LevelsPanel sym={sym} isIndex={isIdx(sym)} />}
+              {p === 'pattern' && <PatternPanel sym={sym} shown={pattern} onShow={setPattern} />}
+              {p === 'levels' && <LevelsPanel sym={sym} isIndex={isIdx(sym)} data={lv} on={lvOn} setOn={setLevelsOn} frame={frame} />}
+              {p === 'oflow' && <OrderFlowPanel sym={sym} />}
               {p === 'gaps' && <GapsPanel sym={sym} />}
               {p === 'flow' && <FlowPanel sym={sym} />}
               {p === 'events' && <EventsPanel sym={sym} />}
               {p === 'notes' && <NotesPanel sym={sym} />}
-              {p === 'auto' && <AutoPanel />}
             </div>
           </aside>
         )}
+        </div>
         <nav className="tx-prail" aria-label="Panels">
           {PANELS.map(([k, label, icon, g], i) => (
             <Fragment key={k}>

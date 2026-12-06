@@ -501,10 +501,35 @@ def ai_stream_note(symbol: str, refresh: bool = False):
     return _sse(ai.stream_note(rep, tech, refresh))
 
 
+_AI_CTX: dict = {}       # symbol -> (time, report, technicals): a chat's follow-up questions reuse the report read for the first
+
+
+def _ai_context(symbol: str):
+    k = symbol.upper()
+    hit = _AI_CTX.get(k)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1], hit[2]
+    rep, tech = _report_and_tech(symbol)
+    if len(_AI_CTX) > 50:
+        _AI_CTX.clear()
+    _AI_CTX[k] = (time.time(), rep, tech)
+    return rep, tech
+
+
 @app.post("/api/ai/stream/chat/{symbol}")
 def ai_stream_chat(symbol: str, body: dict = Body(...)):
-    rep, tech = _report_and_tech(symbol)
-    return _sse(ai.stream_chat(rep, tech, body.get("messages") or [], str(body.get("focus") or "")))
+    def gen():
+        # say what is happening at once, so the page never sits on a silent "Thinking…"
+        k = symbol.upper()
+        if not (_AI_CTX.get(k) and time.time() - _AI_CTX[k][0] < 600):
+            yield {"type": "status", "text": "Reading the stock report…"}
+        try:
+            rep, tech = _ai_context(symbol)
+        except HTTPException as e:
+            raise ai.AIError(str(e.detail)) from e
+        yield {"type": "status", "text": f"Asking {ai.model_label(ai.load_settings()).split(' · ')[0]}…"}
+        yield from ai.stream_chat(rep, tech, body.get("messages") or [], str(body.get("focus") or ""))
+    return _sse(gen())
 
 
 @app.post("/api/ai/stream/debate/{symbol}")
@@ -616,10 +641,50 @@ def term_studies_get(symbol: str):
         raise HTTPException(502, f"Daily candles not available: {e}")
 
 
+@app.get("/api/term/levels/{symbol}")
+def term_levels_get(symbol: str, frame: str = "5m", day: str = ""):
+    from . import term_studies
+    try:
+        return term_studies.levels(symbol, frame, day or None)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Candles for the levels not available: {e}")
+
+
 @app.get("/api/term/events/{symbol}")
 def term_events_get(symbol: str):
     from . import term_studies
     return term_studies.events(symbol)
+
+
+# ---------------------------------------------------------------- order flow (the user's own Fyers / Upstox feed)
+@app.get("/api/orderflow/status")
+def orderflow_status():
+    from . import orderflow
+    return orderflow.status()
+
+
+@app.post("/api/orderflow/settings")
+def orderflow_settings(body: dict = Body(...)):
+    from . import orderflow
+    try:
+        return orderflow.save_settings(body.get("broker"), body.get("big_lots"))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/orderflow/watch/{symbol}")
+def orderflow_watch(symbol: str):
+    from . import orderflow
+    try:
+        return orderflow.watch(symbol)
+    except (ValueError, requests.RequestException) as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@app.get("/api/orderflow/data/{symbol}")
+def orderflow_data(symbol: str, tf: int = 1, row: float = 0, day: str = "", lots: bool = False):
+    from . import orderflow
+    return orderflow.data(symbol, max(1, min(60, tf)), row, day or None, lots)
 
 
 @app.get("/api/term/watch")
@@ -1196,10 +1261,11 @@ def brokers_config(bid: str, body: dict = Body(...)):
 
 
 @app.post("/api/brokers/{bid}/connect")
-def brokers_connect(bid: str, request: Request):
+def brokers_connect(bid: str, request: Request, back: str = ""):
     b = brokers.BROKERS.get(bid)
     if not b:
         raise HTTPException(404, "Unknown broker")
+    brokers._set(bid, back="settings" if back == "settings" else "portfolio")     # where the broker's login returns to
     if b["auth"] in ("oauth", "paste"):
         if config.DEMO:                                   # no real login in demo mode
             _brk(brokers.callback, bid, {}, _base(request))
@@ -1212,11 +1278,16 @@ def brokers_connect(bid: str, request: Request):
 @app.get("/api/broker/{bid}/callback")
 def brokers_callback(bid: str, request: Request):
     try:
+        page = "settings" if brokers._cfg(bid).get("back") == "settings" else "portfolio"
         brokers.callback(bid, dict(request.query_params), _base(request))
-        brokers.sync(bid)
-        return RedirectResponse(f"/#/portfolio?connected={bid}")
+        try:
+            brokers.sync(bid)
+        except Exception:  # noqa: BLE001 - connected for live data even if holdings can't be read now
+            if page != "settings":
+                raise
+        return RedirectResponse(f"/#/{page}?connected={bid}")
     except (brokers.BrokerError, KeyError, ValueError) as e:
-        return RedirectResponse("/#/portfolio?error=" + quote(str(e)[:300]))
+        return RedirectResponse(f"/#/{'settings' if brokers._cfg(bid).get('back') == 'settings' else 'portfolio'}?error=" + quote(str(e)[:300]))
 
 
 @app.post("/api/brokers/schwab/paste")

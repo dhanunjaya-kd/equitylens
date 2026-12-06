@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, getMarket, go, num, ok, signed } from '../util'
-import { RunningCard } from './Automation'
+export { OrderFlowPanel } from './OrderFlow'
+import { LEVEL_C } from './overlay'
 
 // Terminal side panels. Each one reads an EquityLens source that already exists; nothing here is estimated.
 // A panel that cannot work for this symbol says why instead of showing something else.
@@ -55,7 +56,7 @@ export function CandlesPanel({ sym }) {
   )
 }
 
-export function PatternPanel({ sym }) {
+export function PatternPanel({ sym, shown, onShow }) {
   const [d, err] = useStudies(sym)
   if (err) return <Why>{err}</Why>
   if (!d) return <Wait t="Reading daily candles…" />
@@ -65,8 +66,9 @@ export function PatternPanel({ sym }) {
     <div>
       {b && <div className="tx-item"><b style={{ color: 'var(--good)' }}>{b.label}</b><div className="small muted">level {num(b.level, 2)}{b.held === false ? ' · did not hold the close' : ''}</div></div>}
       {!d.patterns.length ? <div className="small muted tx-pad">No chart pattern forming or just broken on the daily or weekly candles.</div> : d.patterns.map((p, i) => (
-        <div key={i} className="tx-item">
-          <div className="row between"><b>{p.name}</b><span className={`scb ${p.bias === 'up' ? 'g' : p.bias === 'down' ? 'r' : 'b'}`}>{p.tf === 'W' ? 'weekly' : 'daily'} · {p.status}</span></div>
+        <div key={i} className={`tx-item ${shown && shown.name === p.name && shown.formed === p.formed ? 'on' : ''}`}>
+          <div className="row between"><b>{p.bias === 'up' ? '▲' : p.bias === 'down' ? '▼' : '◆'} {p.name}</b><span className={`scb ${p.bias === 'up' ? 'g' : p.bias === 'down' ? 'r' : 'b'}`}>{p.tf === 'W' ? 'weekly' : 'daily'} · {p.status}</span></div>
+          {p.draw && onShow && <button className="btn small" style={{ margin: '6px 0' }} onClick={() => onShow(shown && shown.name === p.name && shown.formed === p.formed ? null : p)}>{shown && shown.name === p.name && shown.formed === p.formed ? 'Hide from chart' : 'Show on chart'}</button>}
           <div className="tx-kv"><span>Level</span><b>{ok(p.level) ? num(p.level, 2) : '—'}</b><span>Target</span><b>{ok(p.target) ? num(p.target, 2) : '—'}</b><span>Stop</span><b>{ok(p.stop) ? num(p.stop, 2) : '—'}</b></div>
           <div className="small muted">Formed {fmtD(p.formed)}{p.broke ? ` · broke ${fmtD(p.broke)}` : ''}{ok(p.pct_from_level) ? ` · price ${signed(p.pct_from_level, 2, '%')} from the level` : ''}</div>
           {p.why?.length > 0 && <div className="small muted" style={{ marginTop: 4 }}>{(Array.isArray(p.why) ? p.why : [p.why]).join(' · ')}</div>}
@@ -198,9 +200,49 @@ export function ScannerPanel({ onPick, sym }) {
   )
 }
 
-export function LevelsPanel({ sym, isIndex }) {
-  if (isIndex) return <Why>Support and resistance zones are worked out for stocks; open a stock to see them.</Why>
-  return <Suspense fallback={<Wait />}><div className="tx-embed"><PriceMap symbol={sym} /></div></Suspense>
+export function LevelsPanel({ sym, isIndex, data, on, setOn, frame }) {
+  const [map, setMap] = useState(false)
+  const t = (k) => setOn({ ...on, [k]: !on[k] })
+  const d = data
+  const Chk = ({ k, children, c }) => <label className="tx-chk"><input type="checkbox" checked={!!on[k]} onChange={() => t(k)} /><i style={{ background: c }} />{children}</label>
+  return (
+    <div>
+      <div className="tx-item">
+        <div className="row wrapflex" style={{ gap: 10 }}>
+          <label className="tx-chk"><input type="checkbox" checked={!!on.draw} onChange={() => t('draw')} /><b>Draw on the chart</b></label>
+          <Chk k="prev" c={LEVEL_C.prev}>{d?.label || 'Previous period'} high / low / close</Chk>
+          <Chk k="piv" c={LEVEL_C.P}>Pivots P, R1–R3, S1–S3</Chk>
+          <Chk k="cpr" c={LEVEL_C.cpr}>CPR (TC / BC)</Chk>
+          <Chk k="zones" c="#ef4444">Support / resistance zones</Chk>
+        </div>
+        <div className="small muted" style={{ marginTop: 6 }}>{['1D', '1W'].includes(frame) ? (frame === '1D' ? 'Daily chart: levels from the previous week, zones from weekly candles.' : 'Weekly chart: levels from the previous month, zones from monthly candles.') : 'Intraday chart: levels from the previous day, zones from daily candles.'}</div>
+      </div>
+      {!d ? <Wait t="Working out the levels…" /> : !d.ok ? <Why>{d.why}</Why> : (
+        <div className="cols">
+          <div className="tx-item">
+            <b>{d.label}</b> <span className="small muted">({fmtD(d.period)})</span>
+            <div className="tx-kv"><span>High</span><b>{num(d.prev.high, 2)}</b><span>Low</span><b>{num(d.prev.low, 2)}</b><span>Close</span><b>{num(d.prev.close, 2)}</b></div>
+          </div>
+          <div className="tx-item">
+            <b>Pivots and CPR</b>
+            <div className="tx-kv">{['R3', 'R2', 'R1', 'P', 'S1', 'S2'].map((k) => <Fragment key={k}><span>{k}</span><b style={{ color: LEVEL_C[k[0]] }}>{num(d.pivots[k], 2)}</b></Fragment>)}</div>
+            <div className="tx-kv"><span>S3</span><b style={{ color: LEVEL_C.S }}>{num(d.pivots.S3, 2)}</b><span>TC</span><b>{num(d.pivots.TC, 2)}</b><span>BC</span><b>{num(d.pivots.BC, 2)}</b></div>
+            <div className="small muted">{d.how.pivots}. {d.how.cpr}.</div>
+          </div>
+          <div className="tx-item">
+            <b>Zones from {d.zones_from} candles</b>
+            {!d.zones.length ? <div className="small muted">No price where the {d.zones_from} candles turned 3 or more times near today's price.</div> : d.zones.map((z) => (
+              <div key={z.mid} className="term-r"><span style={{ color: z.side === 'support' ? 'var(--good)' : 'var(--bad)' }}>{num(z.low, 2)} – {num(z.high, 2)}</span>
+                <b className="small">{z.touches} turns · last {fmtD(z.last)} · held {z.held} of {z.visits}{z.broke ? `, broke ${z.broke}` : ''}</b></div>
+            ))}
+            <div className="small muted" style={{ marginTop: 4 }}>{d.how.zones}.</div>
+          </div>
+        </div>
+      )}
+      {!isIndex && <div className="tx-pad"><button className="btn small" onClick={() => setMap(!map)}>{map ? 'Hide' : 'Show'} the stock's price map</button></div>}
+      {map && <Suspense fallback={<Wait />}><div className="tx-embed"><PriceMap symbol={sym} /></div></Suspense>}
+    </div>
+  )
 }
 
 export function AIPanel({ sym, name, isIndex }) {
@@ -210,14 +252,4 @@ export function AIPanel({ sym, name, isIndex }) {
 
 export function NotesPanel({ sym }) {
   return <Suspense fallback={<Wait />}><div className="tx-embed"><NotesLazy symbol={sym} /></div></Suspense>
-}
-
-export function AutoPanel() {
-  return (
-    <div>
-      <div className="tx-embed"><RunningCard /></div>
-      <div className="small muted tx-pad">Scans run once per market session and save their results; the panel above shows any scan running now.</div>
-      <div className="tx-pad"><button className="btn small" onClick={() => go('settings')}>Open scans and automation</button></div>
-    </div>
-  )
 }
