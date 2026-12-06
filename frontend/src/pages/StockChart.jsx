@@ -36,8 +36,7 @@ export default function StockChart({ symbol }) {
   const [intraday, setIntraday] = useState(true)
   const [frame, setFrame] = useState(hand?.frame || '5m')
   const [expanded, setExpanded] = useState(false)
-  const us = symbol.startsWith('US:')
-  const [studies] = useStudies(us ? null : symbol)
+  const [studies] = useStudies(symbol)
   const [focus, setFocus] = useState(null)
   const pats = useMemo(() => (studies?.ok ? studies.patterns || [] : []), [studies])
   useEffect(() => {
@@ -47,7 +46,6 @@ export default function StockChart({ symbol }) {
     if (same) setFocus(patKey(same))
   }, [hand, pats])
   const overlay = useMemo(() => ({ patterns: pats, focus }), [pats, focus])
-  if (us) return <ResearchChart symbol={symbol} />
   return <>
     <div className="row" style={{gap: 6, marginBottom: 8}}>
       <button className={intraday ? 'btn primary' : 'btn'} onClick={() => setIntraday(true)}>Live chart</button>
