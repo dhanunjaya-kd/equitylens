@@ -1428,7 +1428,7 @@ html[data-src="off"] .src-note, html[data-src="off"] .src { display: none !impor
 }
 
 /* ================= IPO research table ================= */
-.ipt.wrap { max-width: 1480px; }
+.ipt.wrap { max-width: none; width: 100%; padding-left: 0; padding-right: 0; }
 .ipt-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
 .ipt-card { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); text-align: left; cursor: pointer; }
 .ipt-card:hover { border-color: var(--muted); }
@@ -1494,3 +1494,5 @@ html[data-src="off"] .src-note, html[data-src="off"] .src { display: none !impor
 .of-cv { flex: 1; min-height: 220px; width: 100%; display: block; }
 .of-brk { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 240px; }
 @media (max-width: 900px) { .tx-drawer { height: auto !important; max-height: 70vh; } .tx-grip { display: none; } }
+.tx-drawer.full { flex: 1 1 0; height: auto; border-top: 0 !important; padding-top: 8px; }
+.tx-drawer.full .tx-panel-h { padding: 4px 12px 8px 12px; gap: 10px; }

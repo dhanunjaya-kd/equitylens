@@ -923,7 +923,6 @@ export default function Terminal() {
   const setAlerts = (a) => { setAlertsRaw(a); saveLocal('eql_term_alerts', a) }
   const root = useRef()
   const [h, setH] = useState(null)
-  const [dh, setDh] = useState(() => loadJ('eql_tx_drawer_h', 300))          // drawer height under the chart
   const [pattern, setPattern] = useState(null)                                // a chart pattern drawn on the chart
   const [lvOn, setLvOn] = useState(() => loadJ('eql_tx_levels', { prev: true, piv: false, cpr: false, zones: true, draw: false }))
   const setLevelsOn = (o) => { setLvOn(o); saveJ('eql_tx_levels', o) }
@@ -1032,21 +1031,17 @@ export default function Terminal() {
     <div className={`tx ${expanded ? 'expanded' : ''}`} ref={root} style={h && !expanded ? { height: h } : null}>
       <div className="tx-grid">
         <div className="tx-col">
-        <div className="tx-center card">
+        <div className="tx-center card" style={p && !expanded ? { display: 'none' } : null}>
           <Chart sym={sym} frame={frame} setFrame={setFrame} name={head?.name} live={live} ltp={q?.ltp} onAlert={() => setPanelRaw('alerts')} expanded={expanded} setExpanded={setExpanded}
             head={<SymbolPicker sym={sym} head={head} cur={cur} watch={watch} addSym={addSym} add={add} setAdd={setAdd} addErr={addErr} setSym={setSym} wq={wq} mk={mk} />}
             status={liveTag} overlay={overlay} classic />
         </div>
         {p && !expanded && (
-          <aside className="tx-drawer card" aria-label={title} style={{ height: Math.min(dh, Math.max(160, (h || 800) - 340)) }}>
-            <div className="tx-grip" title="Drag to make the panel taller or shorter" onPointerDown={(e) => {
-              const y0 = e.clientY, h0 = dh
-              const room = (root.current?.clientHeight || window.innerHeight) - 340      // the chart keeps at least ~300 px
-              const mv = (ev) => setDh(Math.max(160, Math.min(room, h0 + (y0 - ev.clientY))))
-              const upE = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', upE); setDh((x) => { saveJ('eql_tx_drawer_h', x); return x }) }
-              window.addEventListener('pointermove', mv); window.addEventListener('pointerup', upE)
-            }}><i /></div>
-            <div className="tx-panel-h"><b>{title}</b><span className="small muted">{sym.replace('US:', '')}</span><span className="grow" /><button className="tx-x" aria-label="Close panel" onClick={() => setPanel(null)}>✕</button></div>
+          <aside className="tx-drawer full card" aria-label={title}>
+            <div className="tx-panel-h">
+              <button className="btn small" onClick={() => setPanel(null)} title="Back to the full chart">← Chart</button>
+              <b>{title}</b><span className="small muted">{sym.replace('US:', '')}{head && ok(head.ltp) ? ` · ${cur}${num(head.ltp, 2)}` : ''}</span><span className="grow" />
+              <button className="tx-x" aria-label="Close panel" onClick={() => setPanel(null)}>✕</button></div>
             <div className={`tx-panel-b ${COLS.has(p) ? 'cols' : ''} ${p === 'watch' ? 'wcols' : ''}`}>
               {p === 'watch' && (
                 <div>

@@ -12,7 +12,12 @@ function xOfDate(r, date) {
   return r.chart.timeScale().logicalToCoordinate(lo)
 }
 
+// labels already placed this frame (per side), so labels never pile on top of each other
+let placed = { left: [], right: [] }
 function label(ctx, x, y, text, fg, bg, align = 'right') {
+  const side = align === 'right' ? placed.right : placed.left
+  if (side.some((v) => Math.abs(v - y) < 15)) return
+  side.push(y)
   ctx.font = '600 10.5px -apple-system, Segoe UI, sans-serif'
   const w = ctx.measureText(text).width + 8
   const x0 = align === 'right' ? x - w : x
@@ -31,6 +36,7 @@ export const LEVEL_C = { prev: '#f59e0b', R: '#ef4444', S: '#22c55e', P: '#38bdf
 
 export function drawOverlay(ctx, w, h, r, ov, dark) {
   if (!ov || !r?.main) return
+  placed = { left: [], right: [] }
   const Y = (p) => r.main.priceToCoordinate(p)
   const L = ov.levels
   const on = ov.levelsOn || {}
