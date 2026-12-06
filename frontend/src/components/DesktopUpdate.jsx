@@ -24,6 +24,8 @@ export default function DesktopUpdate() {
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const submitted = useRef(false)
+  const downSince = useRef(0)
+  const [slow, setSlow] = useState(false)
   const box = useRef(null)
 
   useEffect(() => {
@@ -38,14 +40,25 @@ export default function DesktopUpdate() {
         if (!reply.ok) throw new Error('Waiting for EquityLens')
         const next = await reply.json()
         if (!active || next.phase === 'disabled') return
+        if (submitted.current && next.phase === 'error') {        // the update stopped: say why, don't reload
+          submitted.current = false; downSince.current = 0
+          setStatus(next); setOpen(true)
+          if (active) timer = setTimeout(poll, 60000)
+          return
+        }
         if (submitted.current && !['waiting', 'installing', 'restarting'].includes(next.phase)) {
           window.location.reload()
           return
         }
+        downSince.current = 0
         setStatus(next)
         if (!['idle', 'ready', 'error'].includes(next.phase)) delay = 3000
       } catch {
-        if (submitted.current) delay = 1500
+        if (submitted.current) {
+          delay = 1500
+          if (!downSince.current) downSince.current = Date.now()
+          if (Date.now() - downSince.current > 90000) setSlow(true)   // the new server hasn't come back
+        }
       }
       if (active) timer = setTimeout(poll, delay)
     }
@@ -105,8 +118,18 @@ export default function DesktopUpdate() {
       <Ring pct={pct} /><span>{status.step === 'checking' ? 'Checking update…' : `Downloading update${pct != null ? ` · ${pct}%` : '…'}`}</span>
     </span>
   }
-  const label = { waiting: 'Updating…', installing: 'Installing update…',
-    restarting: 'Restarting…', error: '⚠ Update' }[phase]
-  return label ? <span className="small muted upd-status" role="status" title={status.message || status.target}
-    style={phase === 'error' ? { color: 'var(--warn)' } : undefined}>{label}</span> : null
+  if (slow) return <span className="small upd-status" role="alert" style={{ color: 'var(--warn)' }}>EquityLens did not restart by itself: close this window and double-click EquityLens.vbs</span>
+  if (phase === 'error') {
+    return <span className="upd" ref={box}>
+      <button className="upd-icon" type="button" onClick={() => setOpen(!open)} title={status.message} style={{ color: 'var(--warn)' }}>⚠ <span className="upd-text">Update stopped</span></button>
+      {open && <div className="upd-list" role="dialog">
+        <b>The update could not finish</b>
+        <div className="small" style={{ margin: '8px 0', color: 'var(--warn)' }}>{status.message || 'Unknown reason.'}</div>
+        <div className="small muted" style={{ marginBottom: 8 }}>Nothing was lost: EquityLens keeps running the version you had. To update by hand, run <code>git pull</code> in the EquityLens folder; the app restarts by itself.</div>
+        <button className="btn small" type="button" onClick={async () => { setOpen(false); try { await fetch(endpoint + '/check', { method: 'POST', headers: { 'X-EquityLens-Update': '1' } }) } catch { /* ignore */ } setTimeout(() => window.location.reload(), 4000) }}>Check again</button>
+      </div>}
+    </span>
+  }
+  const label = { waiting: 'Updating…', installing: 'Installing update…', restarting: 'Restarting…' }[phase]
+  return label ? <span className="small muted upd-status" role="status" title={status.target}>{label}</span> : null
 }

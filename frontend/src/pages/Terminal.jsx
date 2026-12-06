@@ -95,6 +95,13 @@ const perYearOf = (frame, us) => ({ '1D': 252, '1W': 52 }[frame] || Math.round(2
 
 const RANGES = [['1D', '1m', 1], ['5D', '5m', 5], ['1M', '30m', 31], ['3M', '1h', 92], ['6M', '4h', 183], ['YTD', '1D', 'ytd'], ['1Y', '1D', 365], ['5Y', '1W', 1826], ['All', '1W', 0]]
 const Ic = ({ d, children, s }) => <svg viewBox="0 0 24 24" className="tv-ic" style={s ? { width: s, height: s } : null} aria-hidden="true">{d ? <path d={d} /> : children}</svg>
+function Clock({ us }) {
+  const [t, setT] = useState(() => clockOf(us))
+  useEffect(() => { setT(clockOf(us)); const i = setInterval(() => setT(clockOf(us)), 1000); return () => clearInterval(i) }, [us])
+  return <span className="tx-clock" title={us ? 'New York time' : 'India time'}>{t} {us ? 'ET' : 'IST'}</span>
+}
+// a rail button (kept outside Chart so React reuses it instead of rebuilding every button on each update)
+const RB = ({ label, on, onClick, children, dis, cls = '' }) => <button aria-label={label} title={label} className={`tx-tb ${on ? 'on' : ''} ${cls}`} onClick={onClick} disabled={dis}>{children}</button>
 const clockOf = (us) => new Date().toLocaleTimeString('en-GB', { timeZone: us ? 'America/New_York' : 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded, setExpanded, head, status }) {
@@ -130,7 +137,6 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   const [scale, setScale] = useState(() => loadJ('eql_term_scale', 'normal'))
   const [auto, setAuto] = useState(true)
   const [rangeK, setRangeK] = useState(null)
-  const [clock, setClock] = useState(() => clockOf(isUSs(sym)))
   const { workspace, palette } = useAppearance()
   const mode = workspaces[workspace].mode
   const dark = mode === 'dark'
@@ -153,7 +159,6 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   const doUndo = () => { if (!undo.length) return; setRedo([...redo, shapes]); const prev = undo[undo.length - 1]; setUndo(undo.slice(0, -1)); setShapes(prev, false); setSel(-1) }
   const doRedo = () => { if (!redo.length) return; setUndo([...undo, shapes]); const nx = redo[redo.length - 1]; setRedo(redo.slice(0, -1)); setShapes(nx, false); setSel(-1) }
   useEffect(() => { setShapesRaw(loadDraw(sym)); setTemp(null); setSel(-1); setUndo([]); setRedo([]) }, [sym])
-  useEffect(() => { const t = setInterval(() => setClock(clockOf(isUSs(sym))), 1000); return () => clearInterval(t) }, [sym])
   const toggleInd = (k) => { const o = { ...ind, [k]: !ind[k] }; setInd(o); saveJ('eql_term_ind', o); if (o[k]) addRecent(k) }
   const pickTool = (k) => {
     setTool(k); setTemp(null); setSel(-1); setFlyQ('')
@@ -313,7 +318,8 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       if (per && now >= b.t && now < b.t + per) left = Math.min(b.t + per, now - local + close) - now
       else if (frame === '1D' && local < close && local > close - 6.5 * 3600 && new Date((b.t + r.off) * 1000).getUTCDate() === new Date((now + r.off) * 1000).getUTCDate()) left = close - local
       const prev = r.bars.length > 1 ? r.bars[r.bars.length - 2].c : b.o
-      setLab(y === null ? null : { y, w: r.chart.priceScale('right').width(), price: b.c, left: left !== null && left > 0 && live ? left : null, up: b.c >= (line ? prev : b.o) })
+      const nl = y === null ? null : { y: Math.round(y), w: r.chart.priceScale('right').width(), price: b.c, left: left !== null && left > 0 && live ? left : null, up: b.c >= (line ? prev : b.o) }
+      setLab((o) => (o && nl && o.y === nl.y && o.w === nl.w && o.price === nl.price && o.left === nl.left && o.up === nl.up ? o : nl))
       const rect = box.current.getBoundingClientRect(), dpr = window.devicePixelRatio || 1
       const w = rect.width - r.chart.priceScale('right').width(), h = r.chart.panes()[0].getHeight()
       if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = `${w}px`; c.style.height = `${h}px` }
@@ -324,17 +330,18 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
         const pts = shapes[sel].p.map((p) => [X(p), Y(p)]).filter(([a, bb]) => a !== null && bb !== null)
         if (pts.length) {
           const x = Math.min(Math.max(...pts.map((p) => p[0])), w - 300), yy = Math.min(...pts.map((p) => p[1]))
-          setSelPos((o) => (o && Math.abs(o.x - x) < 1 && Math.abs(o.y - yy) < 1 ? o : { x: Math.max(4, x - 60), y: Math.max(4, yy - 50) }))
+          setSelPos((o) => { const nx = Math.round(Math.max(4, x - 60)), ny = Math.round(Math.max(4, yy - 50)); return o && o.x === nx && o.y === ny ? o : { x: nx, y: ny } })
         } else setSelPos(null)
       } else setSelPos(null)
     }
     tick()
     const t = setInterval(tick, 1000)
     const r = ref.current
-    const onMove = () => tick()
+    let raf = 0
+    const onMove = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; tick() }) }
     r?.chart.timeScale().subscribeVisibleLogicalRangeChange(onMove)
     r?.chart.subscribeCrosshairMove(onMove)
-    return () => { clearInterval(t); try { r?.chart.timeScale().unsubscribeVisibleLogicalRangeChange(onMove); r?.chart.unsubscribeCrosshairMove(onMove) } catch { /* chart gone */ } }
+    return () => { clearInterval(t); cancelAnimationFrame(raf); try { r?.chart.timeScale().unsubscribeVisibleLogicalRangeChange(onMove); r?.chart.unsubscribeCrosshairMove(onMove) } catch { /* chart gone */ } }
   }, [d, shapes, temp, hideDraw, frame, line, live, workspace, colours, ikey, sel]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // drawing with mouse, pen or finger (pointer events), state kept in refs so no tap is lost between renders
@@ -462,7 +469,6 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   const sections = [...new Set(flyTools.map((t) => t[4]))]
   const usOpenNow = isUSs(sym)
   const shown = (k) => TOOL[k]?.icon
-  const RB = ({ k, label, on, onClick, children, dis, cls = '' }) => <button aria-label={label} title={label} className={`tx-tb ${on ? 'on' : ''} ${cls}`} onClick={onClick} disabled={dis}>{children}</button>
   return (
     <div className={`tv tx-chart ${expanded ? 'big' : ''}`} ref={wrap}>
       <div className="tv-bar tx-top">
@@ -607,7 +613,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
         <span className="small muted tx-src">{err ? <span style={{ color: 'var(--bad)' }}>{err}</span> : d ? <span className="src-note">{`${d.source} · ${d.yahoo}${pivotCaption(d)}${ind.vwap && !daily ? ' · VWAP from these candles' : ''}${ind.ichimoku ? ' · Ichimoku spans are not drawn beyond the last candle' : ''}`}</span> : 'Loading candles…'}</span>
         <span className="grow" />
         <span className={`tx-mkt ${live ? 'on' : ''}`}><i />{usOpenNow ? (live ? 'US open' : 'US closed') : live ? 'NSE open' : 'NSE closed'}</span>
-        <span className="tx-clock" title={usOpenNow ? 'New York time' : 'India time'}>{clock} {usOpenNow ? 'ET' : 'IST'}</span>
+        <Clock us={usOpenNow} />
         <button className={scale === 'pct' ? 'on' : ''} title="Percent scale" onClick={() => setScale(scale === 'pct' ? 'normal' : 'pct')}>%</button>
         <button className={scale === 'log' ? 'on' : ''} title="Log scale" onClick={() => setScale(scale === 'log' ? 'normal' : 'log')}>Log</button>
         <button className={auto ? 'on' : ''} title="Fit prices to the visible candles" onClick={() => { ref.current?.chart.priceScale('right').applyOptions({ autoScale: true }); setAuto(true) }}>Auto</button>
@@ -728,8 +734,8 @@ function Chain({ sym, live, noFutures }) {
                 <YAxis stroke="var(--muted)" fontSize={10} width={42} />
                 <Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
-                <Bar dataKey="put" name="Put OI Chg" fill="var(--chart-oi-a)" radius={[3, 3, 0, 0]} />
-                <Bar dataKey="call" name="Call OI Chg" fill="var(--chart-oi-b)" radius={[3, 3, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="put" name="Put OI Chg" fill="var(--chart-oi-a)" radius={[3, 3, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="call" name="Call OI Chg" fill="var(--chart-oi-b)" radius={[3, 3, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -741,8 +747,8 @@ function Chain({ sym, live, noFutures }) {
                 <XAxis dataKey="k" stroke="var(--muted)" fontSize={10} />
                 <YAxis stroke="var(--muted)" fontSize={10} width={34} />
                 <Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }} />
-                <Line type="monotone" dataKey="ce_iv" name="Call IV" stroke="var(--chart-iv-a)" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="pe_iv" name="Put IV" stroke="var(--chart-iv-b)" strokeWidth={2} dot={false} />
+                <Line isAnimationActive={false} type="monotone" dataKey="ce_iv" name="Call IV" stroke="var(--chart-iv-a)" strokeWidth={2} dot={false} />
+                <Line isAnimationActive={false} type="monotone" dataKey="pe_iv" name="Put IV" stroke="var(--chart-iv-b)" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

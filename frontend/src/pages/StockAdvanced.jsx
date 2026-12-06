@@ -84,10 +84,10 @@ export function Forensics({ d }) {
                 <YAxis yAxisId="l" {...axis} tickFormatter={(v) => `${v}%`} />
                 <YAxis yAxisId="r" orientation="right" {...axis} tickFormatter={(v) => `${v}x`} />
                 <Tooltip {...tip} /><Legend wrapperStyle={{ fontSize: 12 }} />
-                <Area yAxisId="l" dataKey="roe" name="ROE %" stroke={C.a} fill={C.a} fillOpacity={0.15} />
-                <Line yAxisId="l" dataKey="net_margin" name="Net margin %" stroke={C.d} dot={false} />
-                <Line yAxisId="r" dataKey="asset_turnover" name="Turnover x" stroke={C.b} dot={false} />
-                <Line yAxisId="r" dataKey="leverage" name="Leverage x" stroke={C.e} dot={false} />
+                <Area isAnimationActive={false} yAxisId="l" dataKey="roe" name="ROE %" stroke={C.a} fill={C.a} fillOpacity={0.15} />
+                <Line isAnimationActive={false} yAxisId="l" dataKey="net_margin" name="Net margin %" stroke={C.d} dot={false} />
+                <Line isAnimationActive={false} yAxisId="r" dataKey="asset_turnover" name="Turnover x" stroke={C.b} dot={false} />
+                <Line isAnimationActive={false} yAxisId="r" dataKey="leverage" name="Leverage x" stroke={C.e} dot={false} />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
@@ -226,10 +226,10 @@ export function ValuationLab({ d }) {
                 <XAxis dataKey="d" {...axis} minTickGap={50} tickFormatter={(s) => s.slice(0, 4)} />
                 <YAxis {...axis} tickFormatter={(s) => num(s)} />
                 <Tooltip {...tip} formatter={(s) => rs(s)} /><Legend wrapperStyle={{ fontSize: 11 }} />
-                <Line dataKey="p90" name={`${bands.bands.p90}x`} stroke={C.bad} dot={false} strokeDasharray="4 3" />
-                <Line dataKey="p50" name={`${bands.bands.p50}x`} stroke={C.d} dot={false} strokeDasharray="4 3" />
-                <Line dataKey="p10" name={`${bands.bands.p10}x`} stroke={C.good} dot={false} strokeDasharray="4 3" />
-                <Line dataKey="price" name="Price" stroke={C.a} dot={false} strokeWidth={2} />
+                <Line isAnimationActive={false} dataKey="p90" name={`${bands.bands.p90}x`} stroke={C.bad} dot={false} strokeDasharray="4 3" />
+                <Line isAnimationActive={false} dataKey="p50" name={`${bands.bands.p50}x`} stroke={C.d} dot={false} strokeDasharray="4 3" />
+                <Line isAnimationActive={false} dataKey="p10" name={`${bands.bands.p10}x`} stroke={C.good} dot={false} strokeDasharray="4 3" />
+                <Line isAnimationActive={false} dataKey="price" name="Price" stroke={C.a} dot={false} strokeWidth={2} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -253,7 +253,7 @@ export function ValuationLab({ d }) {
               <LineChart data={peSeries} margin={{ top: 6, right: 6, left: -14, bottom: 0 }}>
                 <CartesianGrid stroke={C.grid} vertical={false} /><XAxis dataKey="d" {...axis} minTickGap={40} /><YAxis {...axis} />
                 <Tooltip {...tip} />{ok(a.median_pe) && <ReferenceLine y={a.median_pe} stroke={C.d} strokeDasharray="4 4" />}
-                <Line dataKey="PE" stroke={C.a} dot={false} />
+                <Line isAnimationActive={false} dataKey="PE" stroke={C.a} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>

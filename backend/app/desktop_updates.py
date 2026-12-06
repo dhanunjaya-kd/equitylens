@@ -272,9 +272,11 @@ def git_root():
 
 
 def _git(*args, timeout=90):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="echo", LC_ALL="C")
+    # GIT_ASK_YESNO=false: Git for Windows otherwise waits for a "try again? (y/n)" answer nobody can give when a
+    # file is busy; stdin from nowhere so no other prompt can hang the update either.
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="echo", GIT_ASK_YESNO="false", LC_ALL="C")
     done = subprocess.run(["git", "-C", str(git_root()), *args], capture_output=True, text=True, timeout=timeout,
-                          env=env, creationflags=_NO_WINDOW)
+                          env=env, creationflags=_NO_WINDOW, stdin=subprocess.DEVNULL)
     if done.returncode:
         raise RuntimeError((done.stderr or done.stdout or f"git {args[0]} failed").strip().splitlines()[-1][:300])
     return done.stdout.strip()
@@ -310,7 +312,7 @@ def git_check():
         commits = [dict(zip(("sha", "title", "date"), line.split("\x1f"))) for line in log.splitlines() if line]
         changed = [f for f in _git("diff", "--name-only", "HEAD", up).splitlines() if f]
         mine = [f for f in _git("diff", "--name-only", "HEAD").splitlines() if f]          # files edited here (staged or not)
-        clash = sorted(set(mine) & set(changed))
+        clash = sorted(f for f in set(mine) & set(changed) if not f.startswith(BUILT))     # built files are put back
         head = _git("rev-parse", "--short", up)
         if clash:
             set_state("error", mode="git", target=head, behind=behind, commits=commits,
@@ -354,6 +356,31 @@ def _restart_server():
     os._exit(0)
 
 
+BUILT = "backend/static/"      # the app's built pages: made by the build, never edited by hand
+
+
+def _clear_the_way(up: str) -> list:
+    """What would stop a fast-forward on someone's laptop, cleared without losing anything:
+    built pages (backend/static) changed here are put back as committed, and loose files where the update adds a
+    file of the same name are moved into data/update-backup/<time>/. Returns the moved paths."""
+    root = git_root()
+    mine = [f for f in _git("diff", "--name-only", "HEAD").splitlines() if f]
+    if any(f.startswith(BUILT) for f in mine):
+        _git("checkout", "--", BUILT.rstrip("/"))
+    added = set(_git("diff", "--name-only", "--diff-filter=A", "HEAD", up).splitlines())
+    loose = [f for f in _git("ls-files", "--others", "--exclude-standard").splitlines() if f in added]
+    moved = []
+    if loose:
+        dest = BACKEND / "data" / "update-backup" / time.strftime("%Y%m%d-%H%M%S")
+        for f in loose:
+            src = root / f
+            tgt = dest / f
+            tgt.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(tgt))
+            moved.append(f)
+    return moved
+
+
 def git_handover():
     global draining
     try:
@@ -361,7 +388,11 @@ def git_handover():
         set_state("installing", mode="git", target=snapshot.get("target"))
         _, _, _, up = _upstream()
         before = _git("rev-parse", "HEAD")
-        _git("merge", "--ff-only", up, timeout=180)
+        moved = _clear_the_way(up)
+        try:
+            _git("merge", "--ff-only", up, timeout=180)
+        except RuntimeError as exc:
+            raise RuntimeError(f"Git could not apply the update: {exc}" + (f" (moved aside first: {', '.join(moved[:3])})" if moved else ""))
         changed = _git("diff", "--name-only", before, "HEAD").splitlines()
         if "backend/requirements.txt" in changed:
             req = BACKEND / "requirements.txt"
@@ -380,6 +411,11 @@ def git_handover():
         with lock:
             draining = False
         set_state("error", mode="git", message=str(exc)[:400])
+
+
+def updating() -> bool:
+    """True while an in-app update is replacing files (the file watcher in run.py must not restart meanwhile)."""
+    return draining
 
 
 def git_apply():

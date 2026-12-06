@@ -253,9 +253,9 @@ function Future({ d }) {
               <Tooltip {...tip} formatter={(v) => rs(v)} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               <ReferenceLine y={m.price} stroke="var(--text)" strokeDasharray="4 4" />
-              <Bar dataKey="Bear" fill={C.bad} radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Base" fill={C.a} radius={[4, 4, 0, 0]} />
-              <Bar dataKey="Bull" fill={C.good} radius={[4, 4, 0, 0]} />
+              <Bar isAnimationActive={false} dataKey="Bear" fill={C.bad} radius={[4, 4, 0, 0]} />
+              <Bar isAnimationActive={false} dataKey="Base" fill={C.a} radius={[4, 4, 0, 0]} />
+              <Bar isAnimationActive={false} dataKey="Bull" fill={C.good} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -332,9 +332,9 @@ function Financials({ d }) {
               <YAxis yAxisId="r" orientation="right" {...axis} tickFormatter={(v) => `${v}%`} hide={fin} />
               <Tooltip {...tip} formatter={(v, n) => (n === 'OPM' ? `${v}%` : num(v))} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar yAxisId="l" dataKey="Sales" fill={C.b} radius={[3, 3, 0, 0]} />
-              <Bar yAxisId="l" dataKey="Net Profit" fill={C.a} radius={[3, 3, 0, 0]} />
-              {!fin && <Line yAxisId="r" dataKey="OPM" stroke={C.d} dot={false} strokeWidth={2} />}
+              <Bar isAnimationActive={false} yAxisId="l" dataKey="Sales" fill={C.b} radius={[3, 3, 0, 0]} />
+              <Bar isAnimationActive={false} yAxisId="l" dataKey="Net Profit" fill={C.a} radius={[3, 3, 0, 0]} />
+              {!fin && <Line isAnimationActive={false} yAxisId="r" dataKey="OPM" stroke={C.d} dot={false} strokeWidth={2} />}
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -347,7 +347,7 @@ function Financials({ d }) {
               <AreaChart data={pl} margin={{ top: 6, right: 4, left: -14, bottom: 0 }}>
                 <CartesianGrid stroke={C.grid} vertical={false} />
                 <XAxis dataKey="p" {...axis} interval="preserveStartEnd" /><YAxis {...axis} />
-                <Tooltip {...tip} /><Area dataKey="EPS" stroke={C.c} fill={C.c} fillOpacity={0.2} />
+                <Tooltip {...tip} /><Area isAnimationActive={false} dataKey="EPS" stroke={C.c} fill={C.c} fillOpacity={0.2} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -360,7 +360,7 @@ function Financials({ d }) {
                 <CartesianGrid stroke={C.grid} vertical={false} />
                 <XAxis dataKey="p" {...axis} interval="preserveStartEnd" /><YAxis {...axis} tickFormatter={(v) => num(v)} />
                 <Tooltip {...tip} formatter={(v) => num(v)} />
-                <Bar dataKey="Sales" fill={C.b} /><Bar dataKey="Net Profit" fill={C.a} />
+                <Bar isAnimationActive={false} dataKey="Sales" fill={C.b} /><Bar isAnimationActive={false} dataKey="Net Profit" fill={C.a} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -409,8 +409,8 @@ function Quality({ d }) {
                 <XAxis dataKey="p" {...axis} interval="preserveStartEnd" /><YAxis {...axis} />
                 <Tooltip {...tip} formatter={(v) => `${v}%`} /><Legend wrapperStyle={{ fontSize: 12 }} />
                 <ReferenceLine y={15} stroke={C.muted} strokeDasharray="3 3" />
-                <Line dataKey="ROCE" stroke={C.a} strokeWidth={2} dot={false} connectNulls />
-                <Line dataKey="ROE" stroke={C.c} strokeWidth={2} dot={false} connectNulls />
+                <Line isAnimationActive={false} dataKey="ROCE" stroke={C.a} strokeWidth={2} dot={false} connectNulls />
+                <Line isAnimationActive={false} dataKey="ROE" stroke={C.c} strokeWidth={2} dot={false} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -427,7 +427,7 @@ function Quality({ d }) {
                   <CartesianGrid stroke={C.grid} vertical={false} />
                   <XAxis dataKey="p" {...axis} interval="preserveStartEnd" /><YAxis {...axis} tickFormatter={(v) => num(v)} />
                   <Tooltip {...tip} formatter={(v) => num(v)} /><Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Bar dataKey="Net Profit" fill={C.c} /><Bar dataKey="Operating cash" fill={C.a} />
+                  <Bar isAnimationActive={false} dataKey="Net Profit" fill={C.c} /><Bar isAnimationActive={false} dataKey="Operating cash" fill={C.a} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -441,7 +441,7 @@ function Quality({ d }) {
                   <CartesianGrid stroke={C.grid} vertical={false} />
                   <XAxis dataKey="p" {...axis} interval="preserveStartEnd" /><YAxis {...axis} tickFormatter={(v) => num(v)} />
                   <Tooltip {...tip} formatter={(v) => num(v)} /><ReferenceLine y={0} stroke={C.muted} />
-                  <Bar dataKey="FCF" fill={C.good} />
+                  <Bar isAnimationActive={false} dataKey="FCF" fill={C.good} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -458,9 +458,9 @@ function Quality({ d }) {
                 <CartesianGrid stroke={C.grid} vertical={false} />
                 <XAxis dataKey="p" {...axis} interval="preserveStartEnd" /><YAxis {...axis} />
                 <Tooltip {...tip} /><Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line dataKey="Debtor days" stroke={C.d} dot={false} connectNulls />
-                <Line dataKey="Inventory days" stroke={C.b} dot={false} connectNulls />
-                <Line dataKey="Working capital days" stroke={C.e} dot={false} connectNulls />
+                <Line isAnimationActive={false} dataKey="Debtor days" stroke={C.d} dot={false} connectNulls />
+                <Line isAnimationActive={false} dataKey="Inventory days" stroke={C.b} dot={false} connectNulls />
+                <Line isAnimationActive={false} dataKey="Working capital days" stroke={C.e} dot={false} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -493,10 +493,10 @@ function Ownership({ d }) {
               <CartesianGrid stroke={C.grid} vertical={false} />
               <XAxis dataKey="p" {...axis} interval="preserveStartEnd" /><YAxis {...axis} />
               <Tooltip {...tip} formatter={(v) => `${v}%`} /><Legend wrapperStyle={{ fontSize: 12 }} />
-              <Line dataKey="Promoters" stroke={C.a} strokeWidth={2} dot={false} connectNulls />
-              <Line dataKey="FIIs" stroke={C.b} strokeWidth={2} dot={false} connectNulls />
-              <Line dataKey="DIIs" stroke={C.c} strokeWidth={2} dot={false} connectNulls />
-              <Line dataKey="Public" stroke={C.d} strokeWidth={2} dot={false} connectNulls />
+              <Line isAnimationActive={false} dataKey="Promoters" stroke={C.a} strokeWidth={2} dot={false} connectNulls />
+              <Line isAnimationActive={false} dataKey="FIIs" stroke={C.b} strokeWidth={2} dot={false} connectNulls />
+              <Line isAnimationActive={false} dataKey="DIIs" stroke={C.c} strokeWidth={2} dot={false} connectNulls />
+              <Line isAnimationActive={false} dataKey="Public" stroke={C.d} strokeWidth={2} dot={false} connectNulls />
             </LineChart>
           </ResponsiveContainer>
         </div>
@@ -534,8 +534,8 @@ function Price({ d }) {
                 <YAxis {...axis} domain={['auto', 'auto']} tickFormatter={(v) => num(v)} />
                 <Tooltip {...tip} formatter={(v) => rs(v, 1)} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line dataKey="Price" stroke={C.a} dot={false} strokeWidth={1.8} />
-                <Line dataKey="DMA200" name="200-day avg" stroke={C.d} dot={false} strokeWidth={1.2} connectNulls />
+                <Line isAnimationActive={false} dataKey="Price" stroke={C.a} dot={false} strokeWidth={1.8} />
+                <Line isAnimationActive={false} dataKey="DMA200" name="200-day avg" stroke={C.d} dot={false} strokeWidth={1.2} connectNulls />
               </LineChart>
             </ResponsiveContainer>
           </div>

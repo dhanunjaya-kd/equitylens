@@ -114,5 +114,44 @@ class DeskTests(unittest.TestCase):
             self.assertEqual([c.args[0] for c in start.call_args_list], ["v2.0.0", "v1.0.0"])
 
 
+class GitFolderTests(unittest.TestCase):
+    """The update button on a git clone: built pages changed here and loose files in the way don't block it."""
+
+    def _sh(self, cwd, *a):
+        import subprocess
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd, check=True, capture_output=True)
+
+    def test_update_clears_built_pages_and_loose_files(self):
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            origin, work, clone = d / "origin.git", d / "work", d / "clone"
+            self._sh(d, "init", "-q", "--bare", "-b", "main", str(origin))
+            self._sh(d, "clone", "-q", str(origin), str(work))
+            (work / "backend/static").mkdir(parents=True)
+            (work / "backend/static/index.html").write_text("v1")
+            (work / "backend/app.py").write_text("one")
+            self._sh(work, "add", "-A"); self._sh(work, "commit", "-qm", "v1"); self._sh(work, "push", "-q", "origin", "HEAD:main")
+            self._sh(d, "clone", "-q", str(origin), str(clone))
+            (work / "backend/static/index.html").write_text("v2")
+            (work / "backend/new.py").write_text("new")
+            self._sh(work, "add", "-A"); self._sh(work, "commit", "-qm", "v2"); self._sh(work, "push", "-q", "origin", "HEAD:main")
+            (clone / "backend/static/index.html").write_text("built here")      # a local build
+            (clone / "backend/new.py").write_text("my loose copy")              # a loose file where the update adds one
+            with patch.object(updates, "git_root", return_value=clone), patch.object(updates, "BACKEND", clone / "backend"), \
+                    patch.dict(os.environ, {}, clear=False):
+                updates.git_check()
+                self.assertEqual(updates.snapshot["phase"], "ready", updates.snapshot.get("message"))
+                _, _, _, up = updates._upstream()
+                moved = updates._clear_the_way(up)
+                updates._git("merge", "--ff-only", up)
+            self.assertEqual(moved, ["backend/new.py"])
+            self.assertEqual((clone / "backend/static/index.html").read_text(), "v2")
+            self.assertEqual((clone / "backend/new.py").read_text(), "new")
+            kept = list((clone / "backend/data/update-backup").rglob("new.py"))
+            self.assertEqual(kept[0].read_text(), "my loose copy")
+            self.assertFalse(updates.updating())
+
+
 if __name__ == "__main__":
     unittest.main()

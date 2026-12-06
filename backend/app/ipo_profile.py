@@ -265,6 +265,7 @@ def _run() -> None:
         try:
             build(sym, kind, series)
             STATE["done"] += 1
+            time.sleep(0.8)             # gentle on the sources and on a busy laptop
         except Exception:  # noqa: BLE001
             STATE["errors"] += 1
         finally:

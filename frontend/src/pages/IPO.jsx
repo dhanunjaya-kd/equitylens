@@ -242,6 +242,8 @@ function IPOPage({ tab }) {
   const [colsOpen, setColsOpen] = useState(false)
   const [cols, setCols] = useState(() => { try { return { ...Object.fromEntries(COLS.map(([k, , on]) => [k, on])), ...JSON.parse(localStorage.getItem('eql_ipo_cols') || '{}') } } catch { return Object.fromEntries(COLS.map(([k, , on]) => [k, on])) } })
   const [openRow, setOpenRow] = useState(null)
+  const [limit, setLimit] = useState(60)                      // rows drawn at a time: a 2-year list can hold hundreds
+  useEffect(() => { setLimit(60) }, [tab, q, by, board, sort])
   const [hist] = useHistory('IN')
   const t = LISTS.some(([k]) => k === tab) ? tab : 'all'
   const load = (refresh) => {
@@ -267,7 +269,7 @@ function IPOPage({ tab }) {
     return { open, upcoming: up, listed: recent, history: two, all: [...open, ...up, ...recent] }
   }, [page, hist, today])
   const base = (sets[t] || sets.all).filter(onBoard)
-  const [prof, pending] = useProfiles(base.slice(0, 400))
+  const [prof, pending] = useProfiles(base.slice(0, limit))
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase()
     let r = !s ? base : base.filter((x) => {
@@ -288,13 +290,13 @@ function IPOPage({ tab }) {
       return x.status
     }
     const m = new Map()
-    for (const x of rows) { const k = keyOf(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x) }
+    for (const x of rows.slice(0, limit)) { const k = keyOf(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x) }
     const order = ['Open now', 'Upcoming', 'Recent 3M', 'Listed 3–24 months ago']
     const out = [...m.entries()]
     if (by === 'status') out.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]))
     else if (by !== 'month') out.sort((a, b) => (a[0] === 'Not classified yet') - (b[0] === 'Not classified yet') || b[1].length - a[1].length)
     return out
-  }, [rows, by, prof])
+  }, [rows, by, prof, limit])
   const count = (k) => (k === 'lockins' ? (hist?.rows || []).filter(onBoard).reduce((n, x) => n + (x.lockins || []).filter((l) => { const d = daysTo(l.date, today); return d !== null && d >= 0 && d <= 120 }).length, 0)
     : k === 'drhp' ? (page?.drhp || []).length : (sets[k] || []).filter(onBoard).length)
   const show = (k) => cols[k]
@@ -397,6 +399,7 @@ function IPOPage({ tab }) {
                   ))}
                 </tbody>
               </table>
+              {rows.length > limit && <div className="tx-pad" style={{ textAlign: 'center' }}><button className="btn small" onClick={() => setLimit(limit + 60)}>Show {Math.min(60, rows.length - limit)} more of {rows.length - limit}</button></div>}
             </div>
           )}
           <div className="small muted" style={{ marginTop: 8, lineHeight: 1.6 }}>

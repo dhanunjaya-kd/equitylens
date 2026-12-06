@@ -17,6 +17,7 @@ export default function AppUpdates() {
       const r = await fetch(endpoint, { cache: 'no-store' })
       if (!r.ok) { setS(r.status === 403 || r.status === 401 ? { phase: 'remote' } : null); return }
       const next = await r.json()
+      if (sent.current && next.phase === 'error') { sent.current = false; setS(next); return }       // stopped: show why below
       if (sent.current && !['waiting', 'installing', 'restarting'].includes(next.phase)) { window.location.reload(); return }
       setS(next)
     } catch { /* restarting */ }

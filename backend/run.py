@@ -83,6 +83,14 @@ def _requirements_changed() -> bool:
         return False
 
 
+def _in_app_update() -> bool:
+    try:
+        from app import desktop_updates
+        return desktop_updates.updating()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def watch_for_updates(log: logging.Logger, every: int = 15) -> None:
     """After a `git pull`, start a fresh server with the new code and exit this one,
     so the app never keeps running old code."""
@@ -91,6 +99,9 @@ def watch_for_updates(log: logging.Logger, every: int = 15) -> None:
         time.sleep(every)
         now = _stamp()
         if now != before:
+            if _in_app_update():       # the update button restarts the server itself when it has finished
+                before = now
+                continue
             time.sleep(5)              # let git finish writing every file
             if _requirements_changed():
                 log.warning("code changed but new packages are needed; restart with EquityLens.vbs")

@@ -122,9 +122,9 @@ function History({ h, mk }) {
           <YAxis stroke="var(--muted)" fontSize={10} width={64} tickFormatter={(v) => money(v, mk)} domain={['auto', 'auto']} />
           <Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }} formatter={(v) => money(v, mk)} />
           <Legend wrapperStyle={{ fontSize: 11 }} />
-          <Area type="monotone" dataKey="value" name="Value" stroke="var(--chart-up)" fill="var(--chart-up)" fillOpacity={0.16} strokeWidth={2} />
-          <Line type="monotone" dataKey="invested" name="Invested" stroke="var(--chart-oi-a)" strokeWidth={1.5} dot={false} />
-          {pts.some((p) => p.index) && <Line type="monotone" dataKey="index" name={`${h.index}, same start`} stroke="var(--chart-oi-b)" strokeDasharray="4 4" strokeWidth={1.5} dot={false} />}
+          <Area isAnimationActive={false} type="monotone" dataKey="value" name="Value" stroke="var(--chart-up)" fill="var(--chart-up)" fillOpacity={0.16} strokeWidth={2} />
+          <Line isAnimationActive={false} type="monotone" dataKey="invested" name="Invested" stroke="var(--chart-oi-a)" strokeWidth={1.5} dot={false} />
+          {pts.some((p) => p.index) && <Line isAnimationActive={false} type="monotone" dataKey="index" name={`${h.index}, same start`} stroke="var(--chart-oi-b)" strokeDasharray="4 4" strokeWidth={1.5} dot={false} />}
         </AreaChart>
       </ResponsiveContainer>
       <div className="small muted">Saved once a day. The {h.index} line starts at your first saved value and moves with the index; money you added or took out later moves your line but not the index line.</div>
@@ -216,8 +216,8 @@ export default function Portfolio() {
                             <YAxis stroke="var(--muted)" fontSize={10} width={38} tickFormatter={(v) => `${v}%`} />
                             <Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }} formatter={(v) => `${v}%`} />
                             <Legend wrapperStyle={{ fontSize: 11 }} />
-                            <Area type="monotone" dataKey="portfolio" name="Portfolio" stroke="var(--chart-up)" fill="var(--chart-up)" fillOpacity={0.16} strokeWidth={2} />
-                            <Line type="monotone" dataKey="benchmark" name={s.benchmark.name} stroke="var(--chart-oi-a)" strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
+                            <Area isAnimationActive={false} type="monotone" dataKey="portfolio" name="Portfolio" stroke="var(--chart-up)" fill="var(--chart-up)" fillOpacity={0.16} strokeWidth={2} />
+                            <Line isAnimationActive={false} type="monotone" dataKey="benchmark" name={s.benchmark.name} stroke="var(--chart-oi-a)" strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
                           </AreaChart>
                         </ResponsiveContainer>
                       </div>

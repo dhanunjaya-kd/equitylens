@@ -133,16 +133,28 @@ def new_session(user_id: int, agent: str = "") -> str:
     return token
 
 
+_tok_cache: dict = {}          # token hash -> (checked at, user): every page call asks; the database needn't answer each time
+
+
 def user_from_token(token: Optional[str]) -> Optional[dict]:
     if not token:
         return None
+    th = hashlib.sha256(token.encode()).hexdigest()
+    hit = _tok_cache.get(th)
+    if hit and time.time() - hit[0] < 20:
+        return hit[1]
     with _conn() as c:
         r = c.execute("""SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
-                         WHERE s.token_hash=? AND s.expires > ?""", (hashlib.sha256(token.encode()).hexdigest(), time.time())).fetchone()
-    return _row(r)
+                         WHERE s.token_hash=? AND s.expires > ?""", (th, time.time())).fetchone()
+    u = _row(r)
+    if len(_tok_cache) > 500:
+        _tok_cache.clear()
+    _tok_cache[th] = (time.time(), u)
+    return u
 
 
 def end_session(token: Optional[str]) -> None:
+    _tok_cache.clear()
     if token:
         with _lock, _conn() as c:
             c.execute("DELETE FROM sessions WHERE token_hash=?", (hashlib.sha256(token.encode()).hexdigest(),))
@@ -227,6 +239,7 @@ def remove_user(uid: int, by: dict) -> None:
         for t in ("sessions", "user_data"):
             c.execute(f"DELETE FROM {t} WHERE user_id=?", (uid,))
         c.execute("DELETE FROM users WHERE id=?", (uid,))
+        _tok_cache.clear()
 
 
 # ------------------------------------------------------------------ email + password
@@ -264,6 +277,7 @@ def change_password(u: dict, old: str, new: str) -> None:
     _check_new_password(new)
     with _lock, _conn() as c:
         c.execute("UPDATE users SET pw_hash=? WHERE id=?", (hash_password(new), u["id"]))
+        _tok_cache.clear()
 
 
 # ------------------------------------------------------------------ GitHub
