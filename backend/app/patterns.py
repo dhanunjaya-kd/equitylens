@@ -503,6 +503,63 @@ def _live(active: list, done: list, bars: list, S: dict, av: list, cfg: dict, tf
     return res
 
 
+FAMILY = {"double_bottom": "double", "double_top": "double", "triple_bottom": "triple", "triple_top": "triple",
+          "inv_head_shoulders": "hs", "head_shoulders": "hs", "rectangle": "range", "channel_up": "range", "channel_down": "range",
+          "asc_triangle": "converge", "desc_triangle": "converge", "sym_triangle": "converge", "rising_wedge": "converge",
+          "falling_wedge": "converge", "broadening": "broaden"}
+
+
+def _markup(s: dict, w0: int, end: int, n: int, status: str) -> dict:
+    """How the pattern is marked up, all from its own fitted geometry (window-relative candle numbers):
+    fam = drawing family; roles = a name per swing point (B1/B2, LS/H/RS) or which line it touches;
+    height = [candle, low, high] where the pattern's height was measured (the move copied for the target);
+    ahead = candles the lines are projected past the last one (to the apex for triangles and wedges, capped)."""
+    typ, pv = s["type"], s["piv"]
+    fam = FAMILY.get(typ, "converge")
+    roles = []
+    if fam in ("double", "triple"):
+        ext_k = pv[0]["k"]
+        m = 0
+        for x in pv:
+            if x["k"] == ext_k:
+                m += 1
+                roles.append(("B" if ext_k == "L" else "T") + str(m))
+            else:
+                roles.append("N")
+    elif fam == "hs":
+        roles = ["LS", "N", "H", "N", "RS"]
+    else:
+        cu = cl = 0
+        for x in pv:
+            if x["k"] == "H":
+                cu += 1
+                roles.append(f"u{cu}")
+            else:
+                cl += 1
+                roles.append(f"l{cl}")
+    hgt = None
+    if fam == "hs":
+        hd = pv[2]
+        hgt = [hd["i"] - w0, round(min(hd["p"], s["neck"].at(hd["i"])), 2), round(max(hd["p"], s["neck"].at(hd["i"])), 2)]
+    elif fam in ("double", "triple"):
+        ext = [x for x in pv if x["k"] == pv[0]["k"]]
+        e = min(ext, key=lambda x: x["p"]) if pv[0]["k"] == "L" else max(ext, key=lambda x: x["p"])
+        nk = s["neck"].at(e["i"])
+        hgt = [e["i"] - w0, round(min(e["p"], nk), 2), round(max(e["p"], nk), 2)]
+    elif s.get("upper") is not None and s.get("lower") is not None:
+        i = pv[0]["i"] if typ != "broadening" else end
+        hgt = [i - w0, round(s["lower"].at(i), 2), round(s["upper"].at(i), 2)]
+    ahead = 8
+    if s.get("apex"):
+        ahead = int(max(2, min(20, round(s["apex"] - end))))
+    if fam == "range":
+        ahead = 8
+    if status != "forming":
+        ahead = 0
+    return {"fam": fam, "roles": roles, "height": hgt, "ahead": ahead, "end": end - w0,
+            "brk": (s["brk_i"] - w0) if s.get("brk_i") is not None and status != "forming" else None}
+
+
 def _card(s: dict, status: str, d: str, lvl: float, tgt: float, stop: float, vx, bars: list, S: dict, cfg: dict, tf: str) -> dict:
     n = len(bars)
     c = S["c"]
@@ -525,7 +582,8 @@ def _card(s: dict, status: str, d: str, lvl: float, tgt: float, stop: float, vx,
         "formed": bars[s["known"]]["t"][:10], "start": bars[pv[0]["i"]]["t"][:10], "why": s["why"],
         "draw": {"bars": [[round(b["o"], 2), round(b["h"], 2), round(b["l"], 2), round(b["c"], 2)] for b in win],
                  "t0": win[0]["t"][:10], "t1": win[-1]["t"][:10],
-                 "pivots": [[x["i"] - w0, round(x["p"], 2), x["k"]] for x in pv], "lines": lines},
+                 "pivots": [[x["i"] - w0, round(x["p"], 2), x["k"]] for x in pv], "lines": lines,
+                 **_markup(s, w0, end, n, status)},
         "_known": s["known"],
     }
     if status != "forming":

@@ -2,6 +2,7 @@ import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, getMarket, go, num, ok, signed } from '../util'
 export { OrderFlowPanel } from './OrderFlow'
 import { LEVEL_C } from './overlay'
+import { patKey } from './patternShapes'
 
 // Terminal side panels. Each one reads an EquityLens source that already exists; nothing here is estimated.
 // A panel that cannot work for this symbol says why instead of showing something else.
@@ -17,10 +18,11 @@ const Note = ({ children }) => <div className="small muted tx-note">{children}</
 
 // one fetch per symbol for the three candle panels
 const studyCache = new Map()
-function useStudies(sym) {
+export function useStudies(sym) {
   const [d, setD] = useState(() => studyCache.get(sym)?.d || null)
   const [err, setErr] = useState('')
   useEffect(() => {
+    if (!sym) { setD(null); return undefined }
     const hit = studyCache.get(sym)
     if (hit && Date.now() - hit.at < 10 * 60 * 1000) { setD(hit.d); return undefined }
     let live = true
@@ -56,26 +58,41 @@ export function CandlesPanel({ sym }) {
   )
 }
 
-export function PatternPanel({ sym, shown, onShow }) {
+export function PatternPanel({ sym, on, setOn, focus, setFocus }) {
   const [d, err] = useStudies(sym)
   if (err) return <Why>{err}</Why>
   if (!d) return <Wait t="Reading daily candles…" />
   if (!d.ok) return <Why>{d.why}</Why>
   const b = d.breakout
+  const pick = (p) => { const k = patKey(p); setFocus(focus === k ? null : k); if (!on) setOn(true) }
   return (
     <div>
+      <label className="tx-chk"><input type="checkbox" checked={!!on} onChange={(e) => setOn(e.target.checked)} /> <b>Draw every pattern on the chart</b></label>
+      <div className="small muted tx-pad" style={{ paddingTop: 0 }}>Tap a pattern to draw it in full (trigger, target, stop, measured move); the others stay faint.</div>
       {b && <div className="tx-item"><b style={{ color: 'var(--good)' }}>{b.label}</b><div className="small muted">level {num(b.level, 2)}{b.held === false ? ' · did not hold the close' : ''}</div></div>}
-      {!d.patterns.length ? <div className="small muted tx-pad">No chart pattern forming or just broken on the daily or weekly candles.</div> : d.patterns.map((p, i) => (
-        <div key={i} className={`tx-item ${shown && shown.name === p.name && shown.formed === p.formed ? 'on' : ''}`}>
-          <div className="row between"><b>{p.bias === 'up' ? '▲' : p.bias === 'down' ? '▼' : '◆'} {p.name}</b><span className={`scb ${p.bias === 'up' ? 'g' : p.bias === 'down' ? 'r' : 'b'}`}>{p.tf === 'W' ? 'weekly' : 'daily'} · {p.status}</span></div>
-          {p.draw && onShow && <button className="btn small" style={{ margin: '6px 0' }} onClick={() => onShow(shown && shown.name === p.name && shown.formed === p.formed ? null : p)}>{shown && shown.name === p.name && shown.formed === p.formed ? 'Hide from chart' : 'Show on chart'}</button>}
-          <div className="tx-kv"><span>Level</span><b>{ok(p.level) ? num(p.level, 2) : '—'}</b><span>Target</span><b>{ok(p.target) ? num(p.target, 2) : '—'}</b><span>Stop</span><b>{ok(p.stop) ? num(p.stop, 2) : '—'}</b></div>
-          <div className="small muted">Formed {fmtD(p.formed)}{p.broke ? ` · broke ${fmtD(p.broke)}` : ''}{ok(p.pct_from_level) ? ` · price ${signed(p.pct_from_level, 2, '%')} from the level` : ''}</div>
-          {p.why?.length > 0 && <div className="small muted" style={{ marginTop: 4 }}>{(Array.isArray(p.why) ? p.why : [p.why]).join(' · ')}</div>}
-          {p.rule && <details className="small"><summary>Rule</summary><div className="muted">{p.rule}</div></details>}
-        </div>
-      ))}
-      <Note>Classic patterns found by written rules on daily and weekly candles; target and stop are the rule's, not a forecast.</Note>
+      {!d.patterns.length ? <div className="small muted tx-pad">No chart pattern forming or just broken on the daily or weekly candles.</div> : d.patterns.map((p, i) => {
+        const k = patKey(p), sel = focus === k
+        const g = ok(p.level) && ok(p.close) ? (p.level / p.close - 1) * 100 : null
+        const span = ok(p.target) && ok(p.stop) ? Math.abs(p.target - p.stop) : null
+        const where = span && ok(p.close) ? Math.max(0, Math.min(100, (Math.abs(p.close - p.stop) / span) * 100)) : null
+        const lvAt = span && ok(p.level) ? Math.max(0, Math.min(100, (Math.abs(p.level - p.stop) / span) * 100)) : null
+        return (
+          <div key={i} className={`tx-item pat-pick ${sel ? 'on' : ''}`} onClick={() => pick(p)} role="button" tabIndex={0}>
+            <div className="row between"><b>{p.bias === 'up' ? '▲' : p.bias === 'down' ? '▼' : '◆'} {p.name}</b><span className={`scb ${p.bias === 'up' ? 'g' : p.bias === 'down' ? 'r' : 'b'}`}>{p.tf === 'W' ? '1W' : '1D'} · {p.status === 'forming' ? 'forming' : p.status === 'failed' ? 'back inside' : 'broke'}</span></div>
+            {p.status === 'forming' && g !== null && <div className="small" style={{ color: 'var(--warn)' }}>{Math.abs(g).toFixed(1)}% to the trigger</div>}
+            {where !== null && (
+              <div className="pat-bar" title="stop → trigger → target; the dot is the last close">
+                <span className="pb-fill" style={{ width: `${where}%` }} />{lvAt !== null && <span className="pb-lv" style={{ left: `${lvAt}%` }} />}<span className="pb-dot" style={{ left: `${where}%` }} />
+              </div>
+            )}
+            <div className="tx-kv"><span>Stop</span><b style={{ color: 'var(--bad)' }}>{ok(p.stop) ? num(p.stop, 2) : '—'}</b><span>Trigger</span><b>{ok(p.level) ? num(p.level, 2) : '—'}</b><span>Target</span><b style={{ color: 'var(--good)' }}>{ok(p.target) ? num(p.target, 2) : '—'}</b></div>
+            <div className="small muted">{ok(p.rr) ? `Reward : risk 1 : ${p.rr} · ` : ''}formed {fmtD(p.formed)}{p.broke ? ` · broke ${fmtD(p.broke)}` : ''}</div>
+            {sel && p.why?.length > 0 && <div className="small muted" style={{ marginTop: 4 }}>{(Array.isArray(p.why) ? p.why : [p.why]).join(' · ')}</div>}
+            {sel && p.rule && <details className="small" onClick={(e) => e.stopPropagation()}><summary>Rule</summary><div className="muted">{p.rule}</div></details>}
+          </div>
+        )
+      })}
+      <Note>Classic patterns found by written rules on daily and weekly candles; trigger, target and stop are the rule's, not a forecast.</Note>
     </div>
   )
 }

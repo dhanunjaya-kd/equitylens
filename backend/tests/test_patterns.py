@@ -132,3 +132,32 @@ if __name__ == "__main__":
             except Exception as e:  # noqa: BLE001
                 bad += 1; print("FAIL", n, repr(e))
     sys.exit(1 if bad else 0)
+
+
+def test_markup_roles_match_swing_points():
+    """Every live pattern carries how it is drawn: its family, a role per swing point and the measured height."""
+    import random
+    from datetime import date, timedelta
+    from app import patterns
+    seen = set()
+    for seed in range(60):
+        random.seed(seed)
+        bars, p, d = [], 400.0, date(2024, 1, 1)
+        for _ in range(500):
+            p *= 1 + random.gauss(0, 0.018)
+            o = p * (1 + random.gauss(0, 0.004))
+            while d.weekday() > 4:
+                d += timedelta(days=1)
+            bars.append({"t": d.isoformat(), "o": o, "h": max(o, p) * 1.004, "l": min(o, p) * 0.996, "c": p, "v": 1e5})
+            d += timedelta(days=1)
+        for x in patterns.analyse(bars)["now"]:
+            dr = x["draw"]
+            seen.add(dr["fam"])
+            assert dr["fam"] == patterns.FAMILY[x["type"]]
+            assert len(dr["roles"]) == len(dr["pivots"])
+            if dr["height"]:
+                assert dr["height"][2] >= dr["height"][1]
+            assert 0 <= dr["end"] < len(dr["bars"])
+            if x["status"] != "forming":
+                assert dr["ahead"] == 0 and dr["brk"] is not None
+    assert len(seen) >= 3

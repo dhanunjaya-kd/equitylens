@@ -1,7 +1,8 @@
 // Things EquityLens works out and draws on the Terminal chart: levels from the higher timeframe and a chart pattern.
 // Positions come from the chart itself (price -> y, candle -> x); dates map to the candle that holds them.
 
-const dayNum = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)) / 86400000
+import { buildShapes, drawShapesCanvas, patKey } from './patternShapes'
+
 
 // x of a date on this chart: the last candle on or before that day; null when the date is not on the chart
 function xOfDate(r, date) {
@@ -67,37 +68,26 @@ export function drawOverlay(ctx, w, h, r, ov, dark) {
       hline(ctx, w, Y(L.prev.close), LEVEL_C.prev, [2, 3], `${short}C ${L.prev.close}`, dark)
     }
   }
-  const P = ov.pattern
-  if (P?.draw) {
-    const up = P.bias === 'up' || P.dir === 'up'
-    const col = P.bias === 'down' || P.dir === 'down' ? '#ef4444' : up ? '#22c55e' : '#38bdf8'
+  // chart patterns: every live one drawn; the focused one in full (trigger, target, stop, measured move)
+  const pats = ov.patterns || []
+  const fk = ov.focus
+  const order = [...pats].sort((a, b) => (patKey(a) === fk) - (patKey(b) === fk))
+  for (const P of order) {
     const d = P.draw
-    ctx.save(); ctx.lineWidth = 2; ctx.strokeStyle = col
-    for (const ln of d.lines || []) {
-      // a line that starts before the first candle on this chart starts at that candle, at its own price on that day
-      const first = r.days?.[0]
-      let t0 = ln.t0, p0 = ln.p0
-      if (first && t0 < first && ln.t1 >= first) { const f = (dayNum(first) - dayNum(ln.t0)) / Math.max(1, dayNum(ln.t1) - dayNum(ln.t0)); p0 = ln.p0 + (ln.p1 - ln.p0) * f; t0 = first }
-      const x0 = xOfDate(r, t0), x1 = xOfDate(r, ln.t1), y0 = Y(p0), y1 = Y(ln.p1)
-      if ([x0, x1, y0, y1].some((v) => v === null)) continue
-      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke()
+    if (!d?.days?.length) continue
+    const days = d.days
+    const last = days.length - 1
+    const xl = xOfDate(r, days[last])
+    let step = null
+    if (xl !== null) {
+      for (let m = Math.min(5, last); m >= 1; m--) { const xa = xOfDate(r, days[last - m]); if (xa !== null && xl > xa) { step = (xl - xa) / m; break } }
+      if (step === null) step = r.chart.timeScale().options().barSpacing || 6
     }
-    ctx.restore()
-    const pts = (d.pivots || []).map((p) => ({ ...p, x: xOfDate(r, p.t), y: Y(p.p) })).filter((p) => p.x !== null && p.y !== null)
-    if (pts.length > 1) {
-      ctx.save(); ctx.strokeStyle = col; ctx.globalAlpha = 0.5; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.2
-      ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke(); ctx.restore()
+    const X = (i) => {
+      if (i <= last) { const k = Math.max(0, Math.round(i)); return days[k] < (r.days?.[0] || '') ? null : xOfDate(r, days[k]) }
+      return xl === null ? null : xl + (i - last) * step
     }
-    for (const p of pts) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2); ctx.fill() }
-    const xs = xOfDate(r, d.from > (r.days?.[0] || '') ? d.from : r.days?.[0] || d.from) ?? 0
-    for (const [k, v, c] of [['Level', P.level, col], ['Target', P.target, '#22c55e'], ['Stop', P.stop, '#ef4444']]) {
-      const y = v != null ? Y(v) : null
-      if (y === null) continue
-      ctx.save(); ctx.strokeStyle = c; ctx.setLineDash([5, 4]); ctx.lineWidth = 1
-      ctx.beginPath(); ctx.moveTo(xs, y + 0.5); ctx.lineTo(w, y + 0.5); ctx.stroke(); ctx.restore()
-      label(ctx, w - 4, y, `${k} ${v}`, '#fff', c)
-    }
-    const top = pts.length ? pts.reduce((a, b) => (b.y < a.y ? b : a)) : null
-    if (top) label(ctx, Math.max(4, top.x - 10), Math.max(12, top.y - 18), `${up ? '▲' : P.bias === 'down' || P.dir === 'down' ? '▼' : '◆'} ${P.name} · ${P.tf === 'W' ? 'weekly' : 'daily'}`, '#fff', col, 'left')
+    const focus = fk ? patKey(P) === fk : pats.length === 1
+    drawShapesCanvas(ctx, buildShapes(P, { focus }), X, Y, w, (y, text, c) => label(ctx, w - 4, y, text, '#fff', c))
   }
 }

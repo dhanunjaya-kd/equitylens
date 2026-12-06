@@ -41,7 +41,11 @@ def _dated(p: dict, src: list[dict]) -> Optional[dict]:
     at = lambda k: src[min(len(src) - 1, i0 + int(k))]["t"][:10]  # noqa: E731
     return {"lines": [{"t0": at(x[0]), "p0": x[1], "t1": at(x[2]), "p1": x[3], "name": x[4]} for x in d.get("lines") or []],
             "pivots": [{"t": at(x[0]), "p": x[1], "k": x[2]} for x in d.get("pivots") or []],
-            "from": t0, "to": d.get("t1")}
+            "from": t0, "to": d.get("t1"),
+            "days": [src[min(len(src) - 1, i0 + k)]["t"][:10] for k in range(len(d.get("bars") or []))],
+            "fam": d.get("fam"), "roles": d.get("roles"), "height": d.get("height"), "ahead": d.get("ahead"),
+            "end": d.get("end"), "brk": d.get("brk"),
+            "lines_i": d.get("lines"), "pivots_i": d.get("pivots")}
 
 
 def _record(events: list[dict], key: str, k: str) -> Optional[dict]:

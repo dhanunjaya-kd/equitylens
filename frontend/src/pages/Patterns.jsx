@@ -1,45 +1,69 @@
 import { useEffect, useMemo, useState } from 'react'
 import { FnoBadge, Logo, UniverseChips, UsUniverseChips, useFno, useUniv, useUsUniv } from '../components/ui'
 import { api, getMarket, go, num, ok, signed, ticker } from '../util'
+import { buildShapes } from '../components/patternShapes'
 
 // Chart patterns, gaps and candlesticks found on each stock's real candles (backend/app/patterns.py).
 // Every drawing below uses the actual swing points the rules were checked on.
 
 const STATUS = { forming: ['Forming', ''], breakout: ['', ''], failed: ['Back inside', 'bad'] }
 
-function MiniChart({ p, w = 300, h = 130 }) {
-  const { bars, pivots, lines } = p.draw
-  const n = bars.length
-  const ys = bars.flatMap((b) => [b[1], b[2]]).concat([p.level, p.target, p.stop])
+// The pattern drawn the way a trader marks it up (components/patternShapes.js): family-specific lines and labels,
+// trigger, target and stop with % from the last close, the measured height and the move copied to the target.
+function MiniChart({ p, w = 360, h = 200 }) {
+  const { bars } = p.draw
+  const shapes = buildShapes(p, { focus: true })
+  const ahead = p.draw.ahead || 0
+  const n = bars.length + Math.max(ahead, 4)
+  const ys = bars.flatMap((b) => [b[1], b[2]]).concat([p.level, p.target, p.stop].filter((v) => v != null))
   const lo = Math.min(...ys), hi = Math.max(...ys)
-  const padR = 52
-  const X = (i) => 4 + (i / Math.max(1, n - 1)) * (w - padR - 8)
-  const Y = (v) => 6 + (1 - (v - lo) / (hi - lo || 1)) * (h - 12)
+  const padR = 152, padT = 14
+  const X = (i) => 16 + (i / Math.max(1, n - 1)) * (w - padR - 20)
+  const Y = (v) => padT + (1 - (v - lo) / (hi - lo || 1)) * (h - padT - 18)
   const cw = Math.max(1, Math.min(6, ((w - padR) / n) * 0.6))
-  const lvl = (v, cls, label) => (
-    <g className={cls}>
-      <line x1={X(Math.max(0, pivots[pivots.length - 1][0]))} x2={w - padR} y1={Y(v)} y2={Y(v)} strokeDasharray="4 3" />
-      <rect x={w - padR + 2} y={Y(v) - 8} width={padR - 4} height={16} rx="4" />
-      <text x={w - padR / 2} y={Y(v) + 4} textAnchor="middle">{label}</text>
-    </g>
-  )
+  const tags = []
+  const out = []
+  shapes.forEach((s, k) => {
+    const o = s.alpha ?? 1
+    if (s.t === 'seg') out.push(<line key={k} x1={X(s.a[0])} y1={Y(s.a[1])} x2={X(s.b[0])} y2={Y(s.b[1])} stroke={s.c} strokeWidth={s.w || 1.5} strokeDasharray={s.dash?.join(' ')} opacity={o} />)
+    else if (s.t === 'path') out.push(<polyline key={k} fill="none" stroke={s.c} strokeWidth={s.w || 1.5} opacity={o} points={s.pts.map(([i, v]) => `${X(i)},${Y(v)}`).join(' ')} />)
+    else if (s.t === 'poly') out.push(<polygon key={k} fill={s.c} opacity={o} points={s.pts.map(([i, v]) => `${X(i)},${Y(v)}`).join(' ')} />)
+    else if (s.t === 'num' || s.t === 'chip') {
+      const x = X(s.at[0]), y = Y(s.at[1]), yy = y + (s.below ? 11 : -11)
+      const tw = s.t === 'num' ? 12 : s.text.length * 6.5 + 8
+      out.push(<g key={k} opacity={o}><circle cx={x} cy={y} r="2.4" fill={s.c} />{s.t === 'num' ? <circle cx={x} cy={yy} r="6" fill={s.c} /> : <rect x={x - tw / 2} y={yy - 7} width={tw} height="14" rx="4" fill={s.c} />}<text x={x} y={yy + 3.5} textAnchor="middle" className="pat-tag-t">{s.text}</text></g>)
+    }
+    else if (s.t === 'bracket') {
+      const x = X(s.i) - 7, y0 = Y(s.p0), y1 = Y(s.p1)
+      out.push(<g key={k} opacity={o}><polyline fill="none" stroke={s.c} strokeWidth="1.3" points={`${x + 4},${y0} ${x},${y0} ${x},${y1} ${x + 4},${y1}`} /><text x={x - 3} y={(y0 + y1) / 2} fill={s.c} className="pat-br-t" transform={`rotate(-90 ${x - 3} ${(y0 + y1) / 2})`} textAnchor="middle">{s.text}</text></g>)
+    } else if (s.t === 'arrow') {
+      const x = X(s.i), y0 = Y(s.p0), y1 = Y(s.p1), d = y1 < y0 ? 1 : -1
+      out.push(<g key={k} opacity={o}><line x1={x} x2={x} y1={y0} y2={y1} stroke={s.c} strokeWidth="1.3" strokeDasharray="4 3" /><polygon fill={s.c} points={`${x},${y1} ${x - 4},${y1 + 7 * d} ${x + 4},${y1 + 7 * d}`} /></g>)
+    } else if (s.t === 'h') {
+      const y = Y(s.p)
+      out.push(<line key={k} x1={X(s.from)} x2={w - padR + 2} y1={y} y2={y} stroke={s.c} strokeWidth="1.1" strokeDasharray={s.dash?.join(' ')} opacity={o} />)
+      tags.push({ y, text: s.tag, c: s.c })
+    } else if (s.t === 'brk') {
+      const x = X(s.at[0]), y = Y(s.at[1]), yy = s.down ? y + 9 : y - 9, q = s.down ? -1 : 1
+      out.push(<polygon key={k} fill={s.c} points={`${x},${yy - 5 * q} ${x - 5},${yy + 4 * q} ${x + 5},${yy + 4 * q}`} />)
+    }
+  })
+  // right-edge tags, nudged apart so they never sit on top of each other
+  tags.sort((a, b) => a.y - b.y)
+  for (let k = 1; k < tags.length; k++) if (tags[k].y - tags[k - 1].y < 17) tags[k].y = tags[k - 1].y + 17
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="pat-chart" role="img" aria-label={`${p.name} drawn on the swing points`}>
+    <svg viewBox={`0 0 ${w} ${h}`} className="pat-chart" role="img" aria-label={`${p.name} marked up on its swing points`}>
       {bars.map((b, i) => {
         const up = b[3] >= b[0]
         return (
-          <g key={i} className={up ? 'cu' : 'cd'}>
+          <g key={i} className={up ? 'cu' : 'cd'} opacity="0.75">
             <line x1={X(i)} x2={X(i)} y1={Y(b[1])} y2={Y(b[2])} />
             <rect x={X(i) - cw / 2} width={cw} y={Y(Math.max(b[0], b[3]))} height={Math.max(1, Math.abs(Y(b[0]) - Y(b[3])))} />
           </g>
         )
       })}
-      {lines.map((l, i) => <line key={i} className="pat-line" x1={X(l[0])} y1={Y(l[1])} x2={X(l[2])} y2={Y(l[3])} />)}
-      <polyline className="pat-zig" points={pivots.map((q) => `${X(q[0])},${Y(q[1])}`).join(' ')} />
-      {pivots.map((q, i) => <circle key={i} className="pat-piv" cx={X(q[0])} cy={Y(q[1])} r="2.6" />)}
-      {lvl(p.target, 'pl-t', num(p.target, p.target < 100 ? 2 : 0))}
-      {lvl(p.level, 'pl-b', num(p.level, p.level < 100 ? 2 : 0))}
-      {lvl(p.stop, 'pl-s', num(p.stop, p.stop < 100 ? 2 : 0))}
+      {out}
+      {tags.map((t, k) => <g key={`t${k}`}><rect x={w - padR + 4} y={t.y - 7.5} width={padR - 6} height="16" rx="4" fill={t.c} /><text x={w - padR + 7} y={t.y + 4} className="pat-tag-t" textAnchor="start">{t.text}</text></g>)}
     </svg>
   )
 }

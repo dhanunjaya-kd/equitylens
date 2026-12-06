@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, PriceScaleMode, createChart, createSeriesMarkers, createTextWatermark } from 'lightweight-charts'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { palettes, useAppearance, workspaces } from '../appearance'
@@ -7,8 +7,9 @@ import { chime } from '../components/BreakingBar'
 import { INDICATORS, BY_ID, calc as icalc } from '../indicators'
 import IndicatorPicker, { addRecent } from '../components/IndicatorPicker'
 import { drawOverlay } from '../components/overlay'
+import { patKey } from '../components/patternShapes'
 import { COLOURS, DRAW_C, TOOL, TOOL_GROUPS, drawShapes, hitTest, makeXY } from '../components/drawing'
-import { AIPanel, CandlesPanel, EventsPanel, FlowPanel, GapsPanel, LevelsPanel, NotesPanel, OrderFlowPanel, PatternPanel, ScannerPanel } from '../components/TermPanels'
+import { useStudies, AIPanel, CandlesPanel, EventsPanel, FlowPanel, GapsPanel, LevelsPanel, NotesPanel, OrderFlowPanel, PatternPanel, ScannerPanel } from '../components/TermPanels'
 
 // Live terminal: a screen, no orders. NSE stocks, index options, stock F&O, US stocks.
 // Every panel shows the time its source stamped. A figure that fails a check is left out with the reason.
@@ -202,6 +203,15 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
     const main = line
       ? chart.addSeries(LineSeries, { color: up, lineWidth: 2, lastValueVisible: false, priceLineStyle: LineStyle.Dotted })
       : chart.addSeries(CandlestickSeries, { upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down, lastValueVisible: false, priceLineStyle: LineStyle.Dotted })
+    // the focused chart pattern's target and stop stay in view
+    main.applyOptions({ autoscaleInfoProvider: (orig) => {
+      const res = orig()
+      const ov = ovRef.current
+      const P = ov?.focus && (ov.patterns || []).find((x) => patKey(x) === ov.focus)
+      if (!res?.priceRange || !P) return res
+      const vals = [P.target, P.stop, P.level].filter((v) => v != null)
+      return { ...res, priceRange: { minValue: Math.min(res.priceRange.minValue, ...vals), maxValue: Math.max(res.priceRange.maxValue, ...vals) } }
+    } })
     const L = (ln, pane, own, color) => chart.addSeries(LineSeries, {
       color, lineWidth: ln.width || 1.5, priceLineVisible: false, lastValueVisible: own, crosshairMarkerVisible: false, title: ln.label,
       lineStyle: ln.dash ? LineStyle.Dashed : LineStyle.Solid, ...(ln.dots ? { lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 1.6 } : {}),
@@ -451,6 +461,19 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
   }
   const zoomBy = (k) => { const ts = ref.current?.chart.timeScale(); if (!ts) return; const bs = ts.options().barSpacing; ts.applyOptions({ barSpacing: Math.max(1, Math.min(60, bs * k)) }) }
   const scrollBy = (n) => { const ts = ref.current?.chart.timeScale(); if (!ts) return; ts.scrollToPosition(ts.scrollPosition() + n, true) }
+  // tapping a pattern brings it into view: its first candle to a little past its projected lines
+  const focusKey = overlay?.focus
+  useEffect(() => {
+    const r = ref.current
+    if (!focusKey || !r?.days?.length) return
+    const P = (overlay?.patterns || []).find((x) => patKey(x) === focusKey)
+    const days = P?.draw?.days
+    if (!days?.length) return
+    const idx = (t) => { let lo = 0, hi = r.days.length - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (r.days[m] < t) lo = m + 1; else hi = m } return lo }
+    const a = idx(days[0]), b = r.days.length - 1
+    const pad = Math.max(8, Math.round((b - a) * 0.15)) + (P.draw.ahead || 0) * (P.tf === 'W' && frame === '1D' ? 5 : 1)
+    r.chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, a - 6), to: b + pad })
+  }, [focusKey, d]) // eslint-disable-line react-hooks/exhaustive-deps
   const resetView = () => { const r = ref.current; if (!r) return; r.chart.timeScale().resetTimeScale(); r.chart.priceScale('right').applyOptions({ autoScale: true }); setAuto(true) }
   const pickRange = (rg) => {
     setRangeK(rg[0])
@@ -923,11 +946,14 @@ export default function Terminal() {
   const setAlerts = (a) => { setAlertsRaw(a); saveLocal('eql_term_alerts', a) }
   const root = useRef()
   const [h, setH] = useState(null)
-  const [pattern, setPattern] = useState(null)                                // a chart pattern drawn on the chart
+  const [patOn, setPatOnRaw] = useState(() => loadJ('eql_tx_pat', true))      // chart patterns drawn on the chart
+  const setPatOn = (v) => { setPatOnRaw(v); saveJ('eql_tx_pat', v) }
+  const [patFocus, setPatFocus] = useState(null)                              // the one drawn in full
+  const [studies] = useStudies(patOn ? sym : null)
   const [lvOn, setLvOn] = useState(() => loadJ('eql_tx_levels', { prev: true, piv: false, cpr: false, zones: true, draw: false }))
   const setLevelsOn = (o) => { setLvOn(o); saveJ('eql_tx_levels', o) }
   const [lv, setLv] = useState(null)
-  useEffect(() => { setPattern(null) }, [sym])
+  useEffect(() => { setPatFocus(null) }, [sym])
   const nse = !isUSs(sym) && !isIdx(sym)
   const live = mk === 'US' ? usOpen() : nseOpen(isIdx(sym))        // indices follow F&O hours, stocks the closing auction
   const liveFno = mk === 'US' ? false : nseOpen(true)
@@ -939,7 +965,7 @@ export default function Terminal() {
     api(`/api/term/levels/${encodeURIComponent(sym)}?frame=${frame}&day=${istToday()}`).then((x) => alive && setLv(x)).catch((e) => alive && setLv({ ok: false, why: e.message }))
     return () => { alive = false }
   }, [sym, frame, wantLv])
-  const overlay = { levels: lvOn.draw ? lv : null, levelsOn: lvOn, pattern }
+  const overlay = useMemo(() => ({ levels: lvOn.draw ? lv : null, levelsOn: lvOn, patterns: patOn && studies?.ok ? studies.patterns || [] : [], focus: patFocus }), [lv, lvOn, patOn, studies, patFocus])
   // the terminal fills the window below the app's own header
   useEffect(() => {
     const fit = () => { const el = root.current; if (!el) return; const top = el.getBoundingClientRect().top + window.scrollY; setH(Math.max(520, window.innerHeight - top - 10)) }
@@ -1073,7 +1099,7 @@ export default function Terminal() {
               {p === 'ai' && <AIPanel sym={sym} name={head?.name} isIndex={isIdx(sym)} />}
               {p === 'scanner' && <ScannerPanel sym={sym} onPick={pickSym} />}
               {p === 'candles' && <CandlesPanel sym={sym} />}
-              {p === 'pattern' && <PatternPanel sym={sym} shown={pattern} onShow={setPattern} />}
+              {p === 'pattern' && <PatternPanel sym={sym} on={patOn} setOn={setPatOn} focus={patFocus} setFocus={setPatFocus} />}
               {p === 'levels' && <LevelsPanel sym={sym} isIndex={isIdx(sym)} data={lv} on={lvOn} setOn={setLevelsOn} frame={frame} />}
               {p === 'oflow' && <OrderFlowPanel sym={sym} />}
               {p === 'gaps' && <GapsPanel sym={sym} />}
