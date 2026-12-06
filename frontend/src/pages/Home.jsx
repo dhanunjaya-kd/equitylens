@@ -5,8 +5,9 @@ import { api, flag, getMarket, go, isDesktop, pct, recent, ticker, watchlist, si
 // 'Today' strip: the day's key facts from data the app already keeps; refreshes itself (every minute in market hours).
 const istNow = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }))
 const inOpen = (d, a, b) => { const m = d.getHours() * 60 + d.getMinutes(); return d.getDay() > 0 && d.getDay() < 6 && m >= a && m <= b }
-// NSE 09:15–15:30 IST · NYSE/Nasdaq 09:30–16:00 New York time (DST handled by the browser's own time-zone data)
-const marketOpen = (mk = 'IN') => (mk === 'US' ? inOpen(new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })), 570, 960) : inOpen(istNow(), 555, 930))
+// NSE 09:15–15:30 IST, closing auction to 15:40 from 7 Dec 2026 · NYSE/Nasdaq 09:30–16:00 New York time (DST handled by the browser's own time-zone data)
+const nseEnd = () => { const d = istNow(); const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; return day >= '2026-12-07' ? 940 : 930 }
+const marketOpen = (mk = 'IN') => (mk === 'US' ? inOpen(new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })), 570, 960) : inOpen(istNow(), 555, nseEnd()))
 const usd = (v) => (ok(v) ? (v >= 1000 ? `$${num(v / 1000, 1)} B` : `$${num(v, 0)} M`) : null)
 const TIME = { BMO: 'before open', AMC: 'after close' }
 const crore = (v) => (ok(v) ? `${v < 0 ? '−' : '+'}₹${num(Math.abs(v))} Cr` : '—')

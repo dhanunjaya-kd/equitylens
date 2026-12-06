@@ -117,6 +117,18 @@ def test_real_nse_futures():
     assert d["futures"][0]["ltp"] == 63998 and d["futures"][0]["basis"] == 164.55 and d["futures"][0]["oi"] == 49331
 
 
+def test_market_hours_from_7_dec_2026():
+    from datetime import datetime
+    Z = T.IST
+    fri = lambda h, m: datetime(2026, 12, 4, h, m, tzinfo=Z)    # old timings
+    mon = lambda h, m: datetime(2026, 12, 7, h, m, tzinfo=Z)    # new timings
+    assert T.market_open_ist(fri(15, 30)) and not T.market_open_ist(fri(15, 35))
+    assert T.market_open_ist(fri(15, 40), fno=True) and not T.market_open_ist(fri(15, 43), fno=True)
+    assert T.market_open_ist(mon(15, 40)) and not T.market_open_ist(mon(15, 41))
+    assert T.market_open_ist(mon(15, 45), fno=True) and not T.market_open_ist(mon(15, 46), fno=True)
+    assert not T.market_open_ist(mon(9, 14)) and not T.market_open_ist(datetime(2026, 12, 6, 11, 0, tzinfo=Z))
+
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):

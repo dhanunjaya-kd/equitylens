@@ -546,6 +546,11 @@ def watch(symbols: list[str]) -> dict:
         return {"rows": list(ex.map(one, [clean(s) for s in symbols if clean(s)][:40])), "source": "Yahoo Finance (may lag a little)"}
 
 
-def market_open_ist(now: Optional[datetime] = None) -> bool:
+NEW_TIMES = (2026, 12, 7)   # SEBI: stocks to 15:30 + closing auction to 15:40; F&O to 15:45 (expiring index contracts 15:30)
+
+
+def market_open_ist(now: Optional[datetime] = None, fno: bool = False) -> bool:
     now = now or datetime.now(IST)
-    return now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) <= (15, 30)
+    new = (now.year, now.month, now.day) >= NEW_TIMES
+    end = ((15, 45) if fno else (15, 40)) if new else ((15, 40) if fno else (15, 30))
+    return now.weekday() < 5 and (9, 15) <= (now.hour, now.minute) <= end

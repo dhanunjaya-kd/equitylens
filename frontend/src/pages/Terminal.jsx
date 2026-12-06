@@ -33,7 +33,14 @@ const isUSs = (s) => s.startsWith('US:')
 const isIdx = (s) => INDEX.includes(s)
 const ist = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }))
 const usOpen = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' })); const m = d.getHours() * 60 + d.getMinutes(); return d.getDay() > 0 && d.getDay() < 6 && m >= 570 && m < 960 }
-const nseOpen = () => { const d = ist(); const m = d.getHours() * 60 + d.getMinutes(); return d.getDay() > 0 && d.getDay() < 6 && m >= 555 && m <= 930 }
+// NSE hours. From 7 Dec 2026 (SEBI): stocks trade to 15:30, then the closing auction sets the close by 15:40;
+// F&O trades to 15:45, but expiring index contracts stop at 15:30 on their expiry day. Before that: stocks 15:30, F&O 15:40.
+const NEW_TIMES = '2026-12-07'
+const istDay = (d = ist()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const nseClose = (fno) => (istDay() >= NEW_TIMES ? (fno ? 945 : 940) : (fno ? 940 : 930))
+const nseOpen = (fno = false) => { const d = ist(); const m = d.getHours() * 60 + d.getMinutes(); return d.getDay() > 0 && d.getDay() < 6 && m >= 555 && m <= nseClose(fno) }
+const MON = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 }
+const expDay = (e) => { const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(e || ''); return m ? `${m[3]}-${String(MON[m[2][0].toUpperCase() + m[2].slice(1, 3).toLowerCase()] || 0).padStart(2, '0')}-${m[1].padStart(2, '0')}` : null }
 const tone = (v) => (!ok(v) ? 'var(--muted)' : v > 0 ? 'var(--good)' : v < 0 ? 'var(--bad)' : 'var(--muted)')
 const px = (v, cur = '₹') => (ok(v) ? `${cur}${num(v, 2)}` : '—')
 const big = (v) => (ok(v) ? (Math.abs(v) >= 1e7 ? `${num(v / 1e7, 2)} Cr` : Math.abs(v) >= 1e5 ? `${num(v / 1e5, 2)} L` : num(v)) : '—')
@@ -685,6 +692,10 @@ function Chain({ sym, live, noFutures }) {
         <span className="chip">Call OI <b>{big(c.ce_oi)}</b></span><span className="chip">Put OI <b>{big(c.pe_oi)}</b></span>
         <span className="small muted">{c.time ? `as of ${c.time}` : ''}<span className="src-note"> · NSE</span></span>
       </div>
+      {isIdx(sym) && expDay(c.expiry) === istDay() && istDay() >= NEW_TIMES && (() => {
+        const d = ist(), m = d.getHours() * 60 + d.getMinutes()
+        return <div className="small" style={{ color: 'var(--warn)', marginBottom: 8 }}>{m >= 930 ? 'Expired today: this contract stopped trading at 3:30 PM. Other expiries trade until 3:45 PM.' : 'Expiry today: this contract stops trading at 3:30 PM (other expiries trade until 3:45 PM). It settles at the index\'s average price from 3:00 to 3:30 PM.'}</div>
+      })()}
       <div className="term-oc-grid">
       <div className="tbl-wrap"><table className="tbl term-oc"><thead><tr>
         <th>Call OI</th><th>Chg OI</th><th>IV</th><th>Vol</th><th>LTP</th><th className="k">Strike</th><th>LTP</th><th>Vol</th><th>IV</th><th>Chg OI</th><th>Put OI</th>
@@ -900,7 +911,8 @@ export default function Terminal() {
   const root = useRef()
   const [h, setH] = useState(null)
   const nse = !isUSs(sym) && !isIdx(sym)
-  const live = mk === 'US' ? usOpen() : nseOpen()
+  const live = mk === 'US' ? usOpen() : nseOpen(isIdx(sym))        // indices follow F&O hours, stocks the closing auction
+  const liveFno = mk === 'US' ? false : nseOpen(true)
   // the terminal fills the window below the app's own header
   useEffect(() => {
     const fit = () => { const el = root.current; if (!el) return; const top = el.getBoundingClientRect().top + window.scrollY; setH(Math.max(520, window.innerHeight - top - 10)) }
@@ -1024,8 +1036,8 @@ export default function Terminal() {
                 </div>
               )}
               {p === 'data' && <Stats sym={sym} q={q} t={nseq?.trade} y={!q ? yq : null} list />}
-              {p === 'chain' && <div className="tx-pad"><Chain key={sym} sym={sym} live={live} noFutures /></div>}
-              {p === 'futures' && <FuturesPanel sym={sym} live={live} />}
+              {p === 'chain' && <div className="tx-pad"><Chain key={sym} sym={sym} live={liveFno} noFutures /></div>}
+              {p === 'futures' && <FuturesPanel sym={sym} live={liveFno} />}
               {p === 'depth' && <div className="tx-pad"><Depth t={nseq?.trade} q={q} /></div>}
               {p === 'alerts' && <div className="tx-pad"><Alerts sym={sym} head={head} alerts={alerts} setAlerts={setAlerts} /></div>}
               {p === 'ai' && <AIPanel sym={sym} name={head?.name} isIndex={isIdx(sym)} />}
