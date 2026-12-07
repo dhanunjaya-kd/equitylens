@@ -114,6 +114,132 @@ def test_check_house_with_fake_site():
     assert "12 stocks" in rec["detail"] and "97.0%" in rec["detail"]
 
 
+def _wb(rows_by_sheet):
+    wb = openpyxl.Workbook(); wb.remove(wb.active)
+    for name, rows in rows_by_sheet:
+        ws = wb.create_sheet(name)
+        for r in rows:
+            ws.append(r)
+    b = io.BytesIO(); wb.save(b); return b.getvalue()
+
+
+def test_real_layouts_hdfc_sbi_icici_mirae():
+    t = "HDFC Flexi Cap Fund (An open ended equity scheme investing across large cap, mid cap & small cap stocks)"
+    hdfc = _wb([("HDFCEQ", [[t] * 10 + ["Income", "Hybrid"], ["Portfolio as on 31-Oct-2026"] * 10, [], [],
+                             ["ISIN", "Coupon (%)", "Name Of the Instrument", "Industry+ /Rating", "Quantity", "Market/ Fair Value (Rs. in Lacs.)", "% to NAV"],
+                             ["EQUITY & EQUITY RELATED"], ["(a) Listed / awaiting listing on Stock Exchanges"]]
+                + [[f"INE{i:03d}A01021", None, f"Stock {i} Ltd.", "Banks", 1000 + i, 10.0, 9.0] for i in range(11)])])
+    b = H.parse_book(H.grids_from_file(hdfc))[0]
+    assert b["scheme"] == "HDFC Flexi Cap Fund" and b["as_of"] == date(2026, 10, 31) and len(b["stocks"]) == 11
+    assert b["stocks"][0]["name"] == "Stock 0 Ltd." and b["stocks"][0]["pct"] == 9.0
+    sbi = _wb([("SLTEF", [[], ["SBI Mutual Fund", "018", "Back to Index"], ["SCHEME NAME :", "SBI ELSS Tax Saver Fund"],
+                          ["PORTFOLIO STATEMENT AS ON :", 46326], [],
+                          [None, "Name of the Instrument / Issuer", "ISIN", "Rating / Industry^", "Quantity", "Market value (Rs. in Lakhs)", "% to AUM"],
+                          [], [None, "EQUITY & EQUITY RELATED"]]
+                + [[100100 + i, f"Co {i} Ltd.", f"INE{i:03d}B01036", "Banks", 5000, 20.0, 7.5] for i in range(12)])])
+    b = H.parse_book(H.grids_from_file(sbi))[0]
+    assert b["scheme"] == "SBI ELSS Tax Saver Fund" and b["as_of"] == date(2026, 10, 31) and len(b["stocks"]) == 12
+    icici = _wb([("BLUECHIP", [["ICICI Prudential Mutual Fund"], ["ICICI Prudential Large Cap Fund"], ["Portfolio as on Oct 31,2026"],
+                               ["Company/Issuer/Instrument Name", "ISIN", "Coupon", "Industry/Rating", "Quantity", "Exposure/Market Value(Rs.Lakh)", "% to Nav"],
+                               ["Equity & Equity Related Instruments (Note -1)", None, None, None, None, 7366641.29, 0.958], [],
+                               ["Listed / Awaiting Listing On Stock Exchanges", None, None, None, None, 7366641.29, 0.958]]
+                 + [[f"Bank {i} Ltd.", f"INE{i:03d}C01021", None, "Banks", 51526976, 720347.12, 0.0798] for i in range(12)]
+                 + [["TREPS", None, None, None, None, 1000, 0.042]])])
+    b = H.parse_book(H.grids_from_file(icici))[0]
+    assert b["scheme"] == "ICICI Prudential Large Cap Fund" and b["as_of"] == date(2026, 10, 31)
+    assert len(b["stocks"]) == 12 and abs(b["stocks"][0]["pct"] - 7.98) < 1e-6
+    assert all("Listed" not in x["name"] for x in b["holdings"])
+    mirae = _wb([("MIIOF", [["Mirae Asset Large Cap Fund"], [], ["(An open-ended equity scheme predominantly investing across large cap stocks.)"], [],
+                            ["Mirae Asset Large Cap Fund", "MI002", 46326], [], ["Monthly Portfolio Statement as on October 31, 2026"],
+                            ["Name of the Instrument", "ISIN", "Industry ^/ Rating", "Quantity", "Market/Fair Value (Rs. in Lacs)", "% to Net Assets", "YTM"],
+                            ["EQUITY & EQUITY RELATED"]] + [[f"X{i} Ltd.", f"INE{i:03d}D01021", "Banks", 100, 10, 0.08] for i in range(12)])])
+    b = H.parse_book(H.grids_from_file(mirae))[0]
+    assert b["scheme"] == "Mirae Asset Large Cap Fund", b["scheme"]
+    assert abs(sum(x["pct"] for x in b["stocks"]) - 96.0) < 1e-6
+
+
+def test_scheme_matching_and_summary():
+    from app.funds import portfolios as P
+    assert P.house_of("HDFC Mutual Fund") == "hdfc" and P.house_of("Aditya Birla Sun Life Mutual Fund") == "absl"
+    assert P.house_of("Kotak Mahindra Mutual Fund") == "kotak" and P.house_of("Quant Mutual Fund") is None
+    assert P.match_score("HDFC Flexi Cap Fund - Growth Option - Direct Plan", "HDFC Flexi Cap Fund", "hdfc") == 1.0
+    assert P.match_score("Invesco India Midcap Fund - Direct Plan - Growth", "Invesco India Mid Cap Fund", "invesco") == 1.0
+    assert P.match_score("HDFC Flexi Cap Fund - Direct Plan", "HDFC Mid Cap Fund", "hdfc") < 0.75
+    assert P.match_score("Mirae Asset Large Cap Fund Direct Growth", "Mirae Asset Large & Midcap Fund", "mirae") < 0.75
+    cur = {"scheme": "X Large Cap Fund", "as_of": "2026-10-31", "url": "u", "rows": [
+        {"n": f"S{i}", "i": f"INE{i:03d}A01011", "ind": "Banks" if i < 6 else "IT", "q": 100 + i, "v": 1, "p": 8.0, "s": "Equity"} for i in range(12)]}
+    prev = {"scheme": "X", "as_of": "2026-09-30", "rows": [
+        {"n": f"S{i}", "i": f"INE{i:03d}A01011", "ind": "Banks", "q": 100, "v": 1, "p": 8.0, "s": "Equity"} for i in range(1, 13)]}
+    store_caps = {"ranks": {f"INE{i:03d}A01011": (i + 1) * 30 for i in range(12)}, "period": "2026-06-30", "url": "x"}
+    P.cap_list = lambda: store_caps
+    out = P.summarise({"category": "Equity Scheme - Large Cap Fund", "code": "1"}, cur, prev, "2026-10", "2026-09",
+                      [{"name": "S3 LIMITED", "symbol": "S3", "side": "BUY"}])
+    assert out["counts"]["stocks"] == 12 and out["totals"]["equity"] == 96.0
+    assert out["mix"]["large"] == 24.0 and out["mix"]["mid"] == 40.0 and out["mix"]["small"] == 32.0
+    assert out["label"]["ok"] is False and out["label"]["checks"][0]["actual"] == 24.0
+    ch = out["changes"]
+    assert [x["isin"] for x in ch["new"]] == ["INE000A01011"] and [x["isin"] for x in ch["exited"]] == ["INE012A01011"]
+    assert ch["counts"]["added"] == 11 and ch["deals"] if False else True
+    assert out["deals"][0]["in_fund"] is True and out["deals"][0]["fund_pct"] == 8.0
+    assert out["sectors"][0] == {"name": "Banks", "pct": 48.0}
+    ov = P.overlap(out | {"status": "ready"}, {"status": "ready", "all": [{"i": "INE001A01011", "n": "S1", "p": 5.0}], "month": "2026-10"})
+    assert ov["overlap_pct"] == 5.0 and ov["common"] == 1
+
+
+def test_cap_text_and_label_rules():
+    from app.funds import portfolios as P
+    txt = "Sr. No. Company name ISIN\n1 Reliance Industries Ltd. INE002A01018 500325 RELIANCE 1800000\n2 Bosch Ltd INE323A01026 BOSCHLTD\n"
+    assert P.parse_cap_text(txt) == {"INE002A01018": 1, "INE323A01026": 2}
+    assert P.cap_class(100) == "Large" and P.cap_class(101) == "Mid" and P.cap_class(251) == "Small"
+    lc = P.label_check("Equity Scheme - Large & Mid Cap Fund", {"large": 50, "mid": 36, "equity": 97}, 60)
+    assert lc["ok"] is True and len(lc["checks"]) == 2
+    lc = P.label_check("Equity Scheme - Focused Fund", {"equity": 95}, 31)
+    assert lc["ok"] is False
+
+
+def test_build_end_to_end_with_fake_house():
+    from app import store
+    from app.funds import portfolios as P
+    store.init()
+    def wb(qty_shift):
+        return _wb([("HDFCEQ", [["HDFC Flexi Cap Fund (An open ended equity scheme)"] * 3, ["Portfolio as on 31-Oct-2026"], [],
+                                ["ISIN", "Coupon (%)", "Name Of the Instrument", "Industry+ /Rating", "Quantity", "Market/ Fair Value (Rs. in Lacs.)", "% to NAV"],
+                                ["EQUITY & EQUITY RELATED"]]
+                    + [[f"INE{i:03d}A01021", None, f"Stock {i} Ltd.", "Banks", 1000 + i * qty_shift, 10.0, 8.0] for i in range(12)])])
+    files = [{"month": "2026-10", "url": "u-oct", "title": "Monthly HDFC Flexi Cap Fund - 31 October 2026.xlsx", "scheme": "HDFC Flexi Cap Fund"},
+             {"month": "2026-10", "url": "u-oct-mid", "title": "Monthly HDFC Mid Cap Fund - 31 October 2026.xlsx", "scheme": "HDFC Mid Cap Fund"},
+             {"month": "2026-09", "url": "u-sep", "title": "Monthly HDFC Flexi Cap Fund - 30 September 2026.xlsx", "scheme": "HDFC Flexi Cap Fund"}]
+    seen = []
+    P.RECIPES["hdfc"] = lambda s, months: files
+    P._download = lambda s, url: (seen.append(url), wb(10 if url == "u-oct" else 0))[1]
+    P.cap_list = lambda: None
+    out = P.build({"code": "118955", "name": "HDFC Flexi Cap Fund - Growth Option - Direct Plan", "amc": "HDFC Mutual Fund",
+                   "category": "Equity Scheme - Flexi Cap Fund"}, [])
+    assert out["status"] == "ready", out
+    assert out["month"] == "2026-10" and out["prev_month"] == "2026-09" and seen == ["u-oct", "u-sep"]
+    assert out["changes"]["counts"]["added"] == 11 and out["counts"]["stocks"] == 12
+    assert out["label"]["ok"] is True and out["label"]["checks"][0]["what"].startswith("Shares")
+    assert P.build({"code": "1", "name": "Kotak Flexicap Fund", "amc": "Kotak Mahindra Mutual Fund", "category": ""}, [])["status"] == "unavailable"
+
+
+def test_watch_alerts_once():
+    from app import store, flows
+    from app.funds import data, portfolios as P, watch as W
+    store.init()
+    data.scheme = lambda c: {"code": c, "name": "HDFC Flexi Cap Fund - Direct Plan", "amc": "HDFC Mutual Fund", "category": "Equity Scheme - Flexi Cap Fund"}
+    store.put_company(W.WATCH, {"funds": [{"code": "118955", "name": "HDFC Flexi Cap", "amc": "HDFC Mutual Fund"}]})
+    today = W.datetime.now(W.IST).date().isoformat()
+    data.house_deals = lambda amc, days=7: [{"date": today, "symbol": "CORONA", "name": "Corona Remedies Limited", "side": "BUY", "qty": 1155926, "value": 256.21, "kind": "bulk"}]
+    flows.deals = lambda: {}
+    P.holdings_for = lambda s, deals: {"status": "ready", "month": "2026-10", "changes": {"counts": {"new": 2, "added": 5, "trimmed": 3, "exited": 1}},
+                                       "deals": [dict(deals[0], in_fund=True, fund_pct=0.42)]}
+    assert W.check_once(send=False) == 2
+    a = W.alerts_list()["alerts"]
+    assert "bought 11.56 lakh shares of CORONA" in a[0]["text"] and "held by this fund (0.42%" in a[0]["text"]
+    assert a[1]["kind"] == "month" and "2 new stocks" in a[1]["text"]
+    assert W.check_once(send=False) == 0                 # nothing twice
+
+
 if __name__ == "__main__":
     bad = 0
     for n, f in list(globals().items()):

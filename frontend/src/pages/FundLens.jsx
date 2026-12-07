@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, go, num, ok, pct, signed } from '../util'
+import { post } from '../components/EntryCard'
 
 // Funds & Bonds → Fund Lens. Every number here is worked out by EquityLens from AMFI NAVs (via mfapi.in, checked
 // against AMFI), niftyindices Total Return Indices and AMFI's expense-ratio table. Nothing is copied from a fund site.
@@ -15,7 +16,7 @@ function Why({ children }) {
   return <div className="small" style={{ background: 'var(--card2)', borderRadius: 8, padding: '8px 10px', marginTop: 8 }}><b>How to read it:</b> {children}</div>
 }
 
-function Search({ initial = '' }) {
+function Search({ initial = '', onPick = null, label = 'Search any mutual fund — name, fund house or AMFI scheme code', id = 'fund-q' }) {
   const [q, setQ] = useState(initial), [rows, setRows] = useState([]), [err, setErr] = useState('')
   useEffect(() => {
     if (q.trim().length < 2) { setRows([]); return undefined }
@@ -24,15 +25,15 @@ function Search({ initial = '' }) {
   }, [q])
   return (
     <div style={{ position: 'relative' }}>
-      <label htmlFor="fund-q" className="small muted">Search any mutual fund — name, fund house or AMFI scheme code</label>
-      <input id="fund-q" className="input" style={{ width: '100%', marginTop: 4 }} value={q} onChange={(e) => setQ(e.target.value)}
+      <label htmlFor={id} className="small muted">{label}</label>
+      <input id={id} className="input" style={{ width: '100%', marginTop: 4 }} value={q} onChange={(e) => setQ(e.target.value)}
         placeholder="e.g. invesco midcap, parag parikh, 120716" autoComplete="off" />
       {err && <div className="small t-bad" style={{ marginTop: 6 }}>{err}</div>}
       {rows.length > 0 && (
         <div className="card" style={{ position: 'absolute', zIndex: 20, left: 0, right: 0, marginTop: 4, maxHeight: 360, overflowY: 'auto', padding: 4 }}>
           {rows.map((r) => (
             <button key={r.code} className="btn" style={{ display: 'block', width: '100%', textAlign: 'left', border: 0, background: 'transparent', padding: '8px 10px' }}
-              onClick={() => { setRows([]); go(`funds/${r.code}`) }}>
+              onClick={() => { setRows([]); if (onPick) { setQ(r.name); onPick(r) } else go(`funds/${r.code}`) }}>
               <b>{r.name}</b> <span className="small muted">{[r.plan, r.option].filter(Boolean).join(' · ')}</span>
               <div className="small muted">{r.amc} · {r.category || '—'} · NAV ₹{r.nav} on {day(r.date)} · code {r.code}</div>
             </button>
@@ -41,6 +42,36 @@ function Search({ initial = '' }) {
       )}
     </div>
   )
+}
+
+function FundAlerts({ code = null }) {
+  const [a, setA] = useState(null)
+  useEffect(() => { api('/api/funds/alerts').then(setA).catch(() => {}) }, [code])
+  if (!a) return null
+  const rows = (a.alerts || []).filter((x) => !code || x.code === code)
+  if (!code && !(a.watched || []).length) return null
+  if (code && !(a.watched || []).some((f) => f.code === code) && !rows.length) return null
+  return (
+    <div className="card">
+      <h3>🔔 {code ? 'Alerts for this fund' : 'Your fund alerts'}</h3>
+      {!code && <div className="small muted">Watching: {(a.watched || []).map((f) => <a key={f.code} href={`#/funds/${f.code}`} style={{ marginRight: 10 }}>{f.name}</a>)}</div>}
+      {rows.length ? (
+        <div style={{ marginTop: 6 }}>{rows.slice(0, code ? 8 : 15).map((x, i) => (
+          <div key={i} className="small" style={{ padding: '6px 0', borderTop: '1px solid var(--line)' }}>
+            <span className="muted">{x.time}</span>{!code && <> · <b>{x.fund}</b></>} — <span className={x.kind === 'deal' ? (x.side === 'BUY' ? 't-good' : 't-bad') : ''}>{x.text}</span>
+          </div>))}</div>
+      ) : <div className="small muted" style={{ marginTop: 6 }}>No alerts yet. EquityLens checks every 30 minutes; NSE posts the day's bulk and block deals after the close.</div>}
+      <div className="small muted" style={{ marginTop: 6 }}>Telegram copies go out when Telegram alerts are switched on in Settings.{a.last_check ? ` Last check ${a.last_check}.` : ''}</div>
+    </div>
+  )
+}
+
+function WatchButton({ code }) {
+  const [on, setOn] = useState(null), [busy, setBusy] = useState(false)
+  useEffect(() => { api('/api/funds/alerts').then((a) => setOn((a.watched || []).some((f) => f.code === code))).catch(() => setOn(false)) }, [code])
+  if (on === null) return null
+  const flip = async () => { setBusy(true); try { const r = await post('/api/funds/watch', { code, on: !on }); setOn(r.watched.some((f) => f.code === code)) } finally { setBusy(false) } }
+  return <button className={`btn small ${on ? '' : 'primary'}`} disabled={busy} onClick={flip}>{on ? '🔔 Watching · stop' : '🔔 Watch this fund'}</button>
 }
 
 function Landing() {
@@ -58,6 +89,7 @@ function Landing() {
           {STARTERS.map(([c, n]) => <button key={c} className="btn small" onClick={() => go(`funds/${c}`)}>{n}</button>)}
         </div>
       </div>
+      <FundAlerts />
       <p className="disclaimer">Research aid, not investment advice. Past returns do not guarantee future returns.</p>
     </div>
   )
@@ -214,7 +246,7 @@ function Falls({ d }) {
           ))}</tbody>
         </table>
       </div>
-      <div className="small muted" style={{ marginTop: 6 }}>Today it is {pct(dd.current)} below its highest NAV. Ulcer Index {dd.ulcer ?? '—'} (lower = shallower, shorter falls).</div>
+      <div className="small muted" style={{ marginTop: 6 }}>Today it is {ok(dd.current) ? `${Math.abs(dd.current).toFixed(1)}%` : '—'} below its highest NAV. Ulcer Index {dd.ulcer ?? '—'} (lower = shallower, shorter falls).</div>
     </div>
   )
 }
@@ -300,29 +332,210 @@ function Sip({ d }) {
   )
 }
 
-function Deals({ d }) {
-  const rows = d.deals || []
+function Deals({ d, matched }) {
+  const rows = matched || d.deals || []
+  const hasMatch = !!matched
   return (
     <div className="card">
       <h3>Big buys and sells by {d.scheme.amc || 'this fund house'} (last 120 days)</h3>
       {rows.length ? (
         <div className="tbl-wrap">
           <table className="tbl">
-            <thead><tr><th style={{ textAlign: 'left' }}>Date</th><th style={{ textAlign: 'left' }}>Stock</th><th>Side</th><th>Shares</th><th>Price</th><th>Value</th><th style={{ textAlign: 'left' }}>As named by NSE</th></tr></thead>
+            <thead><tr><th style={{ textAlign: 'left' }}>Date</th><th style={{ textAlign: 'left' }}>Stock</th><th>Side</th><th>Shares</th><th>Price</th><th>Value</th><th style={{ textAlign: 'left' }}>As named by NSE</th>{hasMatch && <th>In this fund?</th>}</tr></thead>
             <tbody>{rows.slice(0, 15).map((r, i) => (
               <tr key={i}><td style={{ textAlign: 'left' }}>{day(r.date)}</td><td style={{ textAlign: 'left' }}><a href={`#/stock/${r.symbol}`}>{r.symbol}</a></td>
-                <td className={r.side === 'BUY' ? 't-good' : 't-bad'}>{r.side}</td><td>{num(r.qty)}</td><td>₹{num(r.price, 2)}</td><td>₹{num(r.value, 2)} Cr</td><td style={{ textAlign: 'left' }} className="small">{r.client} · {r.kind}</td></tr>
+                <td className={r.side === 'BUY' ? 't-good' : 't-bad'}>{r.side}</td><td>{num(r.qty)}</td><td>₹{num(r.price, 2)}</td><td>₹{num(r.value, 2)} Cr</td><td style={{ textAlign: 'left' }} className="small">{r.client} · {r.kind}</td>
+                {hasMatch && <td className={r.in_fund ? 't-good' : 'muted'}>{r.in_fund ? `Yes · ${r.fund_pct.toFixed(2)}%` : 'Not held'}</td>}</tr>
             ))}</tbody>
           </table>
         </div>
       ) : <div className="small muted">No bulk or block deals by this fund house in the days EquityLens has kept so far (Smart Money keeps every day's deals from the first time it is opened).</div>}
-      <Why>NSE names the fund <i>house</i>, not the scheme, so a deal here may be for another of its funds. From Phase 2, each deal is checked against this fund's own monthly holdings.</Why>
+      <Why>NSE names the fund <i>house</i>, not the scheme, so a deal may be for another of its funds. {hasMatch
+        ? <>“In this fund?” checks each stock against this fund's latest monthly holdings: “Yes” means this scheme held the stock at month end (its weight shown), so the deal could be for it; “Not held” means the deal was for another scheme, or the stock was bought after month end.</>
+        : <>Once this fund's monthly holdings load (below), each deal is checked against them.</>}</Why>
+    </div>
+  )
+}
+
+
+const PIE = ['#0f9d8a', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6', '#ec4899', '#84cc16', '#64748b', '#a3a3a3']
+const CAPS = [['large', 'Large', '#0f9d8a'], ['mid', 'Mid', '#3b82f6'], ['small', 'Small', '#f59e0b'], ['foreign', 'Foreign', '#8b5cf6'], ['unranked', 'Not ranked', '#94a3b8']]
+const mon = (m) => (m ? new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' }) : '—')
+const sh = (v) => (ok(v) ? num(Math.round(v)) : '—')
+
+function useHoldings(code) {
+  const [h, setH] = useState(null), [err, setErr] = useState('')
+  useEffect(() => {
+    let alive = true, t = null
+    const load = () => api(`/api/funds/scheme/${code}/holdings`).then((x) => {
+      if (!alive) return
+      setH(x); setErr('')
+      if (x.status === 'loading') t = setTimeout(load, 3000)
+    }).catch((e) => alive && setErr(e.message))
+    setH(null); load()
+    return () => { alive = false; clearTimeout(t) }
+  }, [code])
+  return [h, err]
+}
+
+function Holdings({ h, err, d }) {
+  if (err) return <div className="card"><h3>What it holds</h3><div className="small t-bad">{err}</div></div>
+  if (!h || h.status === 'loading') return <div className="card"><h3>What it holds</h3><div className="small muted">Reading {d.scheme.amc}'s own monthly portfolio file… The first time, the file is downloaded (some fund houses post one large file for all their schemes), so this can take up to a minute.</div></div>
+  if (h.status !== 'ready') return <div className="card"><h3>What it holds</h3><div className="small muted">Holdings not available: {h.reason}</div></div>
+  const sec = h.sectors || [], mix = h.mix || {}
+  const capRow = [CAPS.reduce((o, [k]) => ({ ...o, [k]: mix[k] || 0 }), { name: 'Shares' })]
+  return (
+    <>
+      <div className="card">
+        <h3 style={{ marginBottom: 2 }}>What it holds · {day(h.as_of)}</h3>
+        <div className="small muted">From {h.house_label}'s monthly portfolio for {mon(h.month)}{h.scheme_in_file ? ` (“${h.scheme_in_file}”)` : ''}.</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, margin: '10px 0' }}>
+          <Fact k="Stocks held" v={num(h.counts.stocks)} sub={h.counts.foreign ? `${h.counts.foreign} of them outside India` : null} />
+          <Fact k="In shares" v={`${h.totals.equity.toFixed(1)}%`} sub={`rest ${h.totals.other.toFixed(1)}%: cash, debt, others`} />
+          <Fact k="Top 10 together" v={`${h.top10_pct.toFixed(1)}%`} sub={h.top10_pct > 60 ? 'concentrated' : h.top10_pct < 35 ? 'widely spread' : 'moderate'} />
+          <Fact k="Large / Mid / Small" v={h.cap_source ? `${(mix.large || 0).toFixed(0)} / ${(mix.mid || 0).toFixed(0)} / ${(mix.small || 0).toFixed(0)}` : '—'} sub={h.cap_source ? '% of the fund' : 'AMFI list not loaded'} />
+        </div>
+        <div className="row" style={{ gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <div style={{ flex: '2 1 460px', minWidth: 0 }}>
+            <div className="tbl-wrap">
+              <table className="tbl">
+                <thead><tr><th style={{ textAlign: 'left' }}>Top 10 stock</th><th style={{ textAlign: 'left' }}>Industry</th><th>Size</th><th>Shares held</th><th>% of fund</th></tr></thead>
+                <tbody>{(h.top10 || []).map((r) => (
+                  <tr key={r.isin}><td style={{ textAlign: 'left' }}><b>{r.name}</b></td><td style={{ textAlign: 'left' }} className="small">{r.industry}</td>
+                    <td className="small">{r.cap || '—'}</td><td>{sh(r.qty)}</td>
+                    <td><div className="row" style={{ gap: 6, alignItems: 'center', justifyContent: 'flex-end' }}><span style={{ display: 'inline-block', height: 8, width: Math.max(2, r.pct * 6), background: 'var(--accent)', borderRadius: 4 }} />{r.pct.toFixed(2)}%</div></td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </div>
+          <div style={{ flex: '1 1 300px', minWidth: 0 }}>
+            <div className="small"><b>Sectors</b> (share of the whole fund)</div>
+            <ResponsiveContainer width="100%" height={220}>
+              <PieChart>
+                <Pie data={sec} dataKey="pct" nameKey="name" innerRadius={55} outerRadius={90} isAnimationActive={false}>
+                  {sec.map((x, i) => <Cell key={x.name} fill={PIE[i % PIE.length]} />)}
+                </Pie>
+                <Tooltip contentStyle={TIP} formatter={(v) => `${v.toFixed(2)}%`} />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="small">{sec.map((x, i) => (
+              <div key={x.name} className="row" style={{ gap: 6, alignItems: 'center' }}><span style={{ width: 10, height: 10, borderRadius: 2, background: PIE[i % PIE.length], display: 'inline-block' }} />
+                <span style={{ flex: 1 }}>{x.name}</span><b>{x.pct.toFixed(1)}%</b></div>))}</div>
+          </div>
+        </div>
+        {h.cap_source && (
+          <div style={{ marginTop: 12 }}>
+            <div className="small"><b>Company size</b> (AMFI's list: top 100 companies by market value are large, 101–250 mid, the rest small)</div>
+            <ResponsiveContainer width="100%" height={60}>
+              <BarChart data={capRow} layout="vertical" margin={{ left: 0, right: 0 }}>
+                <XAxis type="number" hide domain={[0, 100]} /><YAxis type="category" dataKey="name" hide />
+                <Tooltip contentStyle={TIP} formatter={(v) => `${v.toFixed(1)}%`} />
+                {CAPS.map(([k, label, c]) => <Bar key={k} dataKey={k} name={label} stackId="a" fill={c} isAnimationActive={false} />)}
+              </BarChart>
+            </ResponsiveContainer>
+            <div className="small row" style={{ gap: 12, flexWrap: 'wrap' }}>{CAPS.filter(([k]) => mix[k]).map(([k, label, c]) => (
+              <span key={k}><span style={{ width: 10, height: 10, borderRadius: 2, background: c, display: 'inline-block', marginRight: 4 }} />{label} {mix[k].toFixed(1)}%</span>))}</div>
+          </div>
+        )}
+        <Why>Every line comes from the fund house's own month-end portfolio file. Percentages are of the fund's net assets; whatever is not in shares sits in cash, government bills, debt or arbitrage positions.</Why>
+      </div>
+      <Changes h={h} />
+      <LabelCheck h={h} d={d} />
+    </>
+  )
+}
+
+function ChangeTable({ title, rows, kind }) {
+  if (!rows?.length) return null
+  return (
+    <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+      <div className="small" style={{ margin: '8px 0 4px' }}><b>{title}</b></div>
+      <table className="tbl"><tbody>{rows.slice(0, 8).map((r) => (
+        <tr key={r.isin}><td style={{ textAlign: 'left' }}>{r.name}</td>
+          <td className="small">{kind === 'new' ? `${sh(r.qty_now)} shares` : kind === 'exited' ? `sold all ${sh(r.qty_before)}` : `${sh(r.qty_before)} → ${sh(r.qty_now)}`}</td>
+          <td className={kind === 'new' || kind === 'added' ? 't-good' : 't-bad'}>{kind === 'new' ? `${r.pct_now.toFixed(2)}%` : kind === 'exited' ? `was ${r.pct_before.toFixed(2)}%` : `${r.change_pct > 0 ? '+' : ''}${r.change_pct}% shares`}</td></tr>
+      ))}</tbody></table>
+    </div>
+  )
+}
+
+function Changes({ h }) {
+  const c = h.changes
+  return (
+    <div className="card">
+      <h3>What it bought and sold{h.prev_month ? ` · ${mon(h.prev_month)} → ${mon(h.month)}` : ''}</h3>
+      {!c ? <div className="small muted">Only one month's file could be read so far, so there is nothing to compare yet.</div> : (
+        <>
+          <div className="small">New: <b className="t-good">{c.counts.new}</b> · Added to: <b className="t-good">{c.counts.added}</b> · Cut: <b className="t-bad">{c.counts.trimmed}</b> · Sold completely: <b className="t-bad">{c.counts.exited}</b></div>
+          <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
+            <ChangeTable title="New stocks" rows={c.new} kind="new" />
+            <ChangeTable title="Sold completely" rows={c.exited} kind="exited" />
+            <ChangeTable title="Bought more (biggest weight rise first)" rows={c.added} kind="added" />
+            <ChangeTable title="Cut (biggest weight fall first)" rows={c.trimmed} kind="trimmed" />
+          </div>
+          <Why>Counted in shares held at the two month ends, so price moves do not count as buying or selling. A split or bonus issue also changes the share count; check the company's corporate actions if a change looks too large.</Why>
+        </>
+      )}
+    </div>
+  )
+}
+
+function LabelCheck({ h, d }) {
+  const l = h.label
+  return (
+    <div className="card">
+      <h3>Label Check — is it really a {d.scheme.category?.split('-').pop()?.trim() || 'fund of its kind'}?</h3>
+      {!l ? <div className="small muted">SEBI's rule for this category is not a share-size rule, so there is nothing to check here.</div> : (
+        <>
+          <div className={l.ok ? 't-good' : l.ok === false ? 't-bad' : ''} style={{ fontWeight: 600 }}>{l.ok ? 'Meets SEBI’s rule for its category' : l.ok === false ? 'Below SEBI’s rule for its category this month' : '—'}</div>
+          <table className="tbl" style={{ marginTop: 6 }}><tbody>{l.checks.map((c) => (
+            <tr key={c.what}><td style={{ textAlign: 'left' }}>{c.what}</td><td><b>{c.what.includes('stocks') ? c.actual : `${c.actual}%`}</b></td><td className={c.ok ? 't-good' : 't-bad'}>{c.ok ? '✓' : '✗'}</td></tr>
+          ))}</tbody></table>
+          {l.note && <div className="small muted" style={{ marginTop: 4 }}>{l.note}</div>}
+          <Why>SEBI fixes how much of each category's money must sit in which shares (for example a Large Cap fund at least 80% in the 100 largest companies). Measured here on the month-end holdings against net assets; SEBI measures against total assets, so a value within a point of the line can differ.</Why>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Overlap({ d }) {
+  const [other, setOther] = useState(null), [o, setO] = useState(null), [err, setErr] = useState('')
+  useEffect(() => {
+    if (!other) return undefined
+    let alive = true, t = null
+    const load = () => api(`/api/funds/overlap?a=${d.scheme.code}&b=${other.code}`).then((x) => {
+      if (!alive) return
+      setO(x); setErr('')
+      if (x.status === 'loading') t = setTimeout(load, 3000)
+    }).catch((e) => alive && setErr(e.message))
+    setO(null); load()
+    return () => { alive = false; clearTimeout(t) }
+  }, [other, d.scheme.code])
+  return (
+    <div className="card">
+      <h3>Overlap with another fund</h3>
+      <Search id="ov-q" label="Pick a second fund to see how many of the same stocks they own" onPick={setOther} />
+      {err && <div className="small t-bad" style={{ marginTop: 6 }}>{err}</div>}
+      {other && (!o || o.status === 'loading') && <div className="small muted" style={{ marginTop: 8 }}>Reading both funds' monthly holdings…</div>}
+      {o?.status === 'unavailable' && <div className="small muted" style={{ marginTop: 8 }}>Not available: {o.reason}</div>}
+      {o?.status === 'ready' && (
+        <div style={{ marginTop: 10 }}>
+          <div><b style={{ fontSize: 22 }} className={o.overlap_pct > 50 ? 't-bad' : o.overlap_pct > 30 ? 't-warn' : 't-good'}>{o.overlap_pct.toFixed(1)}%</b> overlap · {o.common} stocks in common ({o.a_stocks} and {o.b_stocks} stocks held)</div>
+          <div className="tbl-wrap" style={{ marginTop: 6 }}>
+            <table className="tbl"><thead><tr><th style={{ textAlign: 'left' }}>Stock</th><th>In this fund</th><th>In the other</th></tr></thead>
+              <tbody>{o.rows.slice(0, 12).map((r) => <tr key={r.isin}><td style={{ textAlign: 'left' }}>{r.name}</td><td>{r.a.toFixed(2)}%</td><td>{r.b.toFixed(2)}%</td></tr>)}</tbody></table>
+          </div>
+          <Why>Overlap adds up, for each stock both funds own, the smaller of the two weights. Above about 50%, holding both funds gives little extra spread. Months compared: {mon(o.a_month)} and {mon(o.b_month)}.</Why>
+        </div>
+      )}
     </div>
   )
 }
 
 function Fund({ code }) {
   const [d, setD] = useState(null), [err, setErr] = useState('')
+  const [h, herr] = useHoldings(code)
   useEffect(() => { setD(null); setErr(''); api(`/api/funds/scheme/${code}`).then(setD).catch((e) => setErr(e.message)) }, [code])
   if (err) return <div className="card"><Search /><div className="t-bad" style={{ marginTop: 10 }}>{err}</div></div>
   if (!d) return <div className="card"><div className="small muted">Loading the fund… The first time a benchmark is opened, its full history since 2013 is downloaded once (about half a minute).</div></div>
@@ -336,7 +549,9 @@ function Fund({ code }) {
           {(s.plan || s.option) && <span className="chip">{[s.plan, s.option].filter(Boolean).join(' · ')}</span>}
           {d.benchmark?.name && <span className="chip">Compared with {d.benchmark.name}</span>}
         </div>
-        <h2 style={{ margin: '8px 0 2px' }}>{s.name}</h2>
+        <div className="row" style={{ gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <h2 style={{ margin: '8px 0 2px' }}>{s.name}</h2><WatchButton code={s.code} />
+        </div>
         <div className="small muted">{s.amc} · AMFI code {s.code}{s.isin ? ` · ISIN ${s.isin}` : ''} · NAV history {day(d.history.from)} to {day(d.history.to)}</div>
         {!d.direct_growth && <div className="small t-warn" style={{ marginTop: 6 }}>This is not a Direct-Growth plan. Search the same fund to open its Direct-Growth plan for the lowest cost.</div>}
         {d.benchmark?.note && <div className="small muted" style={{ marginTop: 6 }}>{d.benchmark.note}</div>}
@@ -355,15 +570,17 @@ function Fund({ code }) {
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'stretch' }}><Periods d={d} /><Rolling d={d} /></div>
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'stretch' }}><Falls d={d} /><Risk d={d} /></div>
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'stretch' }}><Cost d={d} /></div>
+      <Holdings h={h} err={herr} d={d} />
       <Sip d={d} />
-      <Deals d={d} />
+      <Deals d={d} matched={h?.status === 'ready' ? h.deals : null} />
+      <FundAlerts code={s.code} />
+      <Overlap d={d} />
       <div className="card small muted">
-        Coming next on this page: what the fund holds (sector donut, top 10, market-cap mix), what it bought and sold each month,
-        Label Check (is it really a {s.category?.split('-').pop()?.trim() || 'fund of its kind'}?), the fund manager's profile and record, and alerts.
+        Coming next on this page: the fund manager's profile and record.
       </div>
       <p className="disclaimer">
         Worked out by EquityLens from daily NAVs and Total Return Indices; built {d.built}. Research aid, not investment advice. Past returns do not guarantee future returns.
-        <span className="src-note"> Sources: AMFI NAVAll and mfapi.in (AMFI NAV history), niftyindices.com Total Return Indices, AMFI TER of MF schemes, NSE bulk and block deals.</span>
+        <span className="src-note"> Sources: AMFI NAVAll and mfapi.in (AMFI NAV history), niftyindices.com Total Return Indices, AMFI TER of MF schemes, NSE bulk and block deals{h?.status === 'ready' ? <>, {h.house_label}'s monthly portfolio file ({h.source_url}){h.cap_source ? <>, AMFI large/mid/small list for the six months to {day(h.cap_source.period)}</> : null}</> : null}.</span>
       </p>
     </div>
   )

@@ -63,6 +63,8 @@ def _background_jobs():
     jobs.start_background()           # data checks run by themselves after each month end, outside market hours
     from . import automation
     automation.start_background()     # scans: once after each market close (sessions.py)
+    from .funds import watch
+    watch.start_background()          # watched funds: big deals by their house and new monthly portfolios, every 30 min
 
 
 @app.middleware("http")
@@ -798,6 +800,54 @@ def funds_sip(code: str, amount: float = 5000, day: int = 8, start: str = "", st
         return data.sip_for(code, amount, day, start[:10], step_up)
     except data.FundError as e:
         raise HTTPException(503, str(e))
+
+
+@app.get("/api/funds/scheme/{code}/holdings")
+def funds_holdings(code: str):
+    from .funds import data, portfolios
+    s = data.scheme(code)
+    if not s:
+        raise HTTPException(404, "No scheme with this code in AMFI's list.")
+    try:
+        deals = data.house_deals(s.get("amc"))
+    except Exception:  # noqa: BLE001
+        deals = []
+    return portfolios.holdings_for(s, deals)
+
+
+@app.get("/api/funds/overlap")
+def funds_overlap(a: str, b: str):
+    from .funds import data, portfolios
+    sa, sb = data.scheme(a), data.scheme(b)
+    if not sa or not sb:
+        raise HTTPException(404, "Both funds must be AMFI scheme codes.")
+    ha, hb = portfolios.holdings_for(sa, []), portfolios.holdings_for(sb, [])
+    if "loading" in (ha.get("status"), hb.get("status")):
+        return {"status": "loading"}
+    ov = portfolios.overlap(ha, hb)
+    if not ov:
+        return {"status": "unavailable", "reason": ha.get("reason") if ha.get("status") != "ready" else hb.get("reason"),
+                "a": sa["name"], "b": sb["name"]}
+    return {"status": "ready", "a": sa["name"], "b": sb["name"], **ov}
+
+
+@app.get("/api/funds/alerts")
+def funds_alerts():
+    from .funds import watch
+    return watch.alerts_list()
+
+
+@app.post("/api/funds/watch")
+def funds_watch(body: dict):
+    from .funds import watch
+    code, on = str(body.get("code") or ""), bool(body.get("on"))
+    try:
+        funds = watch.set_watch(code, on)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    if on:
+        watch.first_check_later(code)
+    return {"watched": funds}
 
 
 @app.get("/api/funds/sourcecheck")

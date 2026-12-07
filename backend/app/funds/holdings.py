@@ -113,6 +113,11 @@ def find_date(texts: list[str]) -> Optional[date]:
         d = text_date(t, want_day=True)
         if d:
             return d
+    for t in texts:                                   # "PORTFOLIO STATEMENT AS ON : 46326" — an Excel day number
+        m = re.search(r"as on\b.*?\b(4[4-9]\d{3})\b", t, re.I) or re.search(r"\b(4[5-9]\d{3})\s*$", t)
+        if m:
+            from datetime import timedelta
+            return date(1899, 12, 30) + timedelta(days=int(m.group(1)))
     return None
 
 
@@ -157,7 +162,7 @@ def text_date(s: str, want_day: bool = False) -> Optional[date]:
 
 def _scheme_title(rows: list[list], upto: int, sheet: str) -> str:
     """The scheme's name: a line above the table saying 'Scheme Name: …' or the nearest line naming a Fund."""
-    lines = [" ".join(_cell(c) for c in r if _cell(c)) for r in rows[max(0, upto - 12):upto]]
+    lines = [" ".join(dict.fromkeys(_cell(c) for c in r if _cell(c))) for r in rows[max(0, upto - 12):upto]]
     for ln in reversed(lines):
         m = re.search(r"scheme name\s*[:\-]?\s*(.+)", ln, re.I)
         if m and len(m.group(1)) > 4:
@@ -166,6 +171,7 @@ def _scheme_title(rows: list[list], upto: int, sheet: str) -> str:
         if re.search(r"\b(fund|plan|etf|fof|scheme)\b", ln, re.I) and not re.search(r"^(portfolio|monthly portfolio statement|\d)", ln, re.I) \
                 and len(ln) < 220 and not re.search(r"mutual fund$", ln.strip(), re.I):
             ln = re.sub(r"^[A-Z]{2,6}\d{2,4}\s+", "", ln)          # a fund house's internal code in front: "RLMF112 …"
+            ln = re.sub(r"\s+[A-Z]{2,4}\d{2,4}(\s+\d{4,6})?\s*$", "", ln)  # … or behind: "… Fund MI002 46326"
             return re.sub(r"\s*\(an open.*$", "", ln, flags=re.I).strip()
     return sheet
 
@@ -188,7 +194,7 @@ def parse_book(grids: list[tuple[str, list[list]]]) -> list[dict]:
         for k, hi in enumerate(heads):
             cols = _header_map(rows[hi])
             end = heads[k + 1] if k + 1 < len(heads) else len(rows)
-            top = [" ".join(_cell(c) for c in r if _cell(c)) for r in rows[max(0, hi - 12):hi]]
+            top = [" ".join(dict.fromkeys(_cell(c) for c in r if _cell(c))) for r in rows[max(0, hi - 12):hi]]
             items, section = [], ""
             for r in rows[hi + 1:end]:
                 name = _cell(r[cols["name"]]) if cols["name"] < len(r) else ""
@@ -196,7 +202,7 @@ def parse_book(grids: list[tuple[str, list[list]]]) -> list[dict]:
                 isin = _cell(r[cols["isin"]]).upper() if "isin" in cols and cols["isin"] < len(r) else ""
                 if not name:
                     continue
-                if pct is None:
+                if pct is None or (not isin and re.search(r"equity related|listed|awaiting|^\(?[a-z]\)|sub ?total|^total|instruments$", name, re.I)):
                     if len(name) < 90:
                         section = name                      # a section line: "Equity & Equity related", "Debt Instruments"
                     continue

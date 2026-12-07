@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 8          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 9          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -426,28 +426,87 @@ def _nse_ann(symbol: str) -> list:
     return got if isinstance(got, list) else (got.get("data") or [])
 
 
+TEST_SCHEMES = {"ppfas": ["Parag Parikh Flexi Cap Fund"], "nippon": ["Nippon India Large Cap Fund"], "invesco": ["Invesco India Midcap Fund"],
+                "hdfc": ["HDFC Flexi Cap Fund"], "sbi": ["SBI Large Cap Fund", "SBI Bluechip Fund"], "icici": ["ICICI Prudential Large Cap Fund"],
+                "absl": ["Aditya Birla Sun Life Large Cap Fund", "Aditya Birla Sun Life Frontline Equity Fund"], "uti": ["UTI Flexi Cap Fund"],
+                "mirae": ["Mirae Asset Large Cap Fund"], "dsp": ["DSP Flexi Cap Fund"], "axis": [], "kotak": []}
+
+
 def holdings_checks() -> list[dict]:
-    """Phase 2: one row per fund house — its newest monthly portfolio file, found, downloaded and read (in parallel)."""
+    """Phase 2: one row per fund house — its file list, the newest month's file read, and one known scheme as proof."""
     from concurrent.futures import ThreadPoolExecutor
     from . import holdings as H
+    from . import portfolios as P
 
     def one(h):
         t0 = time.time()
-        sess = requests.Session()                      # cookies kept between calls (some sites redirect until a cookie is set)
-        sess.headers.update(UA)
-
-        def get(url, method="GET", **kw):
-            return sess.request(method, url, timeout=config.REQUEST_TIMEOUT, **kw)
+        hid = h["id"]
+        rec = {"id": f"hold_{hid}", "name": f"Holdings — {h['label']}", "used_for": f"What {h['label']} funds hold, monthly buys and sells, Label Check",
+               "status": "fail", "detail": "", "sample": [], "url": None}
         try:
-            rec = H.check_house(h, get, _nse_ann, today=datetime.now(IST).date())
+            if hid in P.NOT_USED:
+                rec["status"], rec["detail"] = "partial", P.NOT_USED[hid] + " Its funds show “holdings not available”."
+                return rec
+            sess = P._session()
+            files = P.RECIPES[hid](sess, P.recent_month_ends(4))
+            files = sorted([f for f in files if f.get("month")], key=lambda f: f["month"], reverse=True)
+            months = sorted({f["month"] for f in files}, reverse=True)
+            rec["sample"].append(f"{len(files)} monthly files listed; months {', '.join(months[:4]) or 'none'}")
+            rec["sample"] += [f"  {f['month']} · {f['title'][:70]} · {f['url'][:150]}" for f in files[:3]]
+            if not files:
+                rec["detail"] = "The fund house's list answered but held no monthly portfolio files."
+                return rec
+            store.put_company(f"FUNDS::files::{hid}", {"files": files})
+            blk = None
+            for want in TEST_SCHEMES.get(hid) or []:
+                for m in months[:2]:
+                    blk, kept = P.month_holdings(hid, files, m, want, sess)
+                    if blk:
+                        break
+                    if kept.get("error"):
+                        rec["sample"].append(f"  {m}: {kept['error']}")
+                if blk:
+                    break
+            if not blk:
+                rec["status"] = "partial"
+                rec["detail"] = f"Files listed for {months[0]}, but the test scheme ({', '.join(TEST_SCHEMES.get(hid) or [])}) was not found in them."
+                return rec
+            rows = blk["rows"]
+            stocks = [r for r in rows if r["i"] and (r["i"].startswith("INE") or not r["i"].startswith("IN")) and r["q"] and r["p"] > 0
+                      and not re.search(H.DERIV, (r["s"] or "") + " " + r["n"], re.I)]
+            total = sum(r["p"] for r in rows if r["i"])
+            rec["url"] = blk.get("url")
+            rec["sample"].append(f"TEST {blk['scheme'][:80]} · as on {blk['as_of']} · {len(rows)} lines, {len(stocks)} stocks · securities {total:.2f}% of net assets")
+            rec["sample"] += [f"  {r['n']} · {r['i']} · {r['ind']} · {r['q']:,.0f} shares · {r['p']:.2f}%" for r in sorted(stocks, key=lambda r: -r["p"])[:3]]
+            good = len(stocks) >= 10 and 85 <= total <= 101
+            rec["status"] = "pass" if good else "partial"
+            rec["detail"] = (f"{months[0]}: {blk['scheme'][:60]} read — {len(stocks)} stocks, securities {total:.1f}% of net assets."
+                             + ("" if good else " The total looks off, so this reading is checked again before use."))
         except Exception as e:  # noqa: BLE001
-            rec = {"id": f"hold_{h['id']}", "status": "fail", "detail": f"Error: {type(e).__name__}: {e}"[:300], "sample": [], "url": None}
-        rec.update(name=f"Holdings — {h['label']}", used_for=f"What {h['label']} funds hold, monthly buys and sells, Label Check",
-                   ms=int((time.time() - t0) * 1000))
+            rec["detail"] = f"Error: {type(e).__name__}: {str(e)[:200]}"
+        finally:
+            rec["ms"] = int((time.time() - t0) * 1000)
+        return rec
+
+    def caps():
+        t0 = time.time()
+        rec = {"id": "amfi_cap", "name": "AMFI large / mid / small cap list", "used_for": "Market-cap mix and Label Check",
+               "status": "fail", "detail": "", "sample": [], "url": None}
+        try:
+            c = P.cap_list()
+            if c:
+                rec.update(status="pass", url=c["url"], detail=f"{len(c['ranks']):,} companies ranked, list for the six months to {c['period']}.")
+                rec["sample"] = [f"{k} rank {v}" for k, v in sorted(c["ranks"].items(), key=lambda x: x[1])[:3]]
+            else:
+                rec["detail"] = "AMFI's half-yearly list did not download (tried .xlsx, .xls and .pdf for the last two periods)."
+        except Exception as e:  # noqa: BLE001
+            rec["detail"] = f"Error: {type(e).__name__}: {str(e)[:200]}"
+        rec["ms"] = int((time.time() - t0) * 1000)
         return rec
 
     with ThreadPoolExecutor(max_workers=6) as ex:
-        return list(ex.map(one, H.HOUSES))
+        out = list(ex.map(one, H.HOUSES))
+    return out + [caps()]
 
 
 def _worker() -> None:
