@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 7          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 8          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -433,8 +433,13 @@ def holdings_checks() -> list[dict]:
 
     def one(h):
         t0 = time.time()
+        sess = requests.Session()                      # cookies kept between calls (some sites redirect until a cookie is set)
+        sess.headers.update(UA)
+
+        def get(url, method="GET", **kw):
+            return sess.request(method, url, timeout=config.REQUEST_TIMEOUT, **kw)
         try:
-            rec = H.check_house(h, _get, _nse_ann, today=datetime.now(IST).date())
+            rec = H.check_house(h, get, _nse_ann, today=datetime.now(IST).date())
         except Exception as e:  # noqa: BLE001
             rec = {"id": f"hold_{h['id']}", "status": "fail", "detail": f"Error: {type(e).__name__}: {e}"[:300], "sample": [], "url": None}
         rec.update(name=f"Holdings — {h['label']}", used_for=f"What {h['label']} funds hold, monthly buys and sells, Label Check",

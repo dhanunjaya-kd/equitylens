@@ -15,6 +15,7 @@ fund page relies on it. Nothing is guessed: a fund house whose file is not found
 from __future__ import annotations
 
 import io
+import json
 import re
 import zipfile
 from datetime import date
@@ -164,6 +165,7 @@ def _scheme_title(rows: list[list], upto: int, sheet: str) -> str:
     for ln in reversed(lines):
         if re.search(r"\b(fund|plan|etf|fof|scheme)\b", ln, re.I) and not re.search(r"^(portfolio|monthly portfolio statement|\d)", ln, re.I) \
                 and len(ln) < 220 and not re.search(r"mutual fund$", ln.strip(), re.I):
+            ln = re.sub(r"^[A-Z]{2,6}\d{2,4}\s+", "", ln)          # a fund house's internal code in front: "RLMF112 …"
             return re.sub(r"\s*\(an open.*$", "", ln, flags=re.I).strip()
     return sheet
 
@@ -252,6 +254,12 @@ def page_links(html: str, base: str, pattern: str = r"portfolio|disclosure|downl
     return list(dict.fromkeys(out))
 
 
+def data_paths(html: str, base: str) -> list[str]:
+    """Addresses a page keeps in data-path / data-url attributes (some pages load their tables from these)."""
+    return list(dict.fromkeys(urljoin(base, m.group(1).replace("&amp;", "&")) for m in
+                              re.finditer(r"data-(?:path|url|src|api)\s*=\s*[\"']([^\"']+)[\"']", html, re.I) if re.search(r"portfolio", m.group(1), re.I)))
+
+
 def script_srcs(html: str, base: str) -> list[str]:
     return list(dict.fromkeys(urljoin(base, m.group(1)) for m in re.finditer(r"<script\b[^>]*src\s*=\s*[\"']([^\"']+)[\"']", html, re.I)))
 
@@ -315,13 +323,16 @@ HOUSES = [
                    "https://mf.nipponindiaim.com/InvestorServices/FactsheetsDocuments/NIMF-MONTHLY-PORTFOLIO-{DD}-{Month}-{YY}.xls"]},
     {"id": "invesco", "label": "Invesco India", "amc": "Invesco Mutual Fund", "test": r"Invesco India Mid ?cap",
      "pages": ["https://invescomutualfund.com/literature-and-form?tab=Complete", "https://invescomutualfund.com/about-us?tab=Financials",
-               "https://invescomutualfund.com/"]},
+               "https://invescomutualfund.com/"],
+     "apis": ["https://invescomutualfund.com/api/PortfolioStatement?year=0", "https://invescomutualfund.com/api/PortfolioStatement?year=2026",
+              "https://invescomutualfund.com/api/MonthlyDisclosures"]},
     {"id": "hdfc", "label": "HDFC", "amc": "HDFC Mutual Fund", "test": r"HDFC Flexi Cap", "nse": "HDFCAMC",
      "templates": [],
      "pages": ["https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio", "https://www.hdfcfund.com/statutory-disclosure"]},
     {"id": "sbi", "label": "SBI", "amc": "SBI Mutual Fund", "test": r"SBI (Large ?cap|Blue ?chip)",
      "pages": ["https://www.sbimf.com/portfolios"],
-     "apis": ["https://www.sbimf.com/ajaxcall/CMS/GetRecentPortfolios", "https://www.sbimf.com/ajaxcall/CMS/GetSchemePortfolioSheets"]},
+     "apis": [{"url": "https://www.sbimf.com/ajaxcall/CMS/GetRecentPortfolios", "json": ""},
+              {"url": "https://www.sbimf.com/ajaxcall/CMS/GetSchemePortfolioSheets", "json": {"FundId": "", "PSYear": "", "PSMonth": "", "PSFrequency": "Monthly"}}]},
     {"id": "icici", "label": "ICICI Prudential", "amc": "ICICI Prudential Mutual Fund", "test": r"ICICI Prudential (Large ?cap|Blue ?chip)",
      "nse": ["ICICIAMC", "ICICIPRAMC"],
      "pages": ["https://www.icicipruamc.com/downloads/others/monthly-portfolio-disclosures", "https://www.icicipruamc.com/downloads",
@@ -338,7 +349,9 @@ HOUSES = [
                    "https://transact.axismf.com/cms/sites/default/files/Statutory/Monthly%20Portfolio-{DD}%20{MM}%20{YY}.xlsx"]},
     {"id": "uti", "label": "UTI", "amc": "UTI Mutual Fund", "test": r"UTI Flexi ?Cap", "nse": "UTIAMC",
      "pages": ["https://www.utimf.com/downloads/consolidate-all-portfolio-disclosure", "https://www.utimf.com/downloads/portfolio-disclosure",
-               "https://www.utimf.com/downloads"]},
+               "https://www.utimf.com/downloads"],
+     "apis": ["https://www.utimf.com/api/page/consolidate-all-portfolio-disclosure", "https://www.utimf.com/api/page/portfolio-disclosure",
+              "https://www.utimf.com/api/page/forms-and-downloads-downloads"]},
     {"id": "mirae", "label": "Mirae Asset", "amc": "Mirae Asset Mutual Fund", "test": r"Mirae Asset Large Cap", "nse": "MIRAEAMC",
      "pages": ["https://www.miraeassetmf.co.in/downloads/portfolios", "https://www.miraeassetmf.co.in/downloads/statutory-disclosure/portfolios"]},
     {"id": "dsp", "label": "DSP", "amc": "DSP Mutual Fund", "test": r"DSP Flexi ?Cap",
@@ -365,7 +378,7 @@ def _site(u: str) -> str:
 def js_context(text: str, limit: int = 6) -> list[str]:
     """Short pieces of a script around the calls that load portfolio lists (to learn the address and its parameters)."""
     out = []
-    for m in re.finditer(r"ajaxcall[^\s\"']*|\$\.(?:ajax|get|post)\(|fetch\(|axios\.[a-z]+\(|url\s*:", text):
+    for m in re.finditer(r"ajaxcall[^\s\"']*|\$\.(?:ajax|get|post)\(|fetch\(|axios\.[a-z]+\(|url\s*:|MONTHS_BY_YEAR|RECENT_PORTFOLIOS", text):
         lo, hi = max(0, m.start() - 160), min(len(text), m.end() + 260)
         piece = text[lo:hi]
         if re.search(r"portfolio", piece, re.I):
@@ -413,7 +426,10 @@ def check_house(h: dict, get, nse_get=None, today: Optional[date] = None) -> dic
             return
         if js.status_code == 200:
             hints.extend(api_hints(js.text))
-            contexts.extend(js_context(js.text, 4))
+            got = js_context(js.text, 4)
+            contexts.extend(got)
+            if not got and re.search(r"portfolio", src, re.I):           # a small script named after portfolios: show its start
+                contexts.append(f"[{_short(src, 80)}] " + re.sub(r"\s+", " ", js.text[:1400]))
 
     while queue and len(seen) < 8:
         url = queue.pop(0)
@@ -433,6 +449,14 @@ def check_house(h: dict, get, nse_get=None, today: Optional[date] = None) -> dic
                      + (f", {sum(1 for x in fl if is_monthly(x))} look like monthly portfolios" if fl else ""))
         if html and len(seen) <= 2:
             queue += [u for u in page_links(html, base, r"portfolio") if u not in seen][:4]
+        for dp in data_paths(html, base)[:4]:
+            try:
+                r2 = get(dp, headers={"Accept": "application/json, text/plain, */*", "X-Requested-With": "XMLHttpRequest", "Referer": base})
+                fl2 = file_links(r2.text, dp)
+                links += fl2
+                proof.append(f"DATA {_short(dp)} → HTTP {r2.status_code}, {len(r2.content):,} bytes, {len(fl2)} spreadsheet links: {r2.text[:300]!r}")
+            except Exception as e:  # noqa: BLE001
+                proof.append(f"DATA {_short(dp)} → {type(e).__name__}")
         if html and not any(is_monthly(x) for x in fl):           # page built in the browser: look in its scripts
             hints += api_hints(html)
             contexts += js_context(html, 3)
@@ -444,11 +468,19 @@ def check_house(h: dict, get, nse_get=None, today: Optional[date] = None) -> dic
     for hnt in list(dict.fromkeys(hints)):                         # scripts the page names in its own code (e.g. /Content/Service/Portfolios.js)
         if re.search(r"\.js(\?|$)", hnt) and re.search(r"portfolio", hnt, re.I):
             read_js(urljoin(h["pages"][0], hnt))
-    for u in h.get("apis", []):
+    for api in h.get("apis", []):
+        u, body = (api, None) if isinstance(api, str) else (api["url"], api.get("json", ""))
+        hdr = {"Accept": "application/json, text/html, */*", "X-Requested-With": "XMLHttpRequest", "Referer": h["pages"][0]}
         try:
-            r = get(u, headers={"Accept": "application/json, text/plain, */*", "X-Requested-With": "XMLHttpRequest", "Referer": h["pages"][0]})
-            proof.append(f"API {_short(u)} → HTTP {r.status_code}, {r.headers.get('Content-Type', '?')}, {len(r.content):,} bytes: {r.text[:300]!r}")
-            links += file_links(r.text, u)
+            if body is None:
+                r = get(u, headers=hdr)
+            else:
+                r = get(u, method="POST", headers={**hdr, "Content-Type": "application/json;charset=utf-8"},
+                        data=body if isinstance(body, str) else json.dumps(body))
+            fl = file_links(r.text, u)
+            links += fl
+            proof.append(f"API {'POST ' if body is not None else ''}{_short(u)} {'' if not body else body} → HTTP {r.status_code}, "
+                         f"{r.headers.get('Content-Type', '?')}, {len(r.content):,} bytes, {len(fl)} spreadsheet links: {r.text[:600]!r}")
         except Exception as e:  # noqa: BLE001
             proof.append(f"API {_short(u)} → {type(e).__name__}")
     for tpl in h.get("templates", []):
@@ -487,13 +519,14 @@ def check_house(h: dict, get, nse_get=None, today: Optional[date] = None) -> dic
         rec["detail"] = "No monthly portfolio file found yet. The proof lists what each page answered and, for pages built in the browser, addresses found in their scripts."
         return rec
     proof.append("Newest files: " + " | ".join(f"{c['month'] or '?'} {_short(c['url'], 110)}" for c in cands[:6]))
-    month = cands[0]["month"]
     words = [w for w in re.findall(r"[a-z]{4,}", h["test"].lower()) if w not in ("fund", "india")]
-    same = [c for c in cands if c["month"] == month] or cands[:1]
-    same.sort(key=lambda c: -sum(w in (c["url"] + c["text"]).lower().replace("%20", " ") for w in words))
-    rec["url"] = same[0]["url"]
+    uniq = list({c["url"]: c for c in cands}.values())
+    order = sorted(uniq[:12], key=lambda c: (c["month"] or "", sum(w in (c["url"] + c["text"]).lower().replace("%20", " ") for w in words),
+                                             bool(re.search(r"month[\s_-]?end|monthly", (c["url"] + c["text"]).lower()))), reverse=True)
+    rec["url"] = order[0]["url"]
+    month = order[0]["month"]
     read_any, b, blocks = False, None, []
-    for cand in same[:4]:                                          # some houses post one file per scheme or per category
+    for cand in order[:5]:                                         # some houses post one file per scheme or per category
         content, err = _read_file(get, cand, proof)
         if content is None:
             continue
@@ -507,7 +540,7 @@ def check_house(h: dict, get, nse_get=None, today: Optional[date] = None) -> dic
         proof.append(f"READ {len(grids)} sheets, {len(blocks)} scheme tables. First schemes: " + " | ".join(x['scheme'][:60] for x in blocks[:6]))
         b = scheme_block(blocks, h["test"])
         if b:
-            rec["url"] = cand["url"]
+            rec["url"], month = cand["url"], cand["month"]
             break
         if not blocks and grids:
             proof.extend(f"  {grids[0][0]} row {i}: " + " | ".join(_cell(c) for c in row if _cell(c))[:200] for i, row in enumerate(grids[0][1][:10]))
