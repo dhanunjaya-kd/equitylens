@@ -856,6 +856,12 @@ def funds_mycas_forget():
     return {"status": "empty"}
 
 
+@app.get("/api/bonds")
+def bonds_desk(force: bool = False):
+    from .funds import bonds
+    return bonds.desk(force)
+
+
 @app.get("/api/funds/overlap")
 def funds_overlap(a: str, b: str):
     from .funds import data, portfolios

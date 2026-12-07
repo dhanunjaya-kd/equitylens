@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 11          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 12          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -432,6 +432,9 @@ TEST_SCHEMES = {"ppfas": ["Parag Parikh Flexi Cap Fund"], "nippon": ["Nippon Ind
                 "mirae": ["Mirae Asset Large Cap Fund"], "dsp": ["DSP Flexi Cap Fund"], "axis": [], "kotak": []}
 
 
+REFERER_BONDS = "https://www.nseindia.com/market-data/bonds-traded-in-capital-market"
+
+
 def holdings_checks() -> list[dict]:
     """Phase 2: one row per fund house — its file list, the newest month's file read, and one known scheme as proof."""
     from concurrent.futures import ThreadPoolExecutor
@@ -522,9 +525,30 @@ def holdings_checks() -> list[dict]:
         rec["ms"] = int((time.time() - t0) * 1000)
         return rec
 
+    def bnd():
+        t0 = time.time()
+        rec = {"id": "nse_bonds", "name": "NSE bonds traded in the cash market", "used_for": "Bond Desk: T-Bills, G-Secs, State loans, company bonds",
+               "status": "fail", "detail": "", "sample": [], "url": REFERER_BONDS}
+        try:
+            from . import bonds as BD
+            d = BD.desk(force=True)
+            rows = d.get("rows") or []
+            kinds = {k: sum(1 for r in rows if r["kind"] == k) for k in ("tbill", "gsec", "sdl", "corp")}
+            if rows and kinds["tbill"] and kinds["corp"]:
+                rec["status"] = "pass"
+                rec["detail"] = f"{kinds['tbill']} T-Bills, {kinds['gsec']} G-Secs, {kinds['sdl']} State loans, {kinds['corp']} company bonds · NSE time {d.get('as_of')}."
+                tb = sorted((r for r in rows if r["kind"] == "tbill" and r.get("yield")), key=lambda r: r["days_left"])[:2]
+                rec["sample"] = [f"{r['symbol']} price {r['price']} · {r['days_left']} days · yield {r['yield']}%" for r in tb]
+            else:
+                rec["detail"] = d.get("error") or f"The list answered but looked incomplete: {kinds}."
+        except Exception as e:  # noqa: BLE001
+            rec["detail"] = f"Error: {type(e).__name__}: {str(e)[:200]}"
+        rec["ms"] = int((time.time() - t0) * 1000)
+        return rec
+
     with ThreadPoolExecutor(max_workers=6) as ex:
         out = list(ex.map(one, H.HOUSES))
-    return out + [caps(), mgr()]
+    return out + [caps(), mgr(), bnd()]
 
 
 def _worker() -> None:

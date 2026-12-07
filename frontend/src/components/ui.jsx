@@ -151,7 +151,7 @@ export function navItems(market) {
     ['compare', 'compare', 'Compare', I.compare, 'Research'], ['ipo', 'ipo', 'IPO research', I.rocket, 'Research'],
     ['dashboard', 'dashboard', 'Dashboard', I.dash, 'Markets'], ['premarket', 'premarket', 'Pre-market', I.sun, 'Markets'], ['movers', 'movers', 'Market Movers', I.fire, 'Markets'],
     ['heatmap', 'heatmap', 'Heatmap', I.grid, 'Markets'], ['terminal', 'terminal', 'Terminal', I.term, 'Markets'], ['news', 'news', 'News', I.news, 'Markets'],
-    ['funds', 'funds', 'Fund Lens', I.fund, 'Funds & Bonds'], ['myfunds', 'myfunds', 'My Funds', I.brief, 'Funds & Bonds'],
+    ['funds', 'funds', 'Fund Lens', I.fund, 'Funds & Bonds'], ['myfunds', 'myfunds', 'My Funds', I.brief, 'Funds & Bonds'], ['bonds', 'bonds', 'Bond Desk', I.bank, 'Funds & Bonds'],
     ['scanners', 'scanners', 'Scanners', I.radar, 'Trading signals'], ['patterns', 'patterns', 'Chart patterns', I.pattern, 'Trading signals'],
     ['money', 'money', 'Smart Money', I.money, 'Trading signals'], ['fiidii', 'fiidii', 'FII / DII', I.bank, 'Trading signals'],
     ['watch', 'watch', 'Watchlist', I.star, 'My space'], ['portfolio', 'portfolio', 'My Portfolio', I.brief, 'My space'],
@@ -317,7 +317,7 @@ export function MarketOnly({ market, what }) {
   )
 }
 
-const IN_ONLY = ['premarket', 'funds', 'myfunds']
+const IN_ONLY = ['premarket', 'funds', 'myfunds', 'bonds']
 
 export function SideNav({ page, market, onMarket, theme, onTheme }) {
   const groups = navGroups(market)

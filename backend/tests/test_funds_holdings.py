@@ -346,3 +346,20 @@ def test_my_cas_slim_flows_and_xray(monkeypatch):
     assert x["look"]["sectors"][0] == {"name": "Banks", "pct": 10.0} and x["xirr"] is not None
     C.forget()
     assert C.xray()["status"] == "empty"
+
+
+def test_bond_desk_parsing():
+    from datetime import date
+    from app.funds import bonds as B
+    assert B.tbill_maturity("364D210127") == (364, date(2027, 1, 21)) and B.tbill_maturity("723GS2039") is None
+    assert B.coupon_year("723GS2039") == (7.23, 2039) and B.coupon_year("766RJ31") == (7.66, 2031)
+    assert B._num("20 K") == 20000 and B._num("19.70 L") == 1970000 and B._num("648.34") == 648.34 and B._num("-") is None
+    g = B.parse_gsec([{"series": "TB", "symbol": "91D140127", "lastPrice": 99.22, "totalTradedVolume": "100", "companyName": "Government of India"},
+                      {"series": "GS", "symbol": "723GS2039", "lastPrice": 102.57, "totalTradedVolume": "410", "companyName": "Government of India"},
+                      {"series": "SG", "symbol": "766RJ31", "lastPrice": 100.89, "companyName": "Rajasthan State"}], date(2026, 12, 7))
+    tb, gs, sdl = g
+    assert tb["days_left"] == 38 and abs(tb["yield"] - (100 / 99.22 - 1) * 365 / 38 * 100) < 0.01
+    assert gs["current_yield"] == round(7.23 / 102.57 * 100, 2) and sdl["kind"] == "sdl" and sdl["issuer"] == "Rajasthan State"
+    c = B.parse_corp([{"symbol": "871REC28", "coupr": "8.71", "face_value": "1000", "ltP": "1050.55", "maturity_date": "24-Sep-2028",
+                       "bYield": "0", "qtycsv": 4673, "trdValcsv": 4905855.59, "series": "N9"}], date(2026, 12, 7))[0]
+    assert c["issuer"] == "REC" and c["current_yield"] == round(87.1 / 1050.55 * 100, 2) and c["nse_yield"] is None and c["maturity"] == "2028-09-24"
