@@ -1,0 +1,459 @@
+"""Fund holdings, read from each fund house's own monthly portfolio file (Phase 2 of Funds & Bonds).
+
+SEBI makes every fund house publish each scheme's full portfolio within 10 days of month end, as a
+spreadsheet on its own website. There is no common API (AMFI only links out to the fund houses), so:
+
+  1. find the file   each fund house has a discovery recipe: a listing page to read links from, a URL template
+                     for month-end files, or (for sites that build their page in the browser) the page's own
+                     script files, searched for the address the page loads its list from
+  2. read the file   one reader for the SEBI layout: a header row with the instrument name, ISIN, industry,
+                     quantity, market value and "% to net assets", one block per scheme (sheet or section)
+
+Everything here is reported with proof (address asked, answer size, first rows) by the data check before any
+fund page relies on it. Nothing is guessed: a fund house whose file is not found shows "holdings not available".
+"""
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+from datetime import date
+from typing import Optional
+from urllib.parse import urljoin, urlparse
+
+# ------------------------------------------------------------------ reading a portfolio workbook
+MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
+_MONTH_RE = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+
+
+def _cell(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return re.sub(r"\s+", " ", str(v)).strip()
+
+
+def _num(v) -> Optional[float]:
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v).strip().replace(",", "").replace("%", "").replace("$", "").replace("#", "").replace("*", "").strip()
+    neg = s.startswith("(") and s.endswith(")")
+    s = s.strip("()").strip()
+    try:
+        x = float(s)
+    except ValueError:
+        return None
+    return -x if neg else x
+
+
+def grids_from_file(content: bytes, name: str = "") -> list[tuple[str, list[list]]]:
+    """(sheet name, rows of cells) for .xlsx, .xls, an HTML table saved as .xls, or a .zip of any of these."""
+    head = content[:8]
+    out: list[tuple[str, list[list]]] = []
+    if head[:2] == b"PK":
+        try:
+            zf = zipfile.ZipFile(io.BytesIO(content))
+        except zipfile.BadZipFile:
+            return out
+        names = zf.namelist()
+        if any(n.startswith("xl/") for n in names):          # an .xlsx is itself a zip
+            import openpyxl
+            wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+            for ws in wb.worksheets:
+                out.append((ws.title, [list(r) for r in ws.iter_rows(values_only=True)]))
+            return out
+        for n in names:                                       # a zip of workbooks
+            if re.search(r"\.(xlsx?|xlsm)$", n, re.I):
+                out += [(f"{n} › {s}", g) for s, g in grids_from_file(zf.read(n), n)]
+        return out
+    if head[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":     # old binary .xls
+        import xlrd
+        wb = xlrd.open_workbook(file_contents=content)
+        for sh in wb.sheets():
+            out.append((sh.name, [sh.row_values(i) for i in range(sh.nrows)]))
+        return out
+    low = content[:400000].lower()
+    if b"<table" in low:
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(content, "lxml")
+        for i, t in enumerate(soup.find_all("table")):
+            out.append((f"table {i + 1}", [[td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])] for tr in t.find_all("tr")]))
+    return out
+
+
+_COLS = {
+    "name": r"name of (the )?instrument|instrument name|company.*name|issuer|name of (the )?(security|company|issuer)|security name|^name$|^company$|^instrument$",
+    "isin": r"\bisin\b",
+    "industry": r"industry|sector|rating",
+    "qty": r"quantity|no\.? ?of (shares|units)|^qty",
+    "value": r"market.*value|fair value|exposure|value.*(lakh|lac|crore|cr\b|rs)",
+    "pct": r"%.*(net asset|nav|aum)|(net asset|nav).*%|% to|% of|percentage",
+}
+
+
+def _header_map(row: list) -> Optional[dict]:
+    cells = [_cell(c).lower() for c in row]
+    m: dict[str, int] = {}
+    for key, rx in _COLS.items():
+        for i, c in enumerate(cells):
+            if c and re.search(rx, c) and i not in m.values():
+                if key == "industry" and m.get("name") == i:
+                    continue
+                m[key] = i
+                break
+    return m if "name" in m and "pct" in m and ("isin" in m or "qty" in m or "value" in m) else None
+
+
+def find_date(texts: list[str]) -> Optional[date]:
+    for t in texts:
+        d = text_date(t, want_day=True)
+        if d:
+            return d
+    return None
+
+
+def text_date(s: str, want_day: bool = False) -> Optional[date]:
+    """A date written in a title or file name: 'as on October 31, 2026', '31-Oct-26', '30092026', 'Oct_2026'."""
+    s = (s or "").lower().replace("_", " ").replace("-", " ").replace("%20", " ")
+    import calendar
+    m = re.search(r"(\d{1,2})(?:st|nd|rd|th)?\s*" + _MONTH_RE + r"[\s,]*(\d{4}|\d{2})\b", s)
+    if m:
+        y = int(m.group(3)); y = y + 2000 if y < 100 else y
+        mo = MONTHS[m.group(2)[:3]]
+        try:
+            return date(y, mo, int(m.group(1)))
+        except ValueError:
+            pass
+    m = re.search(_MONTH_RE + r"\s*(\d{1,2})(?:st|nd|rd|th)?[\s,]+(\d{4})", s)
+    if m:
+        try:
+            return date(int(m.group(3)), MONTHS[m.group(1)[:3]], int(m.group(2)))
+        except ValueError:
+            pass
+    m = re.search(r"(?<!\d)(\d{2})[\s./]?(\d{2})[\s./]?(20\d{2})(?!\d)", s)
+    if m and 1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(1)) <= 31:
+        try:
+            return date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+        except ValueError:
+            pass
+    m = re.search(r"\b(20\d{2})[\s./](\d{2})[\s./](\d{2})\b", s)
+    if m:
+        try:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            pass
+    if not want_day:
+        m = re.search(_MONTH_RE + r"\s*,?\s*(\d{4}|\d{2})\b", s)
+        if m:
+            y = int(m.group(2)); y = y + 2000 if y < 100 else y
+            mo = MONTHS[m.group(1)[:3]]
+            return date(y, mo, calendar.monthrange(y, mo)[1])
+    return None
+
+
+def _scheme_title(rows: list[list], upto: int, sheet: str) -> str:
+    """The scheme's name: a line above the table saying 'Scheme Name: …' or the nearest line naming a Fund."""
+    lines = [" ".join(_cell(c) for c in r if _cell(c)) for r in rows[max(0, upto - 12):upto]]
+    for ln in reversed(lines):
+        m = re.search(r"scheme name\s*[:\-]?\s*(.+)", ln, re.I)
+        if m and len(m.group(1)) > 4:
+            return m.group(1).strip()
+    for ln in reversed(lines):
+        if re.search(r"\b(fund|plan|etf|fof|scheme)\b", ln, re.I) and not re.search(r"^(portfolio|monthly portfolio statement)", ln, re.I) \
+                and len(ln) < 220 and not re.search(r"mutual fund$", ln.strip(), re.I):
+            return re.sub(r"\s*\(an open.*$", "", ln, flags=re.I).strip()
+    return sheet
+
+
+def parse_book(grids: list[tuple[str, list[list]]]) -> list[dict]:
+    """Every scheme block in a workbook: its name, date, holdings and the share of net assets they add to."""
+    out = []
+    for sheet, rows in grids:
+        heads = [i for i, r in enumerate(rows) if _header_map(r)]
+        for k, hi in enumerate(heads):
+            cols = _header_map(rows[hi])
+            end = heads[k + 1] if k + 1 < len(heads) else len(rows)
+            top = [" ".join(_cell(c) for c in r if _cell(c)) for r in rows[max(0, hi - 12):hi]]
+            items, section = [], ""
+            for r in rows[hi + 1:end]:
+                name = _cell(r[cols["name"]]) if cols["name"] < len(r) else ""
+                pct = _num(r[cols["pct"]]) if cols["pct"] < len(r) else None
+                isin = _cell(r[cols["isin"]]).upper() if "isin" in cols and cols["isin"] < len(r) else ""
+                if not name:
+                    continue
+                if pct is None:
+                    if len(name) < 90:
+                        section = name                      # a section line: "Equity & Equity related", "Debt Instruments"
+                    continue
+                if re.search(r"^(sub ?total|total|grand total|net assets|net current assets)\b", name, re.I) and not isin:
+                    continue
+                items.append({"name": name, "isin": isin if re.match(r"^IN[A-Z0-9]{10}$", isin) else "",
+                              "industry": _cell(r[cols["industry"]]) if "industry" in cols and cols["industry"] < len(r) else "",
+                              "qty": _num(r[cols["qty"]]) if "qty" in cols and cols["qty"] < len(r) else None,
+                              "value": _num(r[cols["value"]]) if "value" in cols and cols["value"] < len(r) else None,
+                              "pct": pct, "section": section})
+            if not items:
+                continue
+            s = sum(x["pct"] for x in items if x["isin"])
+            scale = 100.0 if 0 < s <= 1.5 else 1.0             # some files write 5.23% as 0.0523
+            for x in items:
+                x["pct"] = round(x["pct"] * scale, 4)
+            out.append({"sheet": sheet, "scheme": _scheme_title(rows, hi, sheet), "as_of": find_date(top),
+                        "header": [_cell(c) for c in rows[hi]], "holdings": items,
+                        "stocks": [x for x in items if x["isin"].startswith("INE") and x["qty"]]})
+    return out
+
+
+def scheme_block(blocks: list[dict], pattern: str, avoid: str = r"") -> Optional[dict]:
+    """The block for one scheme, by a name pattern; the one with most holdings if several match."""
+    hits = [b for b in blocks if re.search(pattern, b["scheme"] + " " + b["sheet"], re.I)
+            and not (avoid and re.search(avoid, b["scheme"], re.I))]
+    return max(hits, key=lambda b: len(b["holdings"])) if hits else None
+
+
+# ------------------------------------------------------------------ finding the file
+FILE_RE = re.compile(r"""["'(=\s]((?:https?:)?[^"'()\s<>]*?\.(?:xlsx|xls|xlsm|zip)(?:\?[^"'()\s<>]*)?)["')\s>]""", re.I)
+
+
+def file_links(html: str, base: str) -> list[dict]:
+    """Spreadsheet/zip links on a page (in <a> tags or anywhere in its text and inline data), with their link text."""
+    found: dict[str, str] = {}
+    for m in re.finditer(r"<a\b[^>]*href\s*=\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", html, re.I | re.S):
+        href, text = m.group(1), re.sub(r"<[^>]+>|\s+", " ", m.group(2)).strip()
+        if re.search(r"\.(xlsx|xls|xlsm|zip)(\?|$)", href, re.I):
+            found[urljoin(base, href.replace("&amp;", "&"))] = text
+    for m in FILE_RE.finditer(html.replace("\\/", "/")):
+        u = urljoin(base, m.group(1).replace("&amp;", "&"))
+        found.setdefault(u, "")
+    return [{"url": u, "text": t} for u, t in found.items()]
+
+
+def page_links(html: str, base: str, pattern: str = r"portfolio|disclosure|download") -> list[str]:
+    host = urlparse(base).netloc
+    out = []
+    for m in re.finditer(r"<a\b[^>]*href\s*=\s*[\"']([^\"'#]+)[\"'][^>]*>(.*?)</a>", html, re.I | re.S):
+        u = urljoin(base, m.group(1).replace("&amp;", "&"))
+        text = re.sub(r"<[^>]+>|\s+", " ", m.group(2))
+        if urlparse(u).netloc == host and re.search(pattern, u + " " + text, re.I) and not re.search(r"\.(pdf|xlsx?|zip|jpg|png)(\?|$)", u, re.I):
+            out.append(u)
+    return list(dict.fromkeys(out))
+
+
+def script_srcs(html: str, base: str) -> list[str]:
+    return list(dict.fromkeys(urljoin(base, m.group(1)) for m in re.finditer(r"<script\b[^>]*src\s*=\s*[\"']([^\"']+)[\"']", html, re.I)))
+
+
+def api_hints(text: str) -> list[str]:
+    """Addresses inside a page's scripts that look like where it loads its portfolio list from."""
+    hits = set()
+    for m in re.finditer(r"""["'`]((?:https?://[^"'`\s]+)?/[A-Za-z0-9_\-./{}$]*?(?:api|Api|API|service|Service|json|portfolio|Portfolio)[A-Za-z0-9_\-./{}$?=&]*)["'`]""", text):
+        u = m.group(1)
+        if re.search(r"portfolio|disclos|download|document|file|statutory", u, re.I) and len(u) < 200:
+            hits.add(u)
+    return sorted(hits)[:25]
+
+
+def is_monthly(link: dict) -> bool:
+    s = (link["url"] + " " + link["text"]).lower()
+    return "portfolio" in s and not re.search(r"fortnight|half[\s_-]?year|debt[\s_-]?scheme|riskometer|risk[\s_-]?param|sif|"
+                                              r"15th|\b15[\s_-]|top[\s_-]?10|aum|factsheet|ter\b", s)
+
+
+def newest(links: list[dict]) -> list[dict]:
+    """Monthly-portfolio links, newest first, each with the month its name says (links without a readable date last)."""
+    rows = []
+    for l in links:
+        if not is_monthly(l):
+            continue
+        d = text_date(l["text"]) or text_date(l["url"].rsplit("/", 1)[-1]) or text_date(l["url"])
+        rows.append({**l, "month": d.isoformat()[:7] if d else None})
+    return sorted(rows, key=lambda x: x["month"] or "", reverse=True)
+
+
+def month_ends(n: int = 4, today: Optional[date] = None) -> list[date]:
+    """The last n month-ends before today (newest first)."""
+    import calendar
+    t = today or date.today()
+    y, m = t.year, t.month
+    out = []
+    for _ in range(n):
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+        out.append(date(y, m, calendar.monthrange(y, m)[1]))
+    return out
+
+
+def fill_template(tpl: str, d: date) -> str:
+    full = d.strftime("%B")
+    return (tpl.replace("{YYYY}", f"{d.year}").replace("{YY}", f"{d.year % 100:02d}").replace("{MM}", f"{d.month:02d}")
+            .replace("{DD}", f"{d.day:02d}").replace("{Month}", full).replace("{Mon}", full[:3]).replace("{MONTH}", full.upper())
+            .replace("{month}", full.lower()).replace("{mon}", full[:3].lower()))
+
+
+# Each fund house: where its monthly portfolio file can be found, and one well-known scheme to prove the reading.
+HOUSES = [
+    {"id": "ppfas", "label": "PPFAS (Parag Parikh)", "amc": "PPFAS Mutual Fund", "test": r"Parag Parikh Flexi Cap",
+     "pages": ["https://amc.ppfas.com/downloads/portfolio-disclosure/", "https://amc.ppfas.com/downloads/factsheet/"],
+     "templates": ["https://amc.ppfas.com/downloads/portfolio-disclosure/{YYYY}/PPFAS_Monthly_Portfolio_Report_{Month}_{DD}_{YYYY}.xls"]},
+    {"id": "nippon", "label": "Nippon India", "amc": "Nippon India Mutual Fund", "test": r"Nippon India Large Cap",
+     "pages": ["https://mf.nipponindiaim.com/investor-service/downloads/factsheet-portfolio-and-other-disclosures"],
+     "templates": ["https://mf.nipponindiaim.com/InvestorServices/FactsheetsDocuments/NIMF-MONTHLY-PORTFOLIO-{DD}-{Mon}-{YY}.xls",
+                   "https://mf.nipponindiaim.com/InvestorServices/FactsheetsDocuments/NIMF-MONTHLY-PORTFOLIO-{DD}-{Month}-{YY}.xls"]},
+    {"id": "invesco", "label": "Invesco India", "amc": "Invesco Mutual Fund", "test": r"Invesco India Mid ?cap",
+     "pages": ["https://invescomutualfund.com/literature-and-form?tab=Complete", "https://invescomutualfund.com/about-us?tab=Financials",
+               "https://invescomutualfund.com/"]},
+    {"id": "hdfc", "label": "HDFC", "amc": "HDFC Mutual Fund", "test": r"HDFC Flexi Cap", "nse": "HDFCAMC",
+     "pages": ["https://www.hdfcfund.com/statutory-disclosure/portfolio/monthly-portfolio", "https://www.hdfcfund.com/statutory-disclosure"]},
+    {"id": "sbi", "label": "SBI", "amc": "SBI Mutual Fund", "test": r"SBI (Large ?cap|Blue ?chip)",
+     "pages": ["https://www.sbimf.com/portfolios", "https://www.sbimf.com/en-us/portfolios"]},
+    {"id": "icici", "label": "ICICI Prudential", "amc": "ICICI Prudential Mutual Fund", "test": r"ICICI Prudential (Large ?cap|Blue ?chip)",
+     "pages": ["https://www.icicipruamc.com/downloads/others/monthly-portfolio-disclosures", "https://www.icicipruamc.com/downloads",
+               "https://www.icicipruamc.com/statutory-disclosures"]},
+    {"id": "kotak", "label": "Kotak", "amc": "Kotak Mahindra Mutual Fund", "test": r"Kotak Flexi ?cap",
+     "pages": ["https://www.kotakmf.com/Information/portfolios", "https://www.kotakmf.com/Information/statutory-disclosure"],
+     "apis": ["https://www.kotakmf.com/api/kotakapi/portfolio/folderlist"]},
+    {"id": "absl", "label": "Aditya Birla Sun Life", "amc": "Aditya Birla Sun Life Mutual Fund", "test": r"Aditya Birla Sun Life (Large ?cap|Frontline)",
+     "nse": "ABSLAMC",
+     "pages": ["https://mutualfund.adityabirlacapital.com/forms-and-downloads/portfolio", "https://mutualfund.adityabirlacapital.com/resources/monthly-portfolio"]},
+    {"id": "axis", "label": "Axis", "amc": "Axis Mutual Fund", "test": r"Axis (Large ?cap|Blue ?chip)",
+     "pages": ["https://www.axismf.com/statutory-disclosures", "https://www.axismf.com/statutory-disclosures/portfolios"]},
+    {"id": "uti", "label": "UTI", "amc": "UTI Mutual Fund", "test": r"UTI Flexi ?Cap", "nse": "UTIAMC",
+     "pages": ["https://www.utimf.com/downloads/consolidate-all-portfolio-disclosure", "https://www.utimf.com/downloads/portfolio-disclosure",
+               "https://www.utimf.com/downloads"]},
+    {"id": "mirae", "label": "Mirae Asset", "amc": "Mirae Asset Mutual Fund", "test": r"Mirae Asset Large Cap",
+     "pages": ["https://www.miraeassetmf.co.in/downloads/portfolios", "https://www.miraeassetmf.co.in/downloads/statutory-disclosure/portfolios"]},
+    {"id": "dsp", "label": "DSP", "amc": "DSP Mutual Fund", "test": r"DSP Flexi ?Cap",
+     "pages": ["https://www.dspim.com/mandatory-disclosures/portfolio-disclosures", "https://www.dspim.com/downloads"]},
+]
+
+
+# ------------------------------------------------------------------ the data check for one fund house (runs on the user's machine)
+MAX_FILE = 80 * 1024 * 1024
+
+
+def _short(u: str, n: int = 140) -> str:
+    return u if len(u) <= n else u[:n] + "…"
+
+
+def check_house(h: dict, get, nse_get=None, today: Optional[date] = None) -> dict:
+    """Find this fund house's newest monthly portfolio file, read it and prove it with its test scheme.
+    `get(url, **kw)` is requests.get with browser headers; `nse_get(symbol)` returns NSE announcements (or None)."""
+    proof: list[str] = []
+    rec = {"id": f"hold_{h['id']}", "house": h["label"], "status": "fail", "detail": "", "sample": proof, "url": None}
+    links: list[dict] = []
+    seen: set[str] = set()
+    queue = list(h.get("pages", []))
+    hints: list[str] = []
+    while queue and len(seen) < 8:
+        url = queue.pop(0)
+        if url in seen:
+            continue
+        seen.add(url)
+        try:
+            r = get(url)
+        except Exception as e:  # noqa: BLE001
+            proof.append(f"PAGE {_short(url)} → {type(e).__name__}")
+            continue
+        html = r.text if r.status_code == 200 else ""
+        fl = file_links(html, r.url or url)
+        links += fl
+        proof.append(f"PAGE {_short(url)} → HTTP {r.status_code}, {len(r.content):,} bytes, {len(fl)} spreadsheet links"
+                     + (f", {sum(1 for x in fl if is_monthly(x))} look like monthly portfolios" if fl else ""))
+        if html and len(seen) <= 2:
+            queue += [u for u in page_links(html, r.url or url, r"portfolio") if u not in seen][:4]
+        if html and not fl and len(hints) < 25:                  # page built in the browser: look in its scripts
+            srcs = [s for s in script_srcs(html, r.url or url) if urlparse(s).netloc == urlparse(r.url or url).netloc][:10]
+            hints += api_hints(html)
+            for s in srcs:
+                try:
+                    js = get(s)
+                    hints += api_hints(js.text) if js.status_code == 200 else []
+                except Exception:  # noqa: BLE001
+                    pass
+            if srcs:
+                proof.append(f"  scripts read: {len(srcs)}")
+    for u in h.get("apis", []):
+        try:
+            r = get(u)
+            proof.append(f"API {_short(u)} → HTTP {r.status_code}, {len(r.content):,} bytes: {r.text[:200]!r}")
+            links += file_links(r.text, u)
+        except Exception as e:  # noqa: BLE001
+            proof.append(f"API {_short(u)} → {type(e).__name__}")
+    for tpl in h.get("templates", []):
+        for d in month_ends(3, today):
+            u = fill_template(tpl, d)
+            try:
+                r = get(u, stream=True)
+                size = int(r.headers.get("Content-Length") or 0)
+                ctype = r.headers.get("Content-Type", "")
+                r.close()
+            except Exception as e:  # noqa: BLE001
+                proof.append(f"TRY {_short(u)} → {type(e).__name__}")
+                continue
+            ok = r.status_code == 200 and "html" not in ctype.lower()
+            proof.append(f"TRY {_short(u)} → HTTP {r.status_code}, {ctype or '?'}, {size:,} bytes")
+            if ok:
+                links.append({"url": u, "text": f"monthly portfolio {d:%d %B %Y}"})
+                break
+    if hints:
+        proof.append("Addresses in the page scripts: " + " | ".join(dict.fromkeys(hints))[:1500])
+    if nse_get and h.get("nse"):
+        try:
+            got = nse_get(h["nse"]) or []
+            port = [x for x in got if re.search(r"portfolio", str(x.get("desc", "")) + str(x.get("attchmntText", "")), re.I)]
+            proof.append(f"NSE filings {h['nse']}: {len(got)} announcements, {len(port)} about portfolios"
+                         + (f"; newest {port[0].get('an_dt') or port[0].get('sort_date')}: {port[0].get('attchmntFile')}" if port else ""))
+        except Exception as e:  # noqa: BLE001
+            proof.append(f"NSE filings {h['nse']}: {type(e).__name__}")
+    cands = newest(links)
+    if links and not cands:
+        proof.append("Spreadsheet links seen (none named as a monthly portfolio): " + " | ".join(_short(x["url"], 90) for x in links[:8]))
+    if not cands:
+        rec["detail"] = "No monthly portfolio file found yet. The proof lists what each page answered and, for pages built in the browser, addresses found in their scripts."
+        return rec
+    proof.append("Newest files: " + " | ".join(f"{c['month'] or '?'} {_short(c['url'], 110)}" for c in cands[:3]))
+    pick = cands[0]
+    rec["url"] = pick["url"]
+    try:
+        r = get(pick["url"], stream=True)
+        content = r.raw.read(MAX_FILE + 1, decode_content=True) if r.status_code == 200 else b""
+    except Exception as e:  # noqa: BLE001
+        rec["status"] = "partial"
+        rec["detail"] = f"Found the file for {pick['month']} but could not download it ({type(e).__name__})."
+        return rec
+    proof.append(f"FILE HTTP {r.status_code}, {r.headers.get('Content-Type', '?')}, {len(content):,} bytes, starts {content[:8]!r}")
+    if not content or len(content) > MAX_FILE:
+        rec["status"] = "partial"
+        rec["detail"] = f"Found the {pick['month']} file but the download was {'empty' if not content else 'too large'}."
+        return rec
+    try:
+        grids = grids_from_file(content, pick["url"])
+        blocks = parse_book(grids)
+    except Exception as e:  # noqa: BLE001
+        rec["status"] = "partial"
+        rec["detail"] = f"Downloaded the {pick['month']} file but could not read it: {type(e).__name__}: {str(e)[:120]}"
+        return rec
+    proof.append(f"READ {len(grids)} sheets, {len(blocks)} scheme tables. First schemes: " + " | ".join(b['scheme'][:60] for b in blocks[:6]))
+    b = scheme_block(blocks, h["test"])
+    if not b:
+        rec["status"] = "partial"
+        rec["detail"] = f"Read the {pick['month']} file ({len(blocks)} scheme tables) but did not find the test scheme ({h['test']})."
+        if not blocks and grids:
+            proof += [f"  {grids[0][0]} row {i}: " + " | ".join(_cell(c) for c in row if _cell(c))[:200] for i, row in enumerate(grids[0][1][:12])]
+        return rec
+    stocks = b["stocks"]
+    total = sum(x["pct"] for x in b["holdings"] if x["isin"])
+    top = sorted(stocks, key=lambda x: -x["pct"])[:3]
+    proof.append(f"TEST {b['scheme'][:80]} · as on {b['as_of']} · {len(b['holdings'])} lines, {len(stocks)} stocks with share counts · "
+                 f"securities add to {total:.2f}% of net assets")
+    proof.append("Header: " + " | ".join(x for x in b["header"] if x)[:220])
+    proof += [f"  {x['name']} · {x['isin']} · {x['industry']} · {x['qty']:,.0f} shares · {x['pct']:.2f}%" for x in top]
+    good = len(stocks) >= 10 and 85 <= total <= 101
+    rec["status"] = "pass" if good else "partial"
+    rec["detail"] = (f"{pick['month']} file: {len(blocks)} schemes read. {b['scheme'][:70]}: {len(stocks)} stocks, "
+                     f"holdings add to {total:.1f}% of net assets." + ("" if good else " The total looks off, so this reading is not used yet."))
+    return rec

@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 5          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 6          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -401,13 +401,6 @@ def run() -> dict:
         rec["status"] = "pass" if rows else "fail"
         rec["detail"] += " Used for the Bond Desk yield history (CCIL data is not used without its permission)."
 
-    def portfolio_page(rec):
-        rec["url"] = AMFI_PORTFOLIO_URL
-        r = _get(AMFI_PORTFOLIO_URL)
-        rec["detail"] = (f"HTTP {r.status_code}, {len(r.content):,} bytes. Each fund house posts its own monthly file; "
-                         "one parser per fund house is built in Phase 2, starting with the 10 largest.")
-        rec["status"] = "partial" if r.status_code == 200 else "fail"
-
     checks.append(_check("amfi_nav", "AMFI daily NAV file", "Today's NAV for every scheme; scheme codes and categories", amfi_nav))
     checks.append(_check("mfapi", "mfapi.in NAV history", "Full daily NAV history (rolling returns, SIP Lab, drawdowns)", mfapi))
     checks.append(_check("amfi_history", "AMFI NAV history download", "Backup for NAV history (90 days per request)", amfi_history))
@@ -415,11 +408,38 @@ def run() -> dict:
     checks.append(_check("tri", "niftyindices Total Return Index", "Benchmarks for every comparison", tri))
     checks.append(_check("deals", "NSE bulk and block deals", "Daily big-buy / big-sell alerts by fund houses", deals))
     checks.append(_check("gsec", "NSE 10-year G-sec index", "Bond Desk yield history", gsec))
-    checks.append(_check("portfolio", "AMFI portfolio disclosure page", "Holdings, overlap, Label Check (Phase 2)", portfolio_page))
+    checks += holdings_checks()
     return {"version": CHECK_VERSION, "built": datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "funds": [
         {"id": f["id"], "label": f["label"], **({k: ctx["funds"][f["id"]][k] for k in ("code", "name", "nav", "date", "category", "amc")}
                                                if f["id"] in ctx["funds"] else {"code": None})} for f in TEST_FUNDS],
         "checks": checks}
+
+
+def _nse_ann(symbol: str) -> list:
+    from .. import flows
+    text = flows._nse_text("https://www.nseindia.com/api/corporate-announcements", {"index": "equities", "symbol": symbol},
+                           headers={"Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements"})
+    got = json.loads(text) if text else []
+    return got if isinstance(got, list) else (got.get("data") or [])
+
+
+def holdings_checks() -> list[dict]:
+    """Phase 2: one row per fund house — its newest monthly portfolio file, found, downloaded and read (in parallel)."""
+    from concurrent.futures import ThreadPoolExecutor
+    from . import holdings as H
+
+    def one(h):
+        t0 = time.time()
+        try:
+            rec = H.check_house(h, _get, _nse_ann, today=datetime.now(IST).date())
+        except Exception as e:  # noqa: BLE001
+            rec = {"id": f"hold_{h['id']}", "status": "fail", "detail": f"Error: {type(e).__name__}: {e}"[:300], "sample": [], "url": None}
+        rec.update(name=f"Holdings — {h['label']}", used_for=f"What {h['label']} funds hold, monthly buys and sells, Label Check",
+                   ms=int((time.time() - t0) * 1000))
+        return rec
+
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        return list(ex.map(one, H.HOUSES))
 
 
 def _worker() -> None:

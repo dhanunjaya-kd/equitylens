@@ -37,13 +37,15 @@ export default function FundsSourceCheck() {
         Tests every source the mutual fund and bond pages will use, on five real funds (HDFC Flexi Cap, UTI Nifty 50 Index,
         Invesco India Midcap, Parag Parikh Flexi Cap, SBI Gold). Each row shows what the source actually answered.
         A source that fails is not used, and its feature will show "data not available" instead of a guess.
+        The "Holdings" rows look for each fund house's own monthly portfolio file, download the newest one and read one
+        well-known scheme from it as proof.
       </p>
       <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         <button className="btn primary small" disabled={busy || st?.running} onClick={start}>
           {st?.running ? 'Checking…' : r ? '↻ Check again' : '▶ Run the data check'}
         </button>
         <span className="small muted">
-          {st?.running ? `running · started ${ago(st.started)}` : r ? `last run ${r.built} · took ${r.took_s}s · ${n('pass')} work, ${n('partial')} partly, ${n('fail')} failed` : 'about a minute · runs in the background'}
+          {st?.running ? `running · started ${ago(st.started)}` : r ? `last run ${r.built} · took ${r.took_s}s · ${n('pass')} work, ${n('partial')} partly, ${n('fail')} failed` : 'a few minutes · runs in the background'}
         </span>
       </div>
 
