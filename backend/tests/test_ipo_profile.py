@@ -62,7 +62,7 @@ def test_announcements_newest_first():
 def test_issue_rows_read_the_rhp():
     from app import ipo, ipo_rhp
     store.init()
-    store.put_company("IPO::FILE::v1::issue::NEWCO", {"filing": {"subject": "Red Herring Prospectus", "url": "https://x"}, "filing_why": None})
+    store.put_company("IPO::FILE::v2::issue::NEWCO", {"filing": {"subject": "Red Herring Prospectus", "url": "https://x"}, "filing_why": None})
     real_detail, real_fetch = ipo.detail, ipo_rhp.fetch
     try:
         ipo.detail = lambda sym, series="EQ", refresh=False: {"ok": True, "docs": [{"title": "Red Herring Prospectus", "url": "https://x/RHP_NEWCO.zip"}],

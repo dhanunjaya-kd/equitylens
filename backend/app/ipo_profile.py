@@ -285,7 +285,7 @@ def _rhp_issue(sym: str, series: str) -> dict:
 def build(sym: str, kind: str, series: str = "EQ") -> dict:
     """One row's profile, from the saved copy when fresh."""
     now = time.time()
-    pk, fk = _pkey(sym, kind), f"IPO::FILE::v1::{kind}::{sym}"
+    pk, fk = _pkey(sym, kind), f"IPO::FILE::v2::{kind}::{sym}"
     hp, hf = store.get_company(pk), store.get_company(fk)
     if kind == "listed":
         prof = hp[1] if hp and now - hp[0] < PROFILE_TTL else None
@@ -347,7 +347,7 @@ def get(listed: list[str], issues: list[tuple[str, str]]) -> dict:
         sym = re.sub(r"[^A-Z0-9&\-]", "", (sym or "").upper())
         if not sym:
             continue
-        pk, fk = _pkey(sym, kind), f"IPO::FILE::v1::{kind}::{sym}"
+        pk, fk = _pkey(sym, kind), f"IPO::FILE::v2::{kind}::{sym}"
         hp, hf = store.get_company(pk), store.get_company(fk)
         prof_ok = hp and now - hp[0] < (PROFILE_TTL if kind == "listed" else _rhp_ttl(hp[1]))
         fil_ok = hf and now - hf[0] < FILING_TTL
@@ -355,7 +355,8 @@ def get(listed: list[str], issues: list[tuple[str, str]]) -> dict:
             out[sym] = build(sym, kind, ser)
         else:
             if hp or hf:      # show the older copy meanwhile
-                prof = hp[1] if hp else {}
+                prof = hp[1] if hp else ({} if kind == "listed" else
+                                         {"about_why": "reading the RHP from NSE…", "mix_why": "reading the RHP from NSE…"})
                 out[sym] = {**prof, **(hf[1] if hf else {}), "symbol": sym, "kind": kind, "stale": True}
             todo.append((sym, kind, ser))
     _enqueue(todo)
