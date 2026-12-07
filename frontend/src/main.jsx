@@ -78,7 +78,7 @@ function renderPage(r) {
     r.page === 'guide' ? <Guide /> :
     r.page === 'portfolio' ? <Portfolio /> :
     r.page === 'funds' ? <FundLens key={r.code || 'home'} code={r.code} /> :
-    r.page === 'settings' ? <Settings /> :
+    r.page === 'settings' ? <Settings tab={r.tab} /> :
     r.page === 'compare' ? <Compare symbols={r.symbols} /> :
     null
   )

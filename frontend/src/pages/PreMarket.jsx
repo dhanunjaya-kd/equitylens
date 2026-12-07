@@ -238,7 +238,7 @@ function Brief({ d }) {
           {r && <button className="btn small" disabled={busy} onClick={() => run(true)}>↻ Redo</button>}
         </div>
       </div>
-      {settings && !settings.ready && <p className="small muted">Add an AI key in Settings to get a written brief every morning. <button className="btn small" onClick={() => go('settings')}>⚙️ Settings</button></p>}
+      {settings && !settings.ready && <p className="small muted">Add an AI key in Settings to get a written brief every morning. <button className="btn small" onClick={() => go('settings/ai')}>⚙️ Settings</button></p>}
       {busy && <Loading text="Writing this morning's brief… (20–40 s)" />}
       {err && <div className="small t-bad">⚠️ {err}</div>}
       {r && <Md text={r.text} />}

@@ -1320,16 +1320,16 @@ def brokers_connect(bid: str, request: Request, back: str = ""):
 @app.get("/api/broker/{bid}/callback")
 def brokers_callback(bid: str, request: Request):
     try:
-        page = "settings" if brokers._cfg(bid).get("back") == "settings" else "portfolio"
+        page = "settings/broker" if brokers._cfg(bid).get("back") == "settings" else "portfolio"
         brokers.callback(bid, dict(request.query_params), _base(request))
         try:
             brokers.sync(bid)
         except Exception:  # noqa: BLE001 - connected for live data even if holdings can't be read now
-            if page != "settings":
+            if page != "settings/broker":
                 raise
         return RedirectResponse(f"/#/{page}?connected={bid}")
     except (brokers.BrokerError, KeyError, ValueError) as e:
-        return RedirectResponse(f"/#/{'settings' if brokers._cfg(bid).get('back') == 'settings' else 'portfolio'}?error=" + quote(str(e)[:300]))
+        return RedirectResponse(f"/#/{'settings/broker' if brokers._cfg(bid).get('back') == 'settings' else 'portfolio'}?error=" + quote(str(e)[:300]))
 
 
 @app.post("/api/brokers/schwab/paste")

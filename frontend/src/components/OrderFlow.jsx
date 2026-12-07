@@ -134,7 +134,7 @@ export function OrderFlowPanel({ sym }) {
       <div className="tx-pad">
         <b>Connect a broker to see order flow</b>
         <div className="small muted" style={{ margin: '6px 0 10px', maxWidth: 680 }}>Order flow needs the live trade-by-trade feed that only a broker gives. Log in with your own Fyers or Upstox API key in Settings → Live market data. EquityLens only reads prices; it can never place orders.</div>
-        <button className="btn small primary" onClick={() => go('settings')}>Open Settings</button>
+        <button className="btn small primary" onClick={() => go('settings/broker')}>Open Settings</button>
       </div>
     )
   }

@@ -25,7 +25,7 @@ const num = (x) => (x === null || x === undefined ? '—' : (+x).toLocaleString(
 const SIDE = { support: { title: 'Support zones', verb: 'price bounced', more: 'moved up' }, resistance: { title: 'Resistance zones', verb: 'price turned down', more: 'moved down' } }
 
 function SettingsLink({ text }) {
-  return <button className="btn small" onClick={() => go('settings')}>{text}</button>
+  return <button className="btn small" onClick={() => go('settings/ai')}>{text}</button>
 }
 
 function ZoneEvidence({ tr }) {
@@ -394,7 +394,7 @@ function PriceMapAI({ sym, date }) {
           {r && <button className="btn small" disabled={busy} onClick={() => run(true)}>↻ Redo</button>}
         </div>
       </div>
-      {settings && !settings.ready && <p className="small muted">Add an AI key in Settings to get AI research on the price map. <button className="btn small" onClick={() => go('settings')}>⚙️ Settings</button></p>}
+      {settings && !settings.ready && <p className="small muted">Add an AI key in Settings to get AI research on the price map. <button className="btn small" onClick={() => go('settings/ai')}>⚙️ Settings</button></p>}
       {busy && <Busy text="Reading the levels, the fall cases, the sector, the turn signals and the last 8 quarters… (20–60 s)" />}
       {err && <div className="small t-bad">⚠️ {err}</div>}
       {r && !r.structured && <Md text={r.text} />}

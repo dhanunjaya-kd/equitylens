@@ -32,7 +32,7 @@ export default function Account() {
     ['My notes on stocks', `${count('eql_notes')} stocks`, null],
     ['Recent stocks', `${count('eql_recent')}`, ''],
     ['Chart layout', count('eql_over2') ? 'saved' : 'default', null],
-    ['AI settings and key', ai ? (ai.ready ? `${ai.provider} · ready` : 'not set up') : '…', 'settings'],
+    ['AI settings and key', ai ? (ai.ready ? `${ai.provider} · ready` : 'not set up') : '…', 'settings/ai'],
   ]
   const changePw = async (e) => {
     e.preventDefault(); setPwMsg(null)

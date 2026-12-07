@@ -147,7 +147,7 @@ export default function Guide() {
       </div>
 
       <div className="guide-tips">
-        <div className="card guide-tip" onClick={() => go('settings')}><b>📱 Use it on your phone</b><div className="small muted">Settings → Use on your phone → scan the QR code. Add to Home Screen to open it like an app.</div></div>
+        <div className="card guide-tip" onClick={() => go('settings/account')}><b>📱 Use it on your phone</b><div className="small muted">Settings → Account and security → Use on your phone → scan the QR code. Add to Home Screen to open it like an app.</div></div>
         <div className="card guide-tip" onClick={() => go('portfolio')}><b>💼 Check what you own</b><div className="small muted">Connect Zerodha, Upstox, Fyers, Angel One or Dhan (read-only), or upload your holdings file.</div></div>
       </div>
 

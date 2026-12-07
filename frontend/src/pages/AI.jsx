@@ -32,7 +32,7 @@ function ModelBar({ settings }) {
   return (
     <div className="card row between" style={{ padding: '10px 14px' }}>
       <div className="small"><span className="muted">AI model:</span> <b>{label}</b> {settings.ready ? <span className="t-good">● ready</span> : <span className="t-bad">● needs a key</span>}</div>
-      <button className="btn small" onClick={() => go('settings')}>⚙️ Settings</button>
+      <button className="btn small" onClick={() => go('settings/ai')}>⚙️ Settings</button>
     </div>
   )
 }
@@ -274,11 +274,47 @@ function SecurityVaultCard() {
   )
 }
 
-export function Settings() {
-  return <><ThemeCentre /><SettingsDetails /></>
+// Settings is split into modules: a menu on the left (chips on the phone), one module open at a time.
+// Route: #/settings/<module>; owner-only modules are hidden from invited people.
+const MODULES = [
+  ['appearance', '🎨', 'Appearance', 'Style, theme, chart colours, sources', false],
+  ['ai', '✨', 'AI', 'Provider, model and key', false],
+  ['broker', '📡', 'Broker', 'Broker login for live data', true],
+  ['scans', '🔄', 'Scans and data', 'Scan jobs and data checks', true],
+  ['alerts', '🔔', 'Alerts', 'Breaking news sound, Telegram', false],
+  ['account', '👤', 'Account and security', 'Sign-in, people, phone, vault, logs', false],
+  ['updates', '⬆', 'Updates', 'App version and updates', true],
+]
+
+export function Settings({ tab }) {
+  const owner = !me() || me().role === 'owner'
+  const mods = MODULES.filter((m) => owner || !m[4])
+  const cur = mods.find((m) => m[0] === tab) || mods[0]
+  return (
+    <div className="set-layout">
+      <nav className="set-nav" aria-label="Settings modules">
+        <div className="set-nav-h">Settings</div>
+        {mods.map(([id, ic, name, sub]) => (
+          <button key={id} className={`set-nav-item ${cur[0] === id ? 'on' : ''}`} aria-current={cur[0] === id ? 'page' : undefined} onClick={() => go(`settings/${id}`)}>
+            <span className="set-ic" aria-hidden="true">{ic}</span><span><b>{name}</b><small>{sub}</small></span>
+          </button>
+        ))}
+      </nav>
+      <div className="set-body">
+        <h2 className="set-title">{cur[1]} {cur[2]}</h2>
+        {cur[0] === 'appearance' && <><ThemeCentre /><SourcesCard /></>}
+        {cur[0] === 'ai' && <AISettings />}
+        {cur[0] === 'broker' && <LiveDataCard />}
+        {cur[0] === 'scans' && <><Automation /><DataChecks /><FundsSourceCheck /><SecIdentity /></>}
+        {cur[0] === 'alerts' && <><BreakingSoundCard />{owner && <TelegramCard />}</>}
+        {cur[0] === 'account' && <><AccountsCard />{owner && <><PhoneCard /><SecurityVaultCard /><LogsCard /></>}</>}
+        {cur[0] === 'updates' && <AppUpdates />}
+      </div>
+    </div>
+  )
 }
 
-function SettingsDetails() {
+function AISettings() {
   const [s, setS] = useState(null), [saved, setSaved] = useState(false), [test, setTest] = useState(null), [busy, setBusy] = useState(false)
   const [gm, setGm] = useState(null), [gmErr, setGmErr] = useState(null)
   useEffect(() => { api('/api/ai/settings').then(setS) }, [])
@@ -289,9 +325,8 @@ function SettingsDetails() {
   const P = [['claude', 'Claude', 'Anthropic · best for long reports'], ['openai', 'ChatGPT', 'OpenAI'], ['gemini', 'Gemini', 'Google · has a free tier'], ['ollama', 'Ollama', 'Free · runs on your laptop'], ['demo', 'Demo', 'Offline sample answers']]
   return (
     <>
-      <SourcesCard />
       <div className="card">
-        <h3>⚙️ AI settings</h3>
+        <h3>AI provider</h3>
         <div className="grid2">
           {P.map(([k, l, sub]) => (
             <div key={k} className="tile" style={{ cursor: 'pointer', borderColor: s.provider === k ? 'var(--accent)' : null }} onClick={() => set('provider', k)}>
@@ -366,9 +401,6 @@ function SettingsDetails() {
           : <div className="small t-good" style={{ marginTop: 8 }}>✓ {test.model} replied "{test.reply}" in {test.seconds}s</div>)}
         <p className="small muted" style={{ marginBottom: 0 }}>Keys are stored only on your laptop (backend/data/ai_settings.json, not in Git) and shown masked here.</p>
       </div>
-      <AccountsCard />
-      <BreakingSoundCard />
-      {(!me() || me().role === 'owner') && <><AppUpdates /><LiveDataCard /><SecurityVaultCard /><Automation /><SecIdentity /><TelegramCard /><DataChecks /><FundsSourceCheck /><PhoneCard /><LogsCard /></>}
     </>
   )
 }

@@ -182,7 +182,7 @@ function EntryAI({ sym, e }) {
         </div>
       </div>
       {settings && !settings.ready && (
-        <p className="small muted" style={{ marginBottom: 0 }}>Add an AI key in Settings to get AI research on every entry. <button className="btn small" onClick={() => go('settings')}>⚙️ Settings</button></p>
+        <p className="small muted" style={{ marginBottom: 0 }}>Add an AI key in Settings to get AI research on every entry. <button className="btn small" onClick={() => go('settings/ai')}>⚙️ Settings</button></p>
       )}
       {busy && <Busy text="Researching: the rule's track record, last 8 quarters, value, ownership and timing… (20–60 s)" />}
       {err && <div className="small t-bad" style={{ marginTop: 6 }}>⚠️ {err}</div>}

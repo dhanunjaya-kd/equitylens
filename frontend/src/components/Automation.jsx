@@ -3,7 +3,7 @@ import { ago, api, go } from '../util'
 import { post } from './EntryCard'
 import ScanBreak, { scanBenefit } from './ScanBreak'
 
-const toScans = () => { go('settings'); setTimeout(() => document.getElementById('scans')?.scrollIntoView({ behavior: 'smooth' }), 500) }
+const toScans = () => go('settings/scans')
 const mins = (s) => (s == null ? null : s < 90 ? `~${Math.max(1, Math.round(s))} s left` : s < 5400 ? `~${Math.round(s / 60)} min left` : `~${Math.round(s / 3600)} h left`)
 
 function Bar({ done, total }) {
