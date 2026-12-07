@@ -146,6 +146,29 @@ def parse_nifty_answer(body: str) -> list[dict]:
         return []
 
 
+def raw_lines(text: str, n: int = 6, width: int = 220) -> list[str]:
+    """The first non-empty lines of an answer, shortened: proof of the format when parsing finds nothing."""
+    out = []
+    for line in (text or "").splitlines():
+        line = re.sub(r"\s+", " ", line).strip()
+        if line:
+            out.append("RAW> " + line[:width])
+        if len(out) >= n:
+            break
+    return out
+
+
+def data_urls(text: str) -> list[str]:
+    """Addresses in a web page or its script that look like the data call behind a table."""
+    found = re.findall(r"""["'`]((?:https?://[\w.-]+)?/[\w./-]*(?:api|Api|API|ter|TER|Ter)[\w./?=&%-]*)["'`]""", text or "")
+    seen, out = set(), []
+    for u in found:
+        if u not in seen and not u.endswith((".css", ".png", ".svg", ".ico", ".woff2")):
+            seen.add(u)
+            out.append(u)
+    return out[:25]
+
+
 # ------------------------------------------------------------------ one check = one record
 def _check(cid: str, name: str, used_for: str, fn) -> dict:
     t0 = time.time()
@@ -175,7 +198,11 @@ def _nifty_post(url: str, index: str, start: date, end: date) -> tuple[int, list
     r = s.post(url, json={"cinfo": cinfo}, timeout=config.REQUEST_TIMEOUT,
                headers={"Content-Type": "application/json; charset=utf-8", "X-Requested-With": "XMLHttpRequest",
                         "Origin": "https://www.niftyindices.com", "Referer": "https://www.niftyindices.com/reports/historical-data"})
+    _nifty_raw[index] = f"HTTP {r.status_code}, {r.headers.get('Content-Type', '?')}, {len(r.content):,} bytes: " + re.sub(r"\s+", " ", r.text[:300])
     return r.status_code, (parse_nifty_answer(r.text) if r.status_code == 200 else [])
+
+
+_nifty_raw: dict = {}
 
 
 # ------------------------------------------------------------------ the run
@@ -264,6 +291,7 @@ def run() -> dict:
             rec["sample"] = [f"{x['name']} · {x['nav']} on {x['date']}" for x in rows[:3]]
         rec["status"] = "pass" if len(days) >= 10 else "fail"
         if rec["status"] == "fail":
+            rec["sample"] = raw_lines(r.text, 8)
             rec["detail"] += " AMFI says the old history format was discontinued; the new site's address is wired in Phase 1 if mfapi fails."
 
     def ter(rec):
@@ -276,7 +304,19 @@ def run() -> dict:
                          f"test funds named in it: {len(named)} of {len(TEST_FUNDS)}.")
         rec["status"] = "pass" if has_rows and len(named) == len(TEST_FUNDS) else ("partial" if r.status_code == 200 else "fail")
         if rec["status"] == "partial":
-            rec["detail"] += " The page loads its table from a data call; Phase 1 wires that call directly."
+            rec["detail"] += " The page loads its table from a data call; the addresses found are in the proof."
+            urls = data_urls(txt)
+            scripts = re.findall(r"""<script[^>]+src=["']([^"']+\.js[^"']*)["']""", txt)[:12]
+            for src in scripts:
+                full = src if src.startswith("http") else "https://www.amfiindia.com" + (src if src.startswith("/") else "/" + src)
+                try:
+                    js = _get(full).text
+                except requests.RequestException:
+                    continue
+                for u in data_urls(js):
+                    if u not in urls:
+                        urls.append(u)
+            rec["sample"] = [f"{len(scripts)} scripts read"] + [f"URL> {u}" for u in urls[:30]]
 
     def tri(rec):
         end = today - timedelta(days=1)
@@ -292,7 +332,7 @@ def run() -> dict:
                 k = next(k for k in vals[0] if k.lower().startswith("totalreturn"))
                 lines.append(f"{name} TRI: {len(vals)} days, e.g. {vals[0].get('Date', '')} = {vals[0][k]}")
             else:
-                lines.append(f"{name} TRI: HTTP {code}, no rows")
+                lines.append(f"{name} TRI: no rows. RAW> {_nifty_raw.get(name, '')}")
         rec["sample"] = lines
         rec["detail"] = f"Total Return Index history for {ok} of {len(idx)} benchmarks. Invesco Midcap's own benchmark is BSE 150 MidCap TRI; the NSE mid cap index is the test stand-in."
         rec["status"] = "pass" if ok == len(idx) else ("partial" if ok else "fail")
@@ -320,6 +360,8 @@ def run() -> dict:
         if rows:
             rec["sample"] = [", ".join(f"{k}={v}" for k, v in list(rows[0].items())[:6])]
         rec["status"] = "pass" if rows else "fail"
+        if not rows:
+            rec["sample"] = [f"RAW> {_nifty_raw.get(name, '')}"]
         rec["detail"] += " Used for the Bond Desk yield history (CCIL data is not used without its permission)."
 
     def portfolio_page(rec):

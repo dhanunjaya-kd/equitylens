@@ -82,6 +82,12 @@ def test_failures_are_reported_not_raised():
     assert rec["status"] == "fail" and "no network" in rec["detail"] and "ms" in rec
 
 
+def test_proof_helpers():
+    assert sc.raw_lines("a\n\n  b   c\n" + "x" * 500, 2) == ["RAW> a", "RAW> b c"]
+    js = 'fetch("/api/ter-data?month=11") ; u="https://x.org/api/v1/ter"; s="/static/app.css"'
+    assert sc.data_urls(js) == ["/api/ter-data?month=11", "https://x.org/api/v1/ter"]
+
+
 if __name__ == "__main__":
     bad = 0
     for n, f in list(globals().items()):
