@@ -59,11 +59,24 @@ def test_announcements_newest_first():
     assert rows[0]["date"] == "2026-11-13" and rows[0]["text"] == "ABC has submitted a presentation."
 
 
-def test_issue_rows_say_why_no_profile():
+def test_issue_rows_read_the_rhp():
+    from app import ipo, ipo_rhp
     store.init()
     store.put_company("IPO::FILE::v1::issue::NEWCO", {"filing": {"subject": "Red Herring Prospectus", "url": "https://x"}, "filing_why": None})
-    got = P.build("NEWCO", "issue")
-    assert got["about"] is None and "not listed yet" in got["about_why"] and got["filing"]["subject"] == "Red Herring Prospectus"
+    real_detail, real_fetch = ipo.detail, ipo_rhp.fetch
+    try:
+        ipo.detail = lambda sym, series="EQ", refresh=False: {"ok": True, "docs": [{"title": "Red Herring Prospectus", "url": "https://x/RHP_NEWCO.zip"}],
+                                                              "facts": [{"k": "Issue Period", "v": "04-Dec-2026 to 08-Dec-2026"}]}
+        ipo_rhp.fetch = lambda url: (FIX / "ipo" / "RHP_TESTIPO.zip").read_bytes()
+        got = P.build("NEWCO", "issue")
+        assert got["about"].startswith("We are a manufacturer of precision steel castings") and got["src"] == "RHP"
+        assert got["filing"]["subject"] == "Red Herring Prospectus" and got["listing"] == "2026-12-11"
+        assert got["lockins_expected"][0]["date"] == "2027-01-08"            # anchor 50%: 30 days from allotment 9 Dec
+        ipo.detail = lambda sym, series="EQ", refresh=False: {"ok": True, "docs": [], "facts": []}
+        got = P.build("NORHP", "issue")
+        assert got["about"] is None and "no RHP" in got["about_why"] and got["lockins_expected"] == []
+    finally:
+        ipo.detail, ipo_rhp.fetch = real_detail, real_fetch
 
 
 def test_studies_on_daily_candles():
@@ -87,6 +100,95 @@ def test_events_from_saved_calendar():
     store.put_company("CAL::IN::2026-11-01", {"rows": [{"symbol": "ABC", "date": "2026-11-01", "type": "Dividend", "purpose": "Dividend"}]})
     e = S.events("ABC", today="2026-12-05")
     assert [r["type"] for r in e["upcoming"]] == ["Results"] and [r["type"] for r in e["past"]] == ["Dividend"]
+
+
+# ------------------------------------------------------------------ issues not listed yet: read from the RHP
+from datetime import date  # noqa: E402
+from app import ipo_rhp as R  # noqa: E402
+
+NEW_FORM = """SUMMARY OF THE OFFER DOCUMENT ........ 18
+1. Summary of the primary business ....... 18
+SECTION II
+1. Summary of the primary business
+a. Business Overview - Products and Services
+We are one of India's leading makers of power transformers (Source: CRISIL Report). We design and build
+transformers up to 220 kV for utilities and industry.
+b. Industries served and typical customers
+We serve the power transmission and distribution industry in India. Our customers are state utilities.
+c. Segment Reporting and Revenue Contribution
+Our Company operates in a single segment, transformers.
+d. Key Geographies Served
+"""
+OLD_FORM = """Primary business of our Company
+Our Company is engaged in the manufacture of light-weight gold jewellery sold to wholesalers across eight states in India.
+Summary of the industry in which our Company operates
+The Indian gems and jewellery market was valued at a large size in Fiscal 2026. It is growing.
+"""
+
+
+def test_rhp_about_skips_contents_and_source_notes():
+    a = R.about(R.clean(NEW_FORM))
+    assert a and a.startswith("We are one of India's leading makers of power transformers") and "CRISIL" not in a
+    assert "....." not in a
+    assert R.industry(R.clean(NEW_FORM)).startswith("We serve the power transmission")
+
+
+def test_rhp_older_headings():
+    t = R.clean(OLD_FORM)
+    assert R.about(t).startswith("Our Company is engaged in the manufacture of light-weight gold jewellery")
+    assert R.industry(t).startswith("The Indian gems and jewellery market")
+
+
+def test_rhp_single_segment_is_not_a_split():
+    m = R.mix(R.clean(NEW_FORM))
+    assert m["mix"] is None and m["why"]
+    assert R.mix("nothing here")["mix"] is None
+
+
+def test_rhp_mix_table_needs_rows_that_add_up():
+    sec = "Particulars Fiscal 2026\nA products 500.00 70.00% 400 60%\nB products 210.00 29.40% 300 40%\nTotal 710 100%\n"
+    m = R.mix_rows(sec)
+    assert [(i["name"], i["pct"]) for i in m["items"]] == [("A products", 70.0), ("B products", 29.4)]
+    assert m["period"] == "Fiscal 2026" and m["not_split"] == 0.6
+    assert R.mix_rows("A products 500 70%\nB products 300 50%\n") is None          # 120%: not one column
+    assert R.mix_rows("A products 500 99%\n") is None                              # one row is not a split
+
+
+def test_rhp_timetable_checked_against_close():
+    t = ("Finalisation of Basis of Allotment with the Designated Stock Exchange On or about Wednesday, December 9, 2026\\n"
+         "Commencement of trading of the Equity Shares on the Stock Exchanges On or about Friday, December 11, 2026")
+    tt = R.timetable(t, date(2026, 12, 8))
+    assert tt == {"allotment": "2026-12-09", "listing": "2026-12-11"}
+    assert R.timetable(t, date(2026, 10, 1)) == {"allotment": None, "listing": None}     # too far from the close
+    assert R.timetable(t, None) == {"allotment": None, "listing": None}
+    assert R.timetable("Commencement of trading on 11 December 2026", date(2026, 12, 8))["listing"] == "2026-12-11"
+
+
+def test_rhp_pdf_in_nse_zip_end_to_end():
+    data = (FIX / "ipo" / "RHP_TESTIPO.zip").read_bytes()
+    pdf = R.pdf_from_zip(data)
+    assert pdf and pdf[:4] == b"%PDF" and R.pdf_from_zip(b"not a zip") is None
+    out = R.read(R.pdf_text(pdf), date(2026, 12, 8))
+    assert out["about"].startswith("We are a manufacturer of precision steel castings for pumps and valves.") or \
+        out["about"].startswith("We are a manufacturer of precision steel castings")
+    assert "Source" not in out["about"]
+    assert out["rhp_industry"].startswith("We serve the water infrastructure")
+    assert [(i["name"], i["pct"]) for i in out["mix"]["items"]] == [("Pump castings", 62.5), ("Valve castings", 33.75), ("Others", 3.75)]
+    assert out["mix"]["period"].startswith("Three months ended June 30, 2026")
+    assert out["allotment"] == "2026-12-09" and out["listing"] == "2026-12-11"
+
+
+def test_rhp_missing_says_why():
+    p = R.profile(None, None)
+    assert p["about"] is None and "no RHP" in p["about_why"] and p["rhp"] is None
+
+
+def test_issue_filing_skips_bidding_parameters():
+    docs = [{"title": "Red Herring Prospectus", "url": "u1"}, {"title": "Security Parameters (Pre Anchor)", "url": "u2"},
+            {"title": "Sample Application Forms", "url": "u3"}]
+    keep = [x for x in docs if not P.NOT_A_FILING.search(x["title"])]
+    assert [x["title"] for x in keep] == ["Red Herring Prospectus"]
+    assert P._issue_close({"facts": [{"k": "Issue Period", "v": "01-Dec-2026 to 03-Dec-2026"}]}) == date(2026, 12, 3)
 
 
 if __name__ == "__main__":

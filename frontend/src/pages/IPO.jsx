@@ -308,7 +308,7 @@ function IPOPage({ tab }) {
       <div className="row between wrapflex" style={{ marginBottom: 12, alignItems: 'flex-end' }}>
         <div>
           <h2 style={{ margin: '4px 0' }}>🚀 IPO research</h2>
-          <div className="small muted">Every issue in one table: what the company does, where its revenue comes from, the issue, demand or listing move, and its latest filing.<span className="src-note"> Live from NSE and SEBI; company profiles from each company's research page.</span></div>
+          <div className="small muted">Every issue in one table: what the company does, where its revenue comes from, the issue, demand or listing move, and its latest filing.<span className="src-note"> Live from NSE and SEBI; company profiles from each company's research page, or from the RHP before listing.</span></div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           {pending.length > 0 && <span className="chip">Reading {pending.length} company profile{pending.length > 1 ? 's' : ''}…</span>}
@@ -360,6 +360,9 @@ function IPOPage({ tab }) {
                         const p = prof[x.symbol]
                         const isOpen = openRow === x.key
                         const nxt = (x.lockins || []).find((l) => !l.past)
+                        const exp = !nxt && x.kind === 'issue' ? (p?.lockins_expected || []).find((l) => daysTo(l.date, today) >= 0) : null
+                        const preList = x.kind === 'issue' ? 'Starts after listing: needs trading days' : undefined
+                        const nseCls = x.kind === 'issue' && !p?.cls ? 'NSE classifies the stock on its listing day' : undefined
                         const go2 = () => (x.kind === 'issue' ? x.symbol && setOpenRow(isOpen ? null : x.key) : x.symbol && go(`stock/${x.symbol}`))
                         return (
                           <Fragment key={x.key}>
@@ -373,7 +376,7 @@ function IPOPage({ tab }) {
                                   {x.kind === 'issue' && x.symbol && <span className="ipt-chip">{isOpen ? 'Hide details ▲' : 'Details ▼'}</span>}
                                 </div>
                               </td>
-                              {show('what') && <td className="c-what">{p?.about ? <span title={p.about}>{p.about}</span> : <span className="small muted">{p ? p.about_why : '…'}</span>}</td>}
+                              {show('what') && <td className="c-what">{p?.about ? <span title={p.about}>{p.about}{p.src === 'RHP' && <span className="src-note small muted"> · from RHP</span>}</span> : <span className="small muted">{p ? p.about_why : '…'}</span>}</td>}
                               {show('mix') && <td className="c-mix"><MixCell pr={p} /></td>}
                               {show('issue') && <td className="c-issue num">
                                 {x.kind === 'listed' ? <>{ok(x.final_price) ? `₹${num(x.final_price, 2)}` : band(x)}<div className="small muted">listed {fmtDateY(x.listing)}{ok(x.size_cr) ? ` · ${crore(x.size_cr)}` : ''}</div></>
@@ -384,12 +387,14 @@ function IPOPage({ tab }) {
                                   : x.status === 'Upcoming' ? <span className="small muted">Not open yet</span> : <><Times v={x.times} /> <span className="small muted">subscribed</span>{x.times_check && !ok(x.times) ? <div className="small muted">{x.times_check}</div> : null}</>}
                               </td>}
                               {show('filing') && <td className="c-filing">{p?.filing ? <>{p.filing.date && <div className="small muted">{fmtDateY(p.filing.date)} · {p.filing.subject}</div>}{!p.filing.date && <div className="small muted">{p.filing.subject}</div>}{p.filing.text && <div className="ft">{p.filing.text}</div>}{p.filing.url && <a className="small" href={p.filing.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Open ↗</a>}</> : <span className="small muted">{p ? p.filing_why || '—' : '…'}</span>}</td>}
-                              {show('sector') && <td className="c-cls">{p?.cls?.sector || p?.cls?.macro || <span className="muted">—</span>}</td>}
-                              {show('industry') && <td className="c-cls">{p?.cls?.industry || <span className="muted">—</span>}</td>}
-                              {show('basic') && <td className="c-cls">{p?.cls?.basic || <span className="muted">—</span>}</td>}
-                              {show('base') && <td>{x.base ? <b style={{ color: BASE_TONE[x.base.key] }} title={hist?.base_rules?.[x.base.key]?.rule}>{x.base.label}</b> : '—'}{ok(x.base?.from_high) && <div className="small muted">{signed(x.base.from_high, 1, '%')} from high</div>}</td>}
-                              {show('lockin') && <td className="small">{nxt ? <>{fmtDateY(nxt.date)}<div className="muted">{nxt.who === 'anchor' ? `anchor ${nxt.days} days` : nxt.who === 'pre' ? 'pre-IPO, 6 months' : 'promoters, 18 months'}</div></> : '—'}</td>}
-                              {show('adr') && <td className="num">{ok(x.base?.adr) ? `${num(x.base.adr, 1)}%` : '—'}</td>}
+                              {show('sector') && <td className="c-cls" title={nseCls}>{p?.cls?.sector || p?.cls?.macro || <span className="muted">—</span>}</td>}
+                              {show('industry') && <td className="c-cls">{p?.cls?.industry || (p?.rhp_industry ? <span title={p.rhp_industry}>{p.rhp_industry.length > 90 ? `${p.rhp_industry.slice(0, 88)}…` : p.rhp_industry}<span className="src-note small muted"> · RHP</span></span> : <span className="muted" title={nseCls}>—</span>)}</td>}
+                              {show('basic') && <td className="c-cls" title={nseCls}>{p?.cls?.basic || <span className="muted">—</span>}</td>}
+                              {show('base') && <td title={preList}>{x.base ? <b style={{ color: BASE_TONE[x.base.key] }} title={hist?.base_rules?.[x.base.key]?.rule}>{x.base.label}</b> : '—'}{ok(x.base?.from_high) && <div className="small muted">{signed(x.base.from_high, 1, '%')} from high</div>}</td>}
+                              {show('lockin') && <td className="small">{nxt ? <>{fmtDateY(nxt.date)}<div className="muted">{nxt.who === 'anchor' ? `anchor ${nxt.days} days` : nxt.who === 'pre' ? 'pre-IPO, 6 months' : 'promoters, 18 months'}</div></>
+                                : exp ? <span title="Counted from the allotment date in the RHP's indicative timetable; replaced by the actual dates once the stock lists">{fmtDateY(exp.date)}<div className="muted">expected · {exp.who === 'anchor' ? `anchor ${exp.days} days` : exp.who === 'pre' ? 'pre-IPO, 6 months' : 'promoters, 18 months'}</div></span>
+                                : <span title={x.kind === 'issue' ? (p?.lockin_why || 'Counted from the listing date') : undefined}>—</span>}</td>}
+                              {show('adr') && <td className="num" title={preList}>{ok(x.base?.adr) ? `${num(x.base.adr, 1)}%` : '—'}</td>}
                             </tr>
                             {isOpen && <tr className="dash"><td colSpan={nCols}><IssueDashboard x={x} /></td></tr>}
                           </Fragment>
@@ -404,7 +409,7 @@ function IPOPage({ tab }) {
           )}
           <div className="small muted" style={{ marginTop: 8, lineHeight: 1.6 }}>
             Tap an open or upcoming issue for NSE's bids by category and price; tap a listed company for its full report; Chart opens it in the Terminal.
-            What it does and Business mix come from the company's research page (business mix only where it states revenue shares, for one period). Sector, Industry and Basic industry are NSE's classification. A blank cell says why. For study only, not investment advice.
+            What it does and Business mix come from the company's research page (business mix only where it states revenue shares, for one period); for an issue not listed yet they come from its Red Herring Prospectus, as does the industry it serves and the expected lock-in dates (counted from the allotment date in the RHP's timetable). Sector, Industry and Basic industry are otherwise NSE's classification, which NSE gives on listing day. IPO base and ADR need trading days, so they start after listing. A blank cell says why. For study only, not investment advice.
             {(t === 'history' || show('base')) && Object.values(hist?.base_rules || {}).map((r) => <div key={r.label}><b>{r.label}:</b> {r.rule}</div>)}
           </div>
         </>

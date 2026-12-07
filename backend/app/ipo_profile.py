@@ -8,8 +8,13 @@ Nothing here is estimated. Each field is read from one source and shown only whe
   class        NSE's own four-level classification (macro, sector, industry, basic industry) when EquityLens has
                looked the stock up, else the four levels on the company page (it uses NSE's classification too)
   filing       newest NSE corporate announcement for the symbol; for an issue not listed yet, the newest document
-               NSE lists for the issue (RHP, basis of allotment, anchor allocation)
-Profiles are built in the background, a few at a time, and saved: 7 days for the profile, 6 hours for the filing.
+               NSE lists for the issue (basis of allotment, anchor allocation, addendum, RHP; bidding parameters and
+               forms are not filings)
+Issues not listed yet have no company page and no NSE classification, so their about, business mix, industry and
+expected allotment / listing dates come from the Red Herring Prospectus NSE links for the issue (see ipo_rhp).
+Sector and basic industry stay empty until NSE classifies the stock at listing.
+Profiles are built in the background, a few at a time, and saved: 7 days for the profile (an RHP not out yet: looked
+for again after 6 hours), 6 hours for the filing.
 """
 from __future__ import annotations
 
@@ -24,6 +29,16 @@ from typing import Optional
 from . import config, flows, store
 
 PROFILE_TTL = 7 * 86400
+RHP_RETRY = 6 * 3600          # an RHP not out yet, or not downloadable, is looked for again after 6 hours
+
+
+def _pkey(sym: str, kind: str) -> str:
+    return f"IPO::PROF::v1::{sym}" if kind == "listed" else f"IPO::RHP::v1::{sym}"
+
+
+def _rhp_ttl(p) -> float:
+    p = p if isinstance(p, dict) else {}
+    return RHP_RETRY if (p.get("retry") or not p.get("rhp")) else PROFILE_TTL
 FILING_TTL = 6 * 3600
 NSE_ANN = "https://www.nseindia.com/api/corporate-announcements"
 ANN_REFERER = {"Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements"}
@@ -218,13 +233,12 @@ def _filing_issue(sym: str, series: str) -> dict:
         d = ipo.detail(sym, series or "EQ")
     except Exception as e:  # noqa: BLE001
         return {"filing": None, "filing_why": str(e)[:100]}
-    docs = d.get("docs") or []
+    docs = [x for x in (d.get("docs") or []) if not NOT_A_FILING.search(x["title"])]
     if not docs:
         return {"filing": None, "filing_why": "NSE lists no document for this issue yet"}
-    pref = ("basis of allotment", "anchor", "addendum", "corrigendum", "red herring", "prospectus")
     best = None
-    for p in pref:
-        best = next((x for x in docs if p in x["title"].lower()), None)
+    for p in FILING_PREF:
+        best = next((x for x in docs if re.search(p, x["title"], re.I)), None)
         if best:
             break
     best = best or docs[-1]
@@ -232,10 +246,46 @@ def _filing_issue(sym: str, series: str) -> dict:
             "filing_why": None}
 
 
+# Issue documents that are forms or bidding parameters, not a filing about the company
+NOT_A_FILING = re.compile(r"(?i)security parameters|pre[- ]?anchor|bidding cent|application forms?|ratios|basis of issue price")
+FILING_PREF = (r"basis of allotment", r"anchor", r"addendum", r"corrigendum", r"red herring", r"prospectus")
+
+
+def _issue_close(d: dict) -> Optional["date"]:
+    from datetime import date as _d
+    per = next((f["v"] for f in d.get("facts") or [] if f["k"] == "Issue Period"), "")
+    m = re.findall(r"(\d{1,2}-[A-Za-z]{3}-\d{4})", per or "")
+    try:
+        return datetime.strptime(m[-1], "%d-%b-%Y").date() if m else None
+    except ValueError:
+        return None
+
+
+def _rhp_issue(sym: str, series: str) -> dict:
+    """Profile of a company not listed yet, from its RHP on NSE (see ipo_rhp)."""
+    from . import ipo, ipo_rhp
+    try:
+        d = ipo.detail(sym, series or "EQ")
+    except Exception as e:  # noqa: BLE001
+        why = f"NSE issue page not reachable: {str(e)[:70]}"
+        return {"about": None, "about_why": why, "mix": None, "mix_why": why, "retry": True}
+    if not d.get("ok"):
+        why = "NSE issue page not reachable right now"
+        return {"about": None, "about_why": why, "mix": None, "mix_why": why, "retry": True}
+    rhp = next((x["url"] for x in d.get("docs") or [] if re.search(r"(?i)red herring", x["title"])), None)
+    close = _issue_close(d)
+    out = ipo_rhp.profile(rhp, close)
+    start = out.get("allotment") or out.get("listing")
+    out["lockins_expected"] = ipo.lockins(start, (series or "").upper() == "SME", None) if start else []
+    out["lockin_why"] = None if start else "listing date not stated in the RHP timetable yet"
+    out["src"] = "RHP"
+    return out
+
+
 def build(sym: str, kind: str, series: str = "EQ") -> dict:
     """One row's profile, from the saved copy when fresh."""
     now = time.time()
-    pk, fk = f"IPO::PROF::v1::{sym}", f"IPO::FILE::v1::{kind}::{sym}"
+    pk, fk = _pkey(sym, kind), f"IPO::FILE::v1::{kind}::{sym}"
     hp, hf = store.get_company(pk), store.get_company(fk)
     if kind == "listed":
         prof = hp[1] if hp and now - hp[0] < PROFILE_TTL else None
@@ -243,9 +293,10 @@ def build(sym: str, kind: str, series: str = "EQ") -> dict:
             prof = _profile(sym)
             store.put_company(pk, prof)
     else:
-        prof = {"about": None, "about_why": "not listed yet: the description comes from the company page after listing; read the RHP meanwhile",
-                "mix": None, "mix_why": "not listed yet: shown once the company page states its revenue split",
-                "cls": None}
+        prof = hp[1] if hp and now - hp[0] < _rhp_ttl(hp[1]) else None
+        if prof is None:
+            prof = _rhp_issue(sym, series)
+            store.put_company(pk, prof)
     fil = hf[1] if hf and now - hf[0] < FILING_TTL else None
     if fil is None:
         fil = _filing_listed(sym) if kind == "listed" else _filing_issue(sym, series)
@@ -296,15 +347,15 @@ def get(listed: list[str], issues: list[tuple[str, str]]) -> dict:
         sym = re.sub(r"[^A-Z0-9&\-]", "", (sym or "").upper())
         if not sym:
             continue
-        pk, fk = f"IPO::PROF::v1::{sym}", f"IPO::FILE::v1::{kind}::{sym}"
+        pk, fk = _pkey(sym, kind), f"IPO::FILE::v1::{kind}::{sym}"
         hp, hf = store.get_company(pk), store.get_company(fk)
-        prof_ok = kind != "listed" or (hp and now - hp[0] < PROFILE_TTL)
+        prof_ok = hp and now - hp[0] < (PROFILE_TTL if kind == "listed" else _rhp_ttl(hp[1]))
         fil_ok = hf and now - hf[0] < FILING_TTL
         if prof_ok and fil_ok:
             out[sym] = build(sym, kind, ser)
         else:
             if hp or hf:      # show the older copy meanwhile
-                prof = hp[1] if (kind == "listed" and hp) else {}
+                prof = hp[1] if hp else {}
                 out[sym] = {**prof, **(hf[1] if hf else {}), "symbol": sym, "kind": kind, "stale": True}
             todo.append((sym, kind, ser))
     _enqueue(todo)
