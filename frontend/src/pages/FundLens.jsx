@@ -76,7 +76,9 @@ function Fact({ k, v, sub }) {
 function Summary({ d }) {
   const r3 = d.rolling?.[3], rk = d.risk, worst = d.drawdowns?.top?.[0], bench = d.benchmark?.name
   const lines = []
-  if (r3?.beat_pct != null) lines.push(<><b>Consistency:</b> beat {bench} in <b>{r3.beat_pct}%</b> of {num(r3.compared)} rolling 3-year periods ({day(r3.from)} to {day(r3.to)}).</>)
+  const tr = d.tracking
+  if (d.index_fund && tr) lines.push(<><b>Tracking:</b> over {num(tr.periods)} rolling 1-year periods it was a median <b>{signed(tr.median, 2, '%')}</b> a year vs {bench} (range {signed(tr.worst, 2, '%')} to {signed(tr.best, 2, '%')}). For an index fund, close to 0 is best: the gap is mostly its costs.</>)
+  else if (r3?.beat_pct != null) lines.push(<><b>Consistency:</b> beat {bench} in <b>{r3.beat_pct}%</b> of {num(r3.compared)} rolling 3-year periods ({day(r3.from)} to {day(r3.to)}).</>)
   else if (r3?.count) lines.push(<><b>3-year returns:</b> lowest {pct(r3.min)}, median {pct(r3.median)}, highest {pct(r3.max)} over {num(r3.count)} rolling periods.</>)
   if (worst) lines.push(<><b>Worst fall:</b> {pct(worst.depth)} from {day(worst.peak)} to {day(worst.bottom)}; {worst.recovered ? `back at its old high ${num(worst.days_to_recover)} days later` : 'not yet back at its old high'}.</>)
   if (rk?.downside_capture != null) {
@@ -167,7 +169,8 @@ function Rolling({ d }) {
       {r.count ? (
         <>
           <div className="small" style={{ margin: '6px 0' }}>
-            {r.beat_pct != null && <>Beat {d.benchmark.name} in <b className={r.beat_pct >= 50 ? 't-good' : 't-bad'}>{r.beat_pct}%</b> of {num(r.compared)} periods · </>}
+            {r.beat_pct != null && !d.index_fund && <>Beat {d.benchmark.name} in <b className={r.beat_pct >= 50 ? 't-good' : 't-bad'}>{r.beat_pct}%</b> of {num(r.compared)} periods · </>}
+            {d.index_fund && d.tracking && <>Index fund: a median <b>{signed(d.tracking.median, 2, '%')}</b> a year vs {d.benchmark.name} over rolling 1-year periods (the gap is mostly costs) · </>}
             lowest <b>{pct(r.min)}</b> · median <b>{pct(r.median)}</b> · highest <b>{pct(r.max)}</b> a year
           </div>
           <ResponsiveContainer width="100%" height={230}>

@@ -89,6 +89,15 @@ def test_benchmark_mapping_and_names():
     assert D._norm_name("Invesco India Mid Cap Fund - Direct Plan - Growth") == D._norm_name("Invesco India Midcap Fund")
 
 
+
+def test_ter_match():
+    rows = {D._norm_name(n): {"name": n} for n in ("HDFC Flexi Cap Fund", "UTI Nifty 50 Index Fund", "UTI Nifty Next 50 Index Fund", "SBI Gold Fund")}
+    assert D.ter_match(rows, "HDFC Flexi Cap Fund - Direct Plan - Growth")["name"] == "HDFC Flexi Cap Fund"
+    assert D.ter_match(rows, "UTI Nifty 50 Index")["name"] == "UTI Nifty 50 Index Fund"      # trailing word missing
+    assert D.ter_match(rows, "SBI Gold") is None or D.ter_match(rows, "SBI Gold")["name"] == "SBI Gold Fund"
+    assert D.ter_match(rows, "Axis Bluechip Fund") is None                                       # no loose guesses
+
+
 if __name__ == "__main__":
     bad = 0
     for n, f in list(globals().items()):

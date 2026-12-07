@@ -259,11 +259,23 @@ def _f(v) -> Optional[float]:
         return None
 
 
+def ter_match(rows: dict, name: str) -> Optional[dict]:
+    """AMFI's TER table names schemes a little differently from its NAV file. Exact normalised name first; then the
+    closest name where one starts with the other (e.g. a trailing 'Fund' or plan words). Never a loose guess."""
+    n = _norm_name(name)
+    if not n:
+        return None
+    if n in rows:
+        return rows[n]
+    cands = [k for k in rows if (k.startswith(n) or n.startswith(k)) and abs(len(k) - len(n)) <= 12 and min(len(k), len(n)) >= 10]
+    return rows[min(cands, key=lambda k: abs(len(k) - len(n)))] if cands else None
+
+
 def ter_for(s: dict) -> Optional[dict]:
     t = ter_table()
     if not t:
         return None
-    hit = t["rows"].get(_norm_name(s["name"]))
+    hit = ter_match(t["rows"], s["name"])
     return {**hit, "month": t["month"]} if hit else None
 
 
@@ -317,6 +329,13 @@ def fund_page(code: str) -> dict:
         periods[label] = {"fund": round(f["value"] * 100, 2) if f else None, "bench": round(b["value"] * 100, 2) if b else None,
                           "from": f["from"] if f else None, "to": f["to"] if f else None, "annualised": y >= 1}
     roll = {y: M.rolling(nav, bench, y) for y in (1, 3, 5)}
+    index_fund = bool(re.search(r"index fund|etf", (s.get("category") or "").lower()) or re.search(r"\bindex\b", s["name"].lower()))
+    tracking = None
+    if index_fund and bench:
+        diffs = sorted(p["fund"] - p["bench"] for p in roll[1]["points"] if p["bench"] is not None)
+        if diffs:
+            tracking = {"median": round(diffs[len(diffs) // 2], 2), "worst": round(diffs[0], 2), "best": round(diffs[-1], 2),
+                        "periods": len(diffs), "from": roll[1]["from"], "to": roll[1]["to"]}
     dd = M.drawdowns(nav)
     rk = M.risk(nav, bench, 5)
     t = None
@@ -333,7 +352,7 @@ def fund_page(code: str) -> dict:
     return {"scheme": s, "direct_growth": is_direct_growth(s), "history": {"from": since, "to": nav[-1][0] if nav else None, "days": len(nav)},
             "benchmark": {"index": bidx, "name": f"{bidx} TRI" if bidx else None, "from": bench[0][0] if bench else None,
                           "note": bench_note},
-            "periods": periods, "rolling": roll, "growth": M.growth(nav, bench), "drawdowns": dd, "risk": rk, "ter": t,
+            "periods": periods, "rolling": roll, "index_fund": index_fund, "tracking": tracking, "growth": M.growth(nav, bench), "drawdowns": dd, "risk": rk, "ter": t,
             "deals": deals, "built": datetime.now(IST).strftime("%Y-%m-%d %H:%M")}
 
 
