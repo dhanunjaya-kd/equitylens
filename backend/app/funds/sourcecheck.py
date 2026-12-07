@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 4          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 5          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -332,6 +332,7 @@ def run() -> dict:
         t = data.ter_table(force=True)
         if not t:
             rec["detail"] = "No month with a full expense-ratio table came back."
+            rec["sample"] = list(data.TER_DIAG)
             return
         lines, found = [], 0
         for f in TEST_FUNDS:
@@ -349,7 +350,7 @@ def run() -> dict:
                     word = data._norm_name(hit["name"])[:8]
                     near = [v["name"] for k, v in t["rows"].items() if k.startswith(word)][:5]
                     lines.append(f"  near '{hit['name']}': " + (" | ".join(near) or "none"))
-        rec["sample"] = lines
+        rec["sample"] = lines + list(data.TER_DIAG)
         rec["detail"] = f"Month {t['month']}: {len(t['rows']):,} schemes. Test funds matched: {found} of {len(TEST_FUNDS)}."
         rec["status"] = "pass" if found == len(TEST_FUNDS) else ("partial" if found else "fail")
 

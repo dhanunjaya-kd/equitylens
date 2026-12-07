@@ -217,11 +217,54 @@ def _norm_name(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s)
 
 
+TER_DIAG: list[str] = []        # what each month answered on the last download (shown by the data check)
+
+
+def _ter_rows_from_excel(content: bytes) -> list[dict]:
+    """The same table as an .xlsx (or an HTML table saved as .xls): rows as dicts keyed by the header row."""
+    grid: list[list] = []
+    if content[:2] == b"PK":
+        import io
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        for ws in wb.worksheets:
+            grid += [[c for c in row] for row in ws.iter_rows(values_only=True)]
+    elif b"<table" in content[:200000].lower():
+        from bs4 import BeautifulSoup
+        soup = BeautifulSoup(content, "lxml")
+        grid = [[td.get_text(" ", strip=True) for td in tr.find_all(["td", "th"])] for tr in soup.find_all("tr")]
+    head_i = next((i for i, r in enumerate(grid[:30]) if any(re.search(r"scheme.?name", str(c or ""), re.I) for c in r)), None)
+    if head_i is None:
+        return []
+    head = [re.sub(r"\s+", " ", str(c or "")).strip() for c in grid[head_i]]
+    return [dict(zip(head, r)) for r in grid[head_i + 1:] if r and any(r)]
+
+
+def _ter_keep(rows: list[dict]) -> dict:
+    """Scheme name -> Direct and Regular total TER, whatever the column names are (JSON: D_TER / R_TER; Excel: words)."""
+    if not rows:
+        return {}
+    keys = list(rows[0].keys())
+    name_k = next((k for k in keys if re.search(r"scheme.?name", k, re.I)), None)
+    d_k = next((k for k in keys if k == "D_TER" or re.search(r"direct.*total.*ter", k, re.I)), None)
+    r_k = next((k for k in keys if k == "R_TER" or re.search(r"regular.*total.*ter", k, re.I)), None)
+    date_k = next((k for k in keys if re.search(r"ter.?date|^date$", k, re.I)), None)
+    cat_k = next((k for k in keys if re.search(r"cat", k, re.I)), None)
+    keep = {}
+    for x in rows:
+        k = _norm_name(str(x.get(name_k) or "")) if name_k else ""
+        if k:
+            keep[k] = {"name": x.get(name_k), "direct": _f(x.get(d_k)) if d_k else None, "regular": _f(x.get(r_k)) if r_k else None,
+                       "date": str(x.get(date_k) or "")[:10] if date_k else None, "category": x.get(cat_k) if cat_k else None}
+    return keep
+
+
 def ter_table(force: bool = False) -> Optional[dict]:
     hit = store.get_company(TER_KEY)
     if hit and not force and time.time() - hit[0] < 7 * 86400:
         return hit[1]
     with _lock(TER_KEY):
+        TER_DIAG.clear()
         today = _today()
         fys = [f"{today.year}-{today.year + 1}", f"{today.year - 1}-{today.year}"] if today.month >= 4 else \
               [f"{today.year - 1}-{today.year}", f"{today.year - 2}-{today.year - 1}"]
@@ -229,24 +272,35 @@ def ter_table(force: bool = False) -> Optional[dict]:
         months = []
         for fy in fys:
             try:
-                months += [m.get("MonthNumber") for m in _get(AMFI_TER_MONTHS, params={"year": fy}, headers=h).json() if m.get("MonthNumber")]
-            except (requests.RequestException, ValueError, AttributeError):
-                continue
+                got = _get(AMFI_TER_MONTHS, params={"year": fy}, headers=h).json()
+                months += [m.get("MonthNumber") for m in got if isinstance(m, dict) and m.get("MonthNumber")]
+                TER_DIAG.append(f"months for {fy}: {', '.join(str(m.get('MonthNumber')) for m in got if isinstance(m, dict))[:120]}")
+            except (requests.RequestException, ValueError, AttributeError) as e:
+                TER_DIAG.append(f"months for {fy}: {type(e).__name__}")
         for month in months[:4]:                         # newest first; a month that has only just begun has few rows
+            params = {"MF_ID": "All", "Month": month, "strCat": "-1", "strType": "-1"}
+            rows: list = []
             try:
-                data = _get(AMFI_TER_DATA, params={"MF_ID": "All", "Month": month, "strCat": "-1", "strType": "-1"}, headers=h).json()
-            except (requests.RequestException, ValueError):
-                continue
-            rows = data if isinstance(data, list) else (data.get("data") if isinstance(data, dict) else []) or []
-            rows = [x for x in rows if isinstance(x, dict)]
+                r = _get(AMFI_TER_DATA, params=params, headers=h)
+                data = r.json()
+                rows = data if isinstance(data, list) else (data.get("data") if isinstance(data, dict) else []) or []
+                rows = [x for x in rows if isinstance(x, dict)]
+                extra = f", keys {list(data.keys())[:8]}" if isinstance(data, dict) else ""
+                TER_DIAG.append(f"{month} JSON: {len(rows)} rows{extra}")
+            except (requests.RequestException, ValueError) as e:
+                TER_DIAG.append(f"{month} JSON: {type(e).__name__}")
+            if len(rows) < 500:                          # the JSON answer may hold only one page: ask for the whole table as Excel
+                try:
+                    r = _get(AMFI_TER_DATA, params={**params, "excel": "true"}, headers={**h, "Accept": "*/*"})
+                    xr = _ter_rows_from_excel(r.content) if r.status_code == 200 else []
+                    TER_DIAG.append(f"{month} Excel: HTTP {r.status_code}, {r.headers.get('Content-Type', '?')}, {len(r.content):,} bytes, {len(xr)} rows"
+                                    + (f", columns {list(xr[0].keys())[:6]}" if xr else ""))
+                    if len(xr) > len(rows):
+                        rows = xr
+                except Exception as e:  # noqa: BLE001
+                    TER_DIAG.append(f"{month} Excel: {type(e).__name__}: {str(e)[:80]}")
             if len(rows) >= 500:
-                keep = {}
-                for x in rows:
-                    k = _norm_name(x.get("Scheme_Name"))
-                    if k:
-                        keep[k] = {"name": x.get("Scheme_Name"), "direct": _f(x.get("D_TER")), "regular": _f(x.get("R_TER")),
-                                   "date": x.get("TER_Date"), "category": x.get("SchemeCat_Desc")}
-                out = {"month": month, "rows": keep}
+                out = {"month": month, "rows": _ter_keep(rows)}
                 store.put_company(TER_KEY, out)
                 return out
         return hit[1] if hit else None

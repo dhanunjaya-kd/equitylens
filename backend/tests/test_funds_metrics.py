@@ -98,6 +98,20 @@ def test_ter_match():
     assert D.ter_match(rows, "Axis Bluechip Fund") is None                                       # no loose guesses
 
 
+def test_ter_excel_table():
+    import io, openpyxl
+    from app.funds import data as D
+    wb = openpyxl.Workbook(); ws = wb.active
+    ws.append(["TER of MF schemes"])
+    ws.append(["Scheme Name", "Regular Plan - Total TER (%)", "Direct Plan - Total TER (%)", "TER Date"])
+    ws.append(["HDFC Flexi Cap Fund", 1.36, 0.75, "2026-11-30"])
+    b = io.BytesIO(); wb.save(b)
+    keep = D._ter_keep(D._ter_rows_from_excel(b.getvalue()))
+    assert keep["hdfcflexicapfund"]["direct"] == 0.75 and keep["hdfcflexicapfund"]["regular"] == 1.36
+    keep = D._ter_keep([{"Scheme_Name": "X Fund", "D_TER": "0.5", "R_TER": "1.5", "TER_Date": "2026-11-30T00:00"}])
+    assert keep["xfund"]["direct"] == 0.5 and keep["xfund"]["date"] == "2026-11-30"
+
+
 if __name__ == "__main__":
     bad = 0
     for n, f in list(globals().items()):
