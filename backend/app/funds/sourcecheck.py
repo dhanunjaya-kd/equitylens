@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 9          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 10          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")

@@ -201,6 +201,8 @@ def _absl(s, months):
     for a in (j.get("AccordionList") or []):
         link, t = a.get("pdfUrl") or "", a.get("ResourceLink") or ""
         if re.search(r"monthly-portfolio/", link, re.I) and re.search(r"\.(zip|xlsx?)$", link, re.I) and re.search(r"monthly portfolio", t, re.I):
+            # the CDN copy (abcscprod.azureedge.net) refuses some connections; the site serves the same file
+            link = re.sub(r"^https?://[^/]+(/-/media/)", r"https://mutualfund.adityabirlacapital.com\1", link)
             out.append({"month": _month_of(t, link.rsplit("/", 1)[-1]), "url": link, "title": t})
     return out
 
@@ -268,7 +270,10 @@ _PLAN = r"\b(direct|regular|plan|growth|option|idcw|dividend|payout|reinvest(men
 def norm_scheme(name: str) -> str:
     n = (name or "").lower()
     n = re.sub(r"\(.*?\)", " ", n)
-    n = n.split(" - ")[0] if " - " in n and not re.match(r"^\s*-", n) else n
+    n = re.sub(r"^\s*scheme\s*:\s*", "", n)
+    parts = [x for x in re.split(r"\s+-\s+", n) if x.strip()]
+    plan = r"\s*((direct|regular|growth|idcw|dividend|bonus|payout|reinvestment|option|plan|retail|institutional)\b[\s\w]*)$"
+    n = " ".join(x for i, x in enumerate(parts) if i == 0 or not re.fullmatch(plan, x))
     n = n.replace("&", " and ").replace("large cap", "largecap").replace("mid cap", "midcap").replace("small cap", "smallcap") \
         .replace("flexi cap", "flexicap").replace("multi cap", "multicap").replace("blue chip", "bluechip")
     n = re.sub(_PLAN, " ", n)
@@ -500,13 +505,20 @@ RULES = [
 
 def label_check(category: str, mix: dict, n_stocks: int) -> Optional[dict]:
     c = (category or "").lower()
+    unranked = mix.get("unranked", 0.0)
     for rx, rules in RULES:
         if re.search(rx, c):
-            checks = [{"what": f"{label} at least {need}% of the fund", "need": need, "actual": round(mix.get(k, 0.0), 1),
-                       "ok": mix.get(k, 0.0) >= need} for k, need, label in rules]
+            checks = []
+            for k, need, label in rules:
+                v = mix.get(k, 0.0)
+                ok = True if v >= need else None if (k != "equity" and v + unranked >= need) else False
+                checks.append({"what": f"{label} at least {need}% of the fund", "need": need, "actual": round(v, 1), "ok": ok,
+                               "note": (f"{unranked:.1f}% is in companies not on AMFI's last list (mostly listed since it came out); "
+                                        "SEBI sizes those by market value, so this cannot be settled from the list alone") if ok is None else None})
             if re.search(r"focused", c):
                 checks.append({"what": "At most 30 stocks", "need": 30, "actual": n_stocks, "ok": n_stocks <= 30})
-            return {"category": category, "checks": checks, "ok": all(x["ok"] for x in checks)}
+            oks = [x["ok"] for x in checks]
+            return {"category": category, "checks": checks, "ok": False if False in oks else None if None in oks else True}
     return None
 
 
@@ -641,13 +653,14 @@ def summarise(scheme: dict, cur: dict, prev: Optional[dict], cur_month: str, pre
 
 # ------------------------------------------------------------------ background loading (the page asks, then polls)
 _jobs: dict[str, dict] = {}
+VIEW_V = 2          # bump when the fund-page view changes, so saved views are worked out again
 
 
 def holdings_for(scheme: dict, deals: list[dict]) -> dict:
     code = scheme["code"]
     key = f"FUNDS::holdview::{code}"
     hit = store.get_company(key)
-    if hit and time.time() - hit[0] < (12 * 3600 if hit[1].get("status") == "ready" else 1800):
+    if hit and hit[1].get("v") == VIEW_V and time.time() - hit[0] < (12 * 3600 if hit[1].get("status") == "ready" else 1800):
         view = dict(hit[1])
         if view.get("status") == "ready":
             view["deals"] = match_deals([{"n": r["n"], "p": r["p"]} for r in view.get("all") or []], deals)
@@ -663,6 +676,7 @@ def holdings_for(scheme: dict, deals: list[dict]) -> dict:
         except Exception as e:  # noqa: BLE001
             res = {"status": "unavailable", "reason": f"Reading the holdings failed: {type(e).__name__}: {str(e)[:160]}"}
         res["built"] = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
+        res["v"] = VIEW_V
         store.put_company(key, res)
         _jobs[code] = {"running": False}
 

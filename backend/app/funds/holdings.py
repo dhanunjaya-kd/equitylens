@@ -163,10 +163,11 @@ def text_date(s: str, want_day: bool = False) -> Optional[date]:
 def _scheme_title(rows: list[list], upto: int, sheet: str) -> str:
     """The scheme's name: a line above the table saying 'Scheme Name: …' or the nearest line naming a Fund."""
     lines = [" ".join(dict.fromkeys(_cell(c) for c in r if _cell(c))) for r in rows[max(0, upto - 12):upto]]
+    lines = [ln for ln in lines if not re.match(r"\s*(sub\s*)?total\b", ln, re.I)]
     for ln in reversed(lines):
-        m = re.search(r"scheme name\s*[:\-]?\s*(.+)", ln, re.I)
+        m = re.search(r"scheme(?: name)?\s*:\s*(.+)", ln, re.I) or re.search(r"scheme name\s*[:\-]?\s*(.+)", ln, re.I)
         if m and len(m.group(1)) > 4:
-            return m.group(1).strip()
+            return re.sub(r"\.\s*$", "", m.group(1).strip())
     for ln in reversed(lines):
         if re.search(r"\b(fund|plan|etf|fof|scheme)\b", ln, re.I) and not re.search(r"^(portfolio|monthly portfolio statement|\d)", ln, re.I) \
                 and len(ln) < 220 and not re.search(r"mutual fund$", ln.strip(), re.I):
@@ -208,6 +209,7 @@ def parse_book(grids: list[tuple[str, list[list]]]) -> list[dict]:
                     continue
                 if re.search(r"^(sub ?total|total|grand total|net assets|net current assets)\b", name, re.I) and not isin:
                     continue
+                name = re.sub(r"^(EQ|PREF|DEB|NCD|CP|CD|TB|GS|FUT|WAR|ETF|MF)\s*-\s*", "", name)
                 items.append({"name": name, "isin": isin if re.match(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$", isin) else "",
                               "industry": _cell(r[cols["industry"]]) if "industry" in cols and cols["industry"] < len(r) else "",
                               "qty": _num(r[cols["qty"]]) if "qty" in cols and cols["qty"] < len(r) else None,
@@ -219,7 +221,12 @@ def parse_book(grids: list[tuple[str, list[list]]]) -> list[dict]:
             scale = 100.0 if 0 < s <= 1.5 else 1.0             # some files write 5.23% as 0.0523
             for x in items:
                 x["pct"] = round(x["pct"] * scale, 4)
-            out.append({"sheet": sheet, "scheme": _scheme_title(rows, hi, sheet), "as_of": find_date(top),
+            title = _scheme_title(rows, hi, sheet)
+            if title == sheet and out and out[-1]["sheet"] == sheet and k > 0:
+                out[-1]["holdings"] += items                 # a second table of the same scheme (e.g. derivatives)
+                out[-1]["stocks"] = [x for x in out[-1]["holdings"] if _is_stock(x)]
+                continue
+            out.append({"sheet": sheet, "scheme": title, "as_of": find_date(top),
                         "header": [_cell(c) for c in rows[hi]], "holdings": items,
                         "stocks": [x for x in items if _is_stock(x)]})
     return out

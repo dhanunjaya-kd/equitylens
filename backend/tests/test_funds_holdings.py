@@ -240,6 +240,24 @@ def test_watch_alerts_once():
     assert W.check_once(send=False) == 0                 # nothing twice
 
 
+def test_uti_single_sheet_layout():
+    hdr = ["NAME OF THE INSTRUMENT ", "RATING/INDUSTRY", "QUANTITY", "MARKET-VALUE", "% TO NAV", "ISIN"]
+    rows = []
+    for code, name in (("017", "UTI - Value Fund."), ("042", "UTI - Flexi Cap Fund.")):
+        rows += [[f"SCHEME CODE{code}STARTS"], ["UTI MUTUAL FUND"], [f"SCHEME: {name}"],
+                 ["PROVISIONAL AND UNAUDITED PORTFOLIO DISCLOSURE AS OF 30/11/2026 (Market value in Lacs)"], hdr,
+                 ["EQUITY AND EQUITY RELATED"], ["(a)  Listed/awaiting listing on Stock Exchanges"]]
+        rows += [[f"EQ - STOCK {i} LTD", "Banks", 1000, 10, 8.0, f"INE{i:03d}A01015"] for i in range(12)]
+        rows += [["TOTAL : Others", 5], [f"TOTAL : {name}", 2451580.64], [f"SCHEME CODE{code}ENDS"]]
+    blocks = H.parse_book(H.grids_from_file(_wb([("EXPOSURE", rows)])))
+    assert [b["scheme"] for b in blocks] == ["UTI - Value Fund", "UTI - Flexi Cap Fund"]
+    assert blocks[1]["stocks"][0]["name"] == "STOCK 0 LTD" and blocks[1]["as_of"] == date(2026, 11, 30)
+    from app.funds import portfolios as P
+    assert P.best_block(blocks, "UTI Flexi Cap Fund - Direct Plan - Growth Option", "uti")["scheme"] == "UTI - Flexi Cap Fund"
+    lc = P.label_check("Equity Scheme - Mid Cap Fund", {"mid": 60.8, "unranked": 6.1, "equity": 99}, 41)
+    assert lc["ok"] is None and lc["checks"][0]["note"]
+
+
 if __name__ == "__main__":
     bad = 0
     for n, f in list(globals().items()):

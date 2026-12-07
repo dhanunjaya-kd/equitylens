@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, Fragment } from 'react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, go, num, ok, pct, signed } from '../util'
 import { post } from '../components/EntryCard'
@@ -467,7 +467,7 @@ function Changes({ h }) {
       {!c ? <div className="small muted">Only one month's file could be read so far, so there is nothing to compare yet.</div> : (
         <>
           <div className="small">New: <b className="t-good">{c.counts.new}</b> · Added to: <b className="t-good">{c.counts.added}</b> · Cut: <b className="t-bad">{c.counts.trimmed}</b> · Sold completely: <b className="t-bad">{c.counts.exited}</b></div>
-          <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
+          <div className="row" style={{ gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
             <ChangeTable title="New stocks" rows={c.new} kind="new" />
             <ChangeTable title="Sold completely" rows={c.exited} kind="exited" />
             <ChangeTable title="Bought more (biggest weight rise first)" rows={c.added} kind="added" />
@@ -487,9 +487,10 @@ function LabelCheck({ h, d }) {
       <h3>Label Check — is it really a {d.scheme.category?.split('-').pop()?.trim() || 'fund of its kind'}?</h3>
       {!l ? <div className="small muted">SEBI's rule for this category is not a share-size rule, so there is nothing to check here.</div> : (
         <>
-          <div className={l.ok ? 't-good' : l.ok === false ? 't-bad' : ''} style={{ fontWeight: 600 }}>{l.ok ? 'Meets SEBI’s rule for its category' : l.ok === false ? 'Below SEBI’s rule for its category this month' : '—'}</div>
-          <table className="tbl" style={{ marginTop: 6 }}><tbody>{l.checks.map((c) => (
-            <tr key={c.what}><td style={{ textAlign: 'left' }}>{c.what}</td><td><b>{c.what.includes('stocks') ? c.actual : `${c.actual}%`}</b></td><td className={c.ok ? 't-good' : 't-bad'}>{c.ok ? '✓' : '✗'}</td></tr>
+          <div className={l.ok ? 't-good' : l.ok === false ? 't-bad' : ''} style={{ fontWeight: 600 }}>{l.ok ? 'Meets SEBI’s rule for its category' : l.ok === false ? 'Below SEBI’s rule for its category this month' : 'Cannot be settled from AMFI’s list alone (see the note)'}</div>
+          <table className="tbl" style={{ marginTop: 6 }}><tbody>{l.checks.map((c) => (<Fragment key={c.what}>
+            <tr><td style={{ textAlign: 'left' }}>{c.what}</td><td><b>{c.what.includes('stocks') ? c.actual : `${c.actual}%`}</b></td><td className={c.ok ? 't-good' : c.ok === false ? 't-bad' : 't-warn'}>{c.ok ? '✓' : c.ok === false ? '✗' : '?'}</td></tr>
+            {c.note && <tr><td colSpan={3} className="small muted" style={{ textAlign: 'left' }}>{c.note}</td></tr>}</Fragment>
           ))}</tbody></table>
           {l.note && <div className="small muted" style={{ marginTop: 4 }}>{l.note}</div>}
           <Why>SEBI fixes how much of each category's money must sit in which shares (for example a Large Cap fund at least 80% in the 100 largest companies). Measured here on the month-end holdings against net assets; SEBI measures against total assets, so a value within a point of the line can differ.</Why>
