@@ -203,6 +203,7 @@ Most pages read saved results, so they open quickly. **Scans** are the backgroun
 
 | | Added | Where |
 |:-:|---|---|
+| 🧾 | **Funds & Bonds, step 1 — data source check**: before any mutual fund or bond page is built, one button tests every source on five real funds (HDFC Flexi Cap, UTI Nifty 50 Index, Invesco India Midcap, Parag Parikh Flexi Cap, SBI Gold) and shows what each answered, with proof rows; a source that fails is not used | Settings → Funds & Bonds data source check |
 | 🇺🇸 | **Every US stock of $300 M+**: daily history, Scanners, Chart patterns, 52-week and volume lists and the Top Picks scan now cover the S&P 500, the Nasdaq-100 and every listed US stock with a market cap of $300 M or more (`EQL_US_MIN_CAP` to change). Candles are kept on disk and topped up with the newest month, so later loads take minutes. Top Picks shows why companies failed and stops early when they all fail for the same reason; SEC's required name and email go in Settings → US data (SEC) | Top Picks · Scanners · Settings |
 | ⚡ | **Fast daily scans**: Top Picks reads a company's financials again only when it filed new results (US: SEC daily filing indexes; India: NSE board meetings for results), when it's new, or when its saved numbers are over 30 days old (oldest first, a limited number per scan); every other company is scored again from its saved financials and the latest saved close. US companies are read 4 at a time within SEC's 10-requests-a-second limit. Top Picks shows how many were read and re-scored, and how long the scan took | Top Picks |
 | ⬆️ | **Update from inside the app**: an ⬆ Update icon (red dot) in the top bar when a new version is out, and ⚙️ Settings → App version & updates with **Check for updates**; click for what's new, then Update & restart. Running scans pause and carry on after the restart, so the app never freezes | Top bar · Settings |
@@ -1026,6 +1027,7 @@ All free and public. No logins, no paid feeds.
 | IPOs | NSE current, upcoming and past issues · NSE bids by category and issue details · SEBI draft offer documents (DRHP) | Nasdaq IPO calendar (upcoming, priced, filed, withdrawn) · Yahoo daily prices for day-1 moves |
 | News | NSE corporate announcements · RBI press releases · publishers' RSS feeds | SEC 8-K current filings · Federal Reserve press releases · publishers' RSS feeds |
 | Logos | Financial Modeling Prep public logo images, or the company's website icon | same |
+| Mutual funds and bonds (being added) | AMFI daily NAV file · mfapi.in NAV history (built on AMFI) · AMFI expense ratios · niftyindices Total Return Indices · NSE bulk / block deals · NSE 10-year G-sec index · fund houses' monthly portfolio files. Each is tested first in Settings → Funds & Bonds data source check | — |
 
 If a source changes its format, `python selftest.py` shows exactly which part broke.
 

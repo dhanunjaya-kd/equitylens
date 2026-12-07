@@ -770,6 +770,18 @@ def job_start(name: str):
         raise HTTPException(404, "No such job")
 
 
+@app.get("/api/funds/sourcecheck")
+def funds_sourcecheck():
+    from .funds import sourcecheck
+    return sourcecheck.status()
+
+
+@app.post("/api/funds/sourcecheck/start")
+def funds_sourcecheck_start():
+    from .funds import sourcecheck
+    return sourcecheck.start()
+
+
 @app.get("/api/pricemap/{symbol}")
 def pricemap_get(symbol: str, refresh: bool = False):
     from . import pricemap

@@ -2,6 +2,7 @@ import { marked } from 'marked'
 import { AccountsCard, LogsCard, PhoneCard } from '../components/Access'
 import ThemeCentre from '../components/ThemeCentre'
 import DataChecks from '../components/DataChecks'
+import FundsSourceCheck from '../components/FundsSourceCheck'
 import Automation from '../components/Automation'
 import { sourcesShown, setSourcesShown } from '../util'
 import TelegramCard from '../components/TelegramCard'
@@ -367,7 +368,7 @@ function SettingsDetails() {
       </div>
       <AccountsCard />
       <BreakingSoundCard />
-      {(!me() || me().role === 'owner') && <><AppUpdates /><LiveDataCard /><SecurityVaultCard /><Automation /><SecIdentity /><TelegramCard /><DataChecks /><PhoneCard /><LogsCard /></>}
+      {(!me() || me().role === 'owner') && <><AppUpdates /><LiveDataCard /><SecurityVaultCard /><Automation /><SecIdentity /><TelegramCard /><DataChecks /><FundsSourceCheck /><PhoneCard /><LogsCard /></>}
     </>
   )
 }

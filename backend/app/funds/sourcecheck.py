@@ -1,0 +1,367 @@
+"""Phase 0 of Funds & Bonds: test every data source on five real funds before anything is built on it.
+
+One click in Settings runs it in the background (under a minute). Each check records exactly what happened:
+the address asked, the answer's status and size, how long it took and a few real rows as proof. Nothing is
+filled in or guessed: a source that does not answer is reported as failed, with the reason.
+
+The five test funds (Direct plan, Growth option):
+  HDFC Flexi Cap · UTI Nifty 50 Index · Invesco India Midcap · Parag Parikh Flexi Cap · SBI Gold
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from datetime import date, datetime, timedelta
+from typing import Optional
+
+import requests
+
+from .. import calendars, config, store
+
+KEY = "FUNDS::sourcecheck"
+IST = calendars.IST
+
+AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
+AMFI_HISTORY_URL = "https://portal.amfiindia.com/DownloadNAVHistoryReport_Po.aspx"
+AMFI_TER_URL = "https://www.amfiindia.com/ter-of-mf-schemes"
+AMFI_PORTFOLIO_URL = "https://www.amfiindia.com/online-center/portfolio-disclosure"
+MFAPI_URL = "https://api.mfapi.in/mf/{code}"
+NIFTY_TRI_URL = "https://www.niftyindices.com/Backpage.aspx/getTotalReturnIndexString"
+NIFTY_HIST_URL = "https://www.niftyindices.com/Backpage.aspx/getHistoricaldatatabletoString"
+
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/124.0 Safari/537.36", "Accept-Language": "en-IN,en;q=0.9"}
+
+# name pattern, patterns that must NOT match, the index we test as its benchmark (None = no NSE index)
+TEST_FUNDS = [
+    {"id": "hdfc_flexi", "label": "HDFC Flexi Cap", "re": r"\bHDFC Flexi Cap\b", "not": r"", "index": "NIFTY 500"},
+    {"id": "uti_nifty50", "label": "UTI Nifty 50 Index", "re": r"\bUTI\b.*\bNifty 50 Index\b", "not": r"Next|Equal|Value|Quality|Momentum",
+     "index": "NIFTY 50"},
+    {"id": "invesco_mid", "label": "Invesco India Midcap", "re": r"\bInvesco India Mid ?cap\b", "not": r"Large|Small", "index": "NIFTY MIDCAP 150"},
+    {"id": "ppfas_flexi", "label": "Parag Parikh Flexi Cap", "re": r"\bParag Parikh Flexi Cap\b", "not": r"", "index": "NIFTY 500"},
+    {"id": "sbi_gold", "label": "SBI Gold", "re": r"^SBI Gold Fund\b", "not": r"ETF", "index": None},
+]
+
+_state = {"running": False, "started": None}
+_lock = threading.Lock()
+
+
+# ------------------------------------------------------------------ parsing (pure, tested offline)
+_DATE_FORMATS = ("%d-%b-%Y", "%d-%m-%Y", "%d/%m/%Y")
+
+
+def parse_date(s: str) -> Optional[date]:
+    s = (s or "").strip()
+    for f in _DATE_FORMATS:
+        try:
+            return datetime.strptime(s, f).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _num(s) -> Optional[float]:
+    try:
+        v = float(str(s).replace(",", "").strip())
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_navall(text: str) -> list[dict]:
+    """AMFI's NAV text files. Three layouts are read:
+         daily, old: Scheme Code;ISIN Growth;ISIN Reinvest;Scheme Name;Net Asset Value;Date
+         daily, new: Scheme Code;ISIN Growth;ISIN Reinvest;Scheme Name;Plan;Option;Net Asset Value;Date
+         history:    Scheme Code;Scheme Name;ISIN Growth;ISIN Reinvest;Net Asset Value;Repurchase;Sale;Date
+    Lines without ';' are section headings: 'Open Ended Schemes(Equity Scheme - Mid Cap Fund)' gives the category,
+    any other heading is the fund house."""
+    out, category, amc = [], None, None
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if ";" not in line:
+            m = re.search(r"\((.+)\)\s*$", line)
+            if "Schemes" in line and m:
+                category = m.group(1).strip()
+            else:
+                amc = line
+            continue
+        p = [x.strip() for x in line.split(";")]
+        if not p[0].isdigit():
+            continue                                                     # the header row
+        if len(p) >= 8 and not re.fullmatch(r"(IN[A-Z0-9]{10}|-)?", p[1]):
+            # NAV history download: Scheme Code;Scheme Name;ISIN Growth;ISIN Reinvest;NAV;Repurchase;Sale;Date
+            name, plan, option, nav, d = p[1], "", "", p[4], p[7]
+            p = [p[0], p[2], p[3]]
+        elif len(p) >= 8:
+            name, plan, option, nav, d = p[3], p[4], p[5], p[6], p[7]
+        elif len(p) >= 6:
+            name, plan, option, nav, d = p[3], "", "", p[4], p[5]
+        else:
+            continue
+        nv, dt = _num(nav), parse_date(d)
+        if nv is None or dt is None:
+            continue
+        out.append({"code": p[0], "isin": p[1] if p[1] not in ("-", "") else None,
+                    "isin_reinvest": p[2] if p[2] not in ("-", "") else None,
+                    "name": name, "plan": plan, "option": option, "nav": nv, "date": dt.isoformat(),
+                    "category": category, "amc": amc})
+    return out
+
+
+def is_direct_growth(r: dict) -> bool:
+    text = f"{r['name']} {r.get('plan', '')} {r.get('option', '')}"
+    return bool(re.search(r"\bdirect\b", text, re.I) and re.search(r"\bgrowth\b", text, re.I)
+                and not re.search(r"IDCW|dividend|bonus|payout|reinvest", text, re.I))
+
+
+def find_fund(rows: list[dict], spec: dict) -> Optional[dict]:
+    """The Direct-Growth row of one test fund. Several hits -> the shortest name (the plain scheme, not a variant)."""
+    hits = [r for r in rows if re.search(spec["re"], r["name"], re.I) and is_direct_growth(r)
+            and not (spec["not"] and re.search(spec["not"], r["name"], re.I))]
+    return min(hits, key=lambda r: len(r["name"])) if hits else None
+
+
+def parse_mfapi(j: dict) -> dict:
+    """mfapi.in scheme answer -> {name, points: [(iso date, nav)] oldest first}."""
+    pts = []
+    for x in (j or {}).get("data") or []:
+        d, v = parse_date(x.get("date", "")), _num(x.get("nav"))
+        if d and v:
+            pts.append((d.isoformat(), v))
+    pts.sort()
+    return {"name": ((j or {}).get("meta") or {}).get("scheme_name"), "points": pts}
+
+
+def parse_nifty_answer(body: str) -> list[dict]:
+    """niftyindices answers {"d": "<a JSON list as a string>"}."""
+    try:
+        d = json.loads(body).get("d")
+        rows = json.loads(d) if isinstance(d, str) else (d or [])
+        return rows if isinstance(rows, list) else []
+    except (ValueError, AttributeError):
+        return []
+
+
+# ------------------------------------------------------------------ one check = one record
+def _check(cid: str, name: str, used_for: str, fn) -> dict:
+    t0 = time.time()
+    rec = {"id": cid, "name": name, "used_for": used_for, "status": "fail", "detail": "", "sample": [], "url": None}
+    try:
+        fn(rec)
+    except Exception as e:  # noqa: BLE001 — every failure is reported, none stops the run
+        rec["status"] = "fail"
+        rec["detail"] = (rec["detail"] + " " if rec["detail"] else "") + f"Error: {type(e).__name__}: {e}"[:300]
+    rec["ms"] = int((time.time() - t0) * 1000)
+    return rec
+
+
+def _get(url: str, **kw) -> requests.Response:
+    return requests.get(url, headers={**UA, **kw.pop("headers", {})}, timeout=config.REQUEST_TIMEOUT, **kw)
+
+
+def _nifty_post(url: str, index: str, start: date, end: date) -> tuple[int, list[dict]]:
+    s = requests.Session()
+    s.headers.update(UA)
+    try:
+        s.get("https://www.niftyindices.com/reports/historical-data", timeout=config.REQUEST_TIMEOUT)   # cookies
+    except requests.RequestException:
+        pass
+    cinfo = "{'name':'%s','startDate':'%s','endDate':'%s','indexName':'%s'}" % (
+        index, start.strftime("%d-%b-%Y"), end.strftime("%d-%b-%Y"), index)
+    r = s.post(url, json={"cinfo": cinfo}, timeout=config.REQUEST_TIMEOUT,
+               headers={"Content-Type": "application/json; charset=utf-8", "X-Requested-With": "XMLHttpRequest",
+                        "Origin": "https://www.niftyindices.com", "Referer": "https://www.niftyindices.com/reports/historical-data"})
+    return r.status_code, (parse_nifty_answer(r.text) if r.status_code == 200 else [])
+
+
+# ------------------------------------------------------------------ the run
+def run() -> dict:
+    today = datetime.now(IST).date()
+    ctx: dict = {"nav_rows": [], "funds": {}}
+    checks = []
+
+    def amfi_nav(rec):
+        last = None
+        for url in AMFI_NAV_URLS:
+            rec["url"] = url
+            try:
+                r = _get(url)
+            except requests.RequestException as e:
+                last = f"{url}: {e}"
+                continue
+            if r.status_code != 200 or ";" not in r.text[:5000]:
+                last = f"{url}: HTTP {r.status_code}, {len(r.content):,} bytes"
+                continue
+            rows = parse_navall(r.text)
+            ctx["nav_rows"] = rows
+            newest = max((x["date"] for x in rows), default=None)
+            found = {}
+            for f in TEST_FUNDS:
+                hit = find_fund(rows, f)
+                if hit:
+                    found[f["id"]] = hit
+                    ctx["funds"][f["id"]] = hit
+            rec["sample"] = [f"{h['name']} · code {h['code']} · NAV {h['nav']} on {h['date']}" for h in found.values()]
+            missing = [f["label"] for f in TEST_FUNDS if f["id"] not in found]
+            stale = [h["name"] for h in found.values() if (today - date.fromisoformat(h["date"])).days > 6]
+            rec["detail"] = (f"{len(rows):,} scheme rows read, newest NAV date {newest}. "
+                             f"Found {len(found)} of {len(TEST_FUNDS)} test funds (Direct, Growth).")
+            if missing:
+                rec["detail"] += " Not found: " + ", ".join(missing) + "."
+            if stale:
+                rec["detail"] += " NAV older than 6 days: " + ", ".join(stale) + "."
+            rec["status"] = "pass" if not missing and not stale else "partial"
+            return
+        rec["detail"] = f"AMFI's NAV file did not answer. {last}"
+
+    def mfapi(rec):
+        if not ctx["funds"]:
+            rec["detail"] = "Skipped: needs the scheme codes from AMFI's NAV file, which did not load."
+            return
+        ok, lines, agree, compared = 0, [], 0, 0
+        for fid, h in ctx["funds"].items():
+            rec["url"] = MFAPI_URL.format(code=h["code"])
+            r = _get(rec["url"])
+            if r.status_code != 200:
+                lines.append(f"{h['name']}: HTTP {r.status_code}")
+                continue
+            got = parse_mfapi(r.json())
+            pts = got["points"]
+            if not pts:
+                lines.append(f"{h['name']}: answered with no NAVs")
+                continue
+            ok += 1
+            ctx.setdefault("history", {})[fid] = pts
+            same_day = dict(pts).get(h["date"])
+            check = "date not yet in history"
+            if same_day is not None:
+                compared += 1
+                if abs(same_day - h["nav"]) < 0.00015:
+                    agree += 1
+                    check = "matches AMFI to 4 decimals"
+                else:
+                    check = f"DIFFERS from AMFI ({same_day} vs {h['nav']})"
+            lines.append(f"{h['name']}: {len(pts):,} daily NAVs, {pts[0][0]} to {pts[-1][0]}; {h['date']} NAV {check}")
+        rec["sample"] = lines
+        rec["detail"] = (f"Full NAV history for {ok} of {len(ctx['funds'])} funds. Same-day NAV compared with AMFI for "
+                         f"{compared} funds: {agree} identical.")
+        rec["status"] = "pass" if ok == len(ctx["funds"]) and agree == compared and compared else ("partial" if ok else "fail")
+
+    def amfi_history(rec):
+        end = today - timedelta(days=1)
+        start = end - timedelta(days=30)
+        params = {"frmdt": start.strftime("%d-%b-%Y"), "todt": end.strftime("%d-%b-%Y")}
+        rec["url"] = f"{AMFI_HISTORY_URL}?frmdt={params['frmdt']}&todt={params['todt']}"
+        r = _get(AMFI_HISTORY_URL, params=params)
+        rows = parse_navall(r.text) if r.status_code == 200 else []
+        days = sorted({x["date"] for x in rows})
+        rec["detail"] = f"HTTP {r.status_code}, {len(r.content):,} bytes, {len(rows):,} NAV rows over {len(days)} dates."
+        if rows:
+            rec["sample"] = [f"{x['name']} · {x['nav']} on {x['date']}" for x in rows[:3]]
+        rec["status"] = "pass" if len(days) >= 10 else "fail"
+        if rec["status"] == "fail":
+            rec["detail"] += " AMFI says the old history format was discontinued; the new site's address is wired in Phase 1 if mfapi fails."
+
+    def ter(rec):
+        rec["url"] = AMFI_TER_URL
+        r = _get(AMFI_TER_URL)
+        txt = r.text if r.status_code == 200 else ""
+        has_rows = bool(re.search(r"Direct Plan\s*-\s*Total TER|Total TER", txt, re.I))
+        named = [f["label"] for f in TEST_FUNDS if re.search(f["re"].replace("^", ""), txt, re.I)]
+        rec["detail"] = (f"HTTP {r.status_code}, {len(r.content):,} bytes. TER table text in the page: {'yes' if has_rows else 'no'}; "
+                         f"test funds named in it: {len(named)} of {len(TEST_FUNDS)}.")
+        rec["status"] = "pass" if has_rows and len(named) == len(TEST_FUNDS) else ("partial" if r.status_code == 200 else "fail")
+        if rec["status"] == "partial":
+            rec["detail"] += " The page loads its table from a data call; Phase 1 wires that call directly."
+
+    def tri(rec):
+        end = today - timedelta(days=1)
+        start = end - timedelta(days=45)
+        lines, ok = [], 0
+        idx = sorted({f["index"] for f in TEST_FUNDS if f["index"]})
+        for name in idx:
+            rec["url"] = NIFTY_TRI_URL
+            code, rows = _nifty_post(NIFTY_TRI_URL, name, start, end)
+            vals = [x for x in rows if any(k.lower().startswith("totalreturn") for k in x)]
+            if vals:
+                ok += 1
+                k = next(k for k in vals[0] if k.lower().startswith("totalreturn"))
+                lines.append(f"{name} TRI: {len(vals)} days, e.g. {vals[0].get('Date', '')} = {vals[0][k]}")
+            else:
+                lines.append(f"{name} TRI: HTTP {code}, no rows")
+        rec["sample"] = lines
+        rec["detail"] = f"Total Return Index history for {ok} of {len(idx)} benchmarks. Invesco Midcap's own benchmark is BSE 150 MidCap TRI; the NSE mid cap index is the test stand-in."
+        rec["status"] = "pass" if ok == len(idx) else ("partial" if ok else "fail")
+
+    def deals(rec):
+        from .. import flows
+        if config.DEMO:
+            rec["detail"] = "Demo mode is on, so NSE was not asked. Turn demo mode off to test this source."
+            return
+        d = flows.deals()
+        rows = d.get("rows") or []
+        mf = [r for r in rows if "MUTUAL FUND" in (r.get("client") or "").upper()]
+        rec["url"] = "https://nsearchives.nseindia.com/content/equities/bulk.csv (and block.csv)"
+        rec["detail"] = f"Latest day {d.get('date')}: {len(rows)} bulk/block deals, {len(mf)} by mutual fund houses."
+        rec["sample"] = [f"{r['client']} {r['side']} {r['qty']:,.0f} {r['symbol']} at ₹{r['price']:,.2f} ({r['kind']})" for r in mf[:5]]
+        rec["status"] = "pass" if rows else "fail"
+
+    def gsec(rec):
+        end = today - timedelta(days=1)
+        start = end - timedelta(days=45)
+        name = "NIFTY 10 YR BENCHMARK G-SEC"
+        rec["url"] = NIFTY_HIST_URL
+        code, rows = _nifty_post(NIFTY_HIST_URL, name, start, end)
+        rec["detail"] = f"{name}: HTTP {code}, {len(rows)} days."
+        if rows:
+            rec["sample"] = [", ".join(f"{k}={v}" for k, v in list(rows[0].items())[:6])]
+        rec["status"] = "pass" if rows else "fail"
+        rec["detail"] += " Used for the Bond Desk yield history (CCIL data is not used without its permission)."
+
+    def portfolio_page(rec):
+        rec["url"] = AMFI_PORTFOLIO_URL
+        r = _get(AMFI_PORTFOLIO_URL)
+        rec["detail"] = (f"HTTP {r.status_code}, {len(r.content):,} bytes. Each fund house posts its own monthly file; "
+                         "one parser per fund house is built in Phase 2, starting with the 10 largest.")
+        rec["status"] = "partial" if r.status_code == 200 else "fail"
+
+    checks.append(_check("amfi_nav", "AMFI daily NAV file", "Today's NAV for every scheme; scheme codes and categories", amfi_nav))
+    checks.append(_check("mfapi", "mfapi.in NAV history", "Full daily NAV history (rolling returns, SIP Lab, drawdowns)", mfapi))
+    checks.append(_check("amfi_history", "AMFI NAV history download", "Backup for NAV history (90 days per request)", amfi_history))
+    checks.append(_check("ter", "AMFI expense ratios", "Direct and Regular expense ratios, cost in rupees", ter))
+    checks.append(_check("tri", "niftyindices Total Return Index", "Benchmarks for every comparison", tri))
+    checks.append(_check("deals", "NSE bulk and block deals", "Daily big-buy / big-sell alerts by fund houses", deals))
+    checks.append(_check("gsec", "NSE 10-year G-sec index", "Bond Desk yield history", gsec))
+    checks.append(_check("portfolio", "AMFI portfolio disclosure page", "Holdings, overlap, Label Check (Phase 2)", portfolio_page))
+    return {"built": datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "funds": [
+        {"id": f["id"], "label": f["label"], **({k: ctx["funds"][f["id"]][k] for k in ("code", "name", "nav", "date", "category", "amc")}
+                                               if f["id"] in ctx["funds"] else {"code": None})} for f in TEST_FUNDS],
+        "checks": checks}
+
+
+def _worker() -> None:
+    t0 = time.time()
+    try:
+        out = run()
+        out["took_s"] = round(time.time() - t0, 1)
+        store.put_company(KEY, out)
+    finally:
+        with _lock:
+            _state["running"] = False
+
+
+def start() -> dict:
+    with _lock:
+        if not _state["running"]:
+            _state.update(running=True, started=time.time())
+            threading.Thread(target=_worker, name="funds-sourcecheck", daemon=True).start()
+    return status()
+
+
+def status() -> dict:
+    hit = store.get_company(KEY)
+    return {"running": _state["running"], "started": _state["started"], "result": hit[1] if hit else None}
