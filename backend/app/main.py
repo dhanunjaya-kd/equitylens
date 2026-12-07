@@ -770,6 +770,36 @@ def job_start(name: str):
         raise HTTPException(404, "No such job")
 
 
+@app.get("/api/funds/search")
+def funds_search(q: str = ""):
+    from .funds import data
+    try:
+        return {"rows": data.search(q)}
+    except data.FundError as e:
+        raise HTTPException(503, str(e))
+
+
+@app.get("/api/funds/scheme/{code}")
+def funds_scheme(code: str):
+    from .funds import data
+    try:
+        return data.fund_page(code)
+    except data.FundError as e:
+        raise HTTPException(503, str(e))
+
+
+@app.get("/api/funds/scheme/{code}/sip")
+def funds_sip(code: str, amount: float = 5000, day: int = 8, start: str = "", step_up: float = 0):
+    from .funds import data
+    if not 100 <= amount <= 10_000_000 or not 1 <= day <= 28 or not 0 <= step_up <= 100:
+        raise HTTPException(400, "Amount ₹100 to ₹1 crore, day 1 to 28, step-up 0 to 100%.")
+    try:
+        start = start or (data._today() - __import__("datetime").timedelta(days=5 * 365)).isoformat()
+        return data.sip_for(code, amount, day, start[:10], step_up)
+    except data.FundError as e:
+        raise HTTPException(503, str(e))
+
+
 @app.get("/api/funds/sourcecheck")
 def funds_sourcecheck():
     from .funds import sourcecheck

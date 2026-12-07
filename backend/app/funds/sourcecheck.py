@@ -21,6 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
+CHECK_VERSION = 3          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -325,45 +326,24 @@ def run() -> dict:
             rec["detail"] += " AMFI says the old history format was discontinued; the new site's address is wired in Phase 1 if mfapi fails."
 
     def ter(rec):
-        """AMFI's TER page fills its table from two JSON calls: the months on offer, then that month's rows."""
-        h = {"Referer": "https://www.amfiindia.com/ter-of-mf-schemes", "Accept": "application/json, text/plain, */*"}
-        fy = f"{today.year}-{today.year + 1}" if today.month >= 4 else f"{today.year - 1}-{today.year}"
-        rec["url"] = f"{AMFI_TER_MONTHS}?year={fy}"
-        r = _get(AMFI_TER_MONTHS, params={"year": fy}, headers=h)
-        try:
-            months = r.json()
-        except ValueError:
-            months = []
-        if not months:
-            rec["detail"] = f"Months list: HTTP {r.status_code}, nothing usable."
-            rec["sample"] = raw_lines(r.text, 3)
+        """AMFI's TER page fills its table from JSON calls; the newest month with a full table is used."""
+        from . import data
+        rec["url"] = AMFI_TER_DATA
+        t = data.ter_table(force=True)
+        if not t:
+            rec["detail"] = "No month with a full expense-ratio table came back."
             return
-        month = months[0].get("MonthNumber") or months[0].get("monthNumber")
-        rec["url"] = f"{AMFI_TER_DATA}?MF_ID=All&Month={month}&strCat=-1&strType=-1"
-        r = _get(AMFI_TER_DATA, params={"MF_ID": "All", "Month": month, "strCat": "-1", "strType": "-1"}, headers=h)
-        try:
-            data = r.json()
-        except ValueError:
-            data = []
-        rows = data if isinstance(data, list) else (data.get("data") if isinstance(data, dict) else []) or []
-        rows = [x for x in rows if isinstance(x, dict)]
-        if not rows:
-            rec["detail"] = f"Month {month}: HTTP {r.status_code}, {len(r.content):,} bytes, no rows."
-            rec["sample"] = raw_lines(r.text, 3)
-            return
-        keys = list(rows[0].keys())
-        name_k = next((k for k in keys if re.search(r"scheme.?name", k, re.I)), None)
-        lines, found = [f"columns: {', '.join(keys)[:400]}"], 0
+        lines, found = [], 0
         for f in TEST_FUNDS:
-            hit = next((x for x in rows if name_k and re.search(f["re"].replace("^", ""), str(x.get(name_k, "")), re.I)
-                        and not (f["not"] and re.search(f["not"], str(x.get(name_k, "")), re.I))), None)
-            if hit:
+            hit = ctx["funds"].get(f["id"])
+            row = t["rows"].get(data._norm_name(hit["name"])) if hit else None
+            if row:
                 found += 1
-                lines.append(f"{f['label']}: " + "; ".join(f"{k}={v}" for k, v in hit.items() if re.search(r"ter|direct|regular", k, re.I))[:300])
+                lines.append(f"{f['label']}: Direct {row['direct']}% · Regular {row['regular']}% ({row['name']}, {row['date']})")
             else:
-                lines.append(f"{f['label']}: not in this month's rows")
+                lines.append(f"{f['label']}: no matching row")
         rec["sample"] = lines
-        rec["detail"] = f"Month {month}: {len(rows):,} scheme rows. Test funds found: {found} of {len(TEST_FUNDS)}."
+        rec["detail"] = f"Month {t['month']}: {len(t['rows']):,} schemes. Test funds matched: {found} of {len(TEST_FUNDS)}."
         rec["status"] = "pass" if found == len(TEST_FUNDS) else ("partial" if found else "fail")
 
     def tri(rec):
@@ -428,7 +408,7 @@ def run() -> dict:
     checks.append(_check("deals", "NSE bulk and block deals", "Daily big-buy / big-sell alerts by fund houses", deals))
     checks.append(_check("gsec", "NSE 10-year G-sec index", "Bond Desk yield history", gsec))
     checks.append(_check("portfolio", "AMFI portfolio disclosure page", "Holdings, overlap, Label Check (Phase 2)", portfolio_page))
-    return {"built": datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "funds": [
+    return {"version": CHECK_VERSION, "built": datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "funds": [
         {"id": f["id"], "label": f["label"], **({k: ctx["funds"][f["id"]][k] for k in ("code", "name", "nav", "date", "category", "amc")}
                                                if f["id"] in ctx["funds"] else {"code": None})} for f in TEST_FUNDS],
         "checks": checks}
@@ -455,4 +435,4 @@ def start() -> dict:
 
 def status() -> dict:
     hit = store.get_company(KEY)
-    return {"running": _state["running"], "started": _state["started"], "result": hit[1] if hit else None}
+    return {"running": _state["running"], "started": _state["started"], "version": CHECK_VERSION, "result": hit[1] if hit else None}

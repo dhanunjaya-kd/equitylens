@@ -124,6 +124,7 @@ const I = {
   compare: <path d="M8 4v16M16 4v16M4 8h8M12 16h8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />,
   news: <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="4.5" width="14" height="15" rx="1.5" /><path d="M17.5 8.5h3v9.5a1.5 1.5 0 0 1-3 0zM6.5 8h8M6.5 11.5h8M6.5 15h5" /></g>,
   bank: <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 9.5 12 4.5l8.5 5" /><path d="M5.5 10v7.5M10 10v7.5M14 10v7.5M18.5 10v7.5" /><path d="M3.5 20h17" /></g>,
+  fund: <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3.5v8.5h8.5" /><path d="M20.5 12A8.5 8.5 0 1 1 12 3.5" /></g>,
   money: <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="8.5" /><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z" /></g>,
   book: <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z" /><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5" /></g>,
   brief: <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5" /><path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7M3 12.5h18" /></g>,
@@ -143,13 +144,14 @@ export function Logo({ sym, name = '', size = 28 }) {
 
 // Every page, for the side panel (desktop) and the "More" sheet (phone / tablet): one list, so both show the same pages.
 // Grouped like MarketEdge's side menu; the group order here is the order on screen.
-export const NAV_GROUPS = ['Research', 'Markets', 'Trading signals', 'My space', 'Calendar & learn']
+export const NAV_GROUPS = ['Research', 'Markets', 'Funds & Bonds', 'Trading signals', 'My space', 'Calendar & learn']
 export function navItems(market) {
   return [
     ['home', '', 'Search', I.search, 'Research'], ['rankings', 'rankings', 'Top Picks', I.rank, 'Research'], ['screener', 'screener', 'Screener', I.filter, 'Research'],
     ['compare', 'compare', 'Compare', I.compare, 'Research'], ['ipo', 'ipo', 'IPO research', I.rocket, 'Research'],
     ['dashboard', 'dashboard', 'Dashboard', I.dash, 'Markets'], ['premarket', 'premarket', 'Pre-market', I.sun, 'Markets'], ['movers', 'movers', 'Market Movers', I.fire, 'Markets'],
     ['heatmap', 'heatmap', 'Heatmap', I.grid, 'Markets'], ['terminal', 'terminal', 'Terminal', I.term, 'Markets'], ['news', 'news', 'News', I.news, 'Markets'],
+    ['funds', 'funds', 'Fund Lens', I.fund, 'Funds & Bonds'],
     ['scanners', 'scanners', 'Scanners', I.radar, 'Trading signals'], ['patterns', 'patterns', 'Chart patterns', I.pattern, 'Trading signals'],
     ['money', 'money', 'Smart Money', I.money, 'Trading signals'], ['fiidii', 'fiidii', 'FII / DII', I.bank, 'Trading signals'],
     ['watch', 'watch', 'Watchlist', I.star, 'My space'], ['portfolio', 'portfolio', 'My Portfolio', I.brief, 'My space'],
@@ -315,7 +317,7 @@ export function MarketOnly({ market, what }) {
   )
 }
 
-const IN_ONLY = ['premarket']
+const IN_ONLY = ['premarket', 'funds']
 
 export function SideNav({ page, market, onMarket, theme, onTheme }) {
   const groups = navGroups(market)

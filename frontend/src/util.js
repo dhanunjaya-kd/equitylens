@@ -237,6 +237,7 @@ export function parseHash(hash = window.location.hash) {
   if (parts[0] === 'account') return { page: 'account' }
   if (parts[0] === 'guide') return { page: 'guide' }
   if (parts[0] === 'portfolio') return { page: 'portfolio' }
+  if (parts[0] === 'funds') return { page: 'funds', code: parts[1] || '' }
   if (parts[0] === 'money') return { page: 'money', tab: parts[1] }
   if (parts[0] === 'fiidii') return { page: 'fiidii', tab: parts[1] }
   if (parts[0] === 'news') return { page: 'news' }
@@ -252,7 +253,7 @@ export function parseHash(hash = window.location.hash) {
 }
 // One page = one step in the history. Tabs inside a page (a stock's Chart / Financials, Smart Money's tabs…)
 // replace the current step, so Back goes to the page you came from, not through every tab.
-export const routeKey = (r) => (r.page === 'stock' ? `stock:${r.symbol}` : r.page)
+export const routeKey = (r) => (r.page === 'stock' ? `stock:${r.symbol}` : r.page === 'funds' && r.code ? `funds:${r.code}` : r.page)
 let lastIdx = 0
 export const navIdx = () => {
   const st = window.history.state

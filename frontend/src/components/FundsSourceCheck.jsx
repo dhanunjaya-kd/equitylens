@@ -13,7 +13,14 @@ const LOOK = {
 // funds, and shows exactly what each one answered. Nothing is built on a source until it passes here.
 export default function FundsSourceCheck() {
   const [st, setSt] = useState(null), [busy, setBusy] = useState(false), [open, setOpen] = useState({})
-  const load = () => api('/api/funds/sourcecheck').then(setSt).catch(() => {})
+  const load = () => api('/api/funds/sourcecheck').then((x) => {
+    setSt(x)
+    // results from an older version of the check: run it again by itself, once
+    if (x.result && x.result.version !== x.version && !x.running && !window.__eqlFundsAuto) {
+      window.__eqlFundsAuto = true
+      post('/api/funds/sourcecheck/start').then(setSt).catch(() => {})
+    }
+  }).catch(() => {})
   useEffect(() => { load() }, [])
   useEffect(() => {
     if (!st?.running) return undefined
