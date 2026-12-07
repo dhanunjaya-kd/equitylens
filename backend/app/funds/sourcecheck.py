@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 6          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 7          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -417,7 +417,10 @@ def run() -> dict:
 
 def _nse_ann(symbol: str) -> list:
     from .. import flows
-    text = flows._nse_text("https://www.nseindia.com/api/corporate-announcements", {"index": "equities", "symbol": symbol},
+    today = datetime.now(IST).date()
+    text = flows._nse_text("https://www.nseindia.com/api/corporate-announcements",
+                           {"index": "equities", "symbol": symbol, "from_date": (today - timedelta(days=200)).strftime("%d-%m-%Y"),
+                            "to_date": today.strftime("%d-%m-%Y")},
                            headers={"Referer": "https://www.nseindia.com/companies-listing/corporate-filings-announcements"})
     got = json.loads(text) if text else []
     return got if isinstance(got, list) else (got.get("data") or [])
