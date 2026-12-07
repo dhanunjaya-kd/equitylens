@@ -648,12 +648,12 @@ def summarise(scheme: dict, cur: dict, prev: Optional[dict], cur_month: str, pre
             "top10": top_rows, "top10_pct": round(sum(r["p"] for r in top), 2), "sectors": sec, "mix": mix,
             "cap_source": {"period": caps.get("period"), "url": caps.get("url")} if caps else None,
             "changes": changes, "deals": matched, "label": lc,
-            "all": [{"i": r["i"], "n": r["n"][:60], "p": r["p"]} for r in sorted(stocks, key=lambda r: -r["p"])]}
+            "all": [{"i": r["i"], "n": r["n"][:60], "p": r["p"], "ind": (r["ind"] or "")[:40]} for r in sorted(stocks, key=lambda r: -r["p"])]}
 
 
 # ------------------------------------------------------------------ background loading (the page asks, then polls)
 _jobs: dict[str, dict] = {}
-VIEW_V = 2          # bump when the fund-page view changes, so saved views are worked out again
+VIEW_V = 3          # bump when the fund-page view changes, so saved views are worked out again
 
 
 def holdings_for(scheme: dict, deals: list[dict]) -> dict:

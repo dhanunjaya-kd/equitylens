@@ -309,3 +309,40 @@ def test_manager_record_built_from_house_funds(monkeypatch):
     assert [f["code"] for f in asha["funds"]] == ["1", "2"] and asha["funds"][0]["this"] is True
     assert abs(asha["funds"][0]["3Y"]["fund"] - 10.0) < 0.01 and asha["funds"][0]["3Y"]["bench"] is None
     assert out["people"][1]["funds"][0]["code"] == "1" and out["house_total"] == 3
+
+
+def test_my_cas_slim_flows_and_xray(monkeypatch):
+    from datetime import date
+    from app import store
+    from app.funds import data as D, mycas as C, portfolios as P
+    cas = {"statement_period": {"from": "01-Jan-2024", "to": "06-Dec-2026"}, "cas_type": "DETAILED",
+           "investor_info": {"name": "X", "email": "x@y", "mobile": "9", "address": "a"},
+           "folios": [{"folio": "1234567 / 89", "amc": "A MF", "PAN": "ABCDE1234F", "schemes": [
+               {"scheme": "A Flexi Cap Fund - Direct Growth", "isin": "I1", "amfi": "1", "type": "EQUITY", "open": 0, "close": 100.0,
+                "valuation": {"date": date(2026, 12, 5), "nav": 21.0, "cost": 1000.0, "value": 2100.0},
+                "transactions": [{"date": date(2024, 12, 5), "amount": 1000.0, "units": 100.0, "nav": 10.0, "type": "PURCHASE_SIP", "description": "SIP"},
+                                 {"date": date(2024, 12, 5), "amount": 0.05, "units": None, "nav": None, "type": "STAMP_DUTY_TAX", "description": "Stamp"}]},
+               {"scheme": "A Liquid Fund - Regular Growth", "isin": "I2", "amfi": "2", "type": "DEBT", "open": 0, "close": 0.0,
+                "valuation": {"date": date(2026, 12, 5), "nav": 1.0, "cost": 0, "value": 0},
+                "transactions": [{"date": date(2025, 1, 1), "amount": 500.0, "units": 500, "nav": 1, "type": "PURCHASE", "description": "Buy"},
+                                 {"date": date(2026, 1, 1), "amount": -550.0, "units": -500, "nav": 1.1, "type": "REDEMPTION", "description": "Sell"}]}]}]}
+    s = C.slim(cas)
+    txt = str(s)
+    assert "ABCDE1234F" not in txt and "x@y" not in txt and s["schemes"][0]["folio"] == "…7/89"
+    assert C.flows_of(s["schemes"][1]["tx"]) == [("2025-01-01", -500.0), ("2026-01-01", 550.0)]
+    store.put_company(C.KEY, s)
+    rows = [{"code": "1", "isin": "I1", "name": "A Flexi Cap Fund - Direct Plan - Growth", "plan": "Direct", "nav": 22.0, "date": "2026-12-05", "category": "Equity Scheme - Flexi Cap Fund", "amc": "A MF"}]
+    monkeypatch.setattr(D, "master", lambda: {"rows": rows})
+    monkeypatch.setattr(D, "ter_for", lambda r: {"direct": 0.5, "regular": 1.5, "month": "2026-10"})
+    monkeypatch.setattr(P, "cap_list", lambda: None)
+    monkeypatch.setattr(P, "holdings_for", lambda sc, deals: {"status": "ready", "month": "2026-10",
+                        "all": [{"i": "INE1", "n": "Bank A", "p": 10.0, "ind": "Banks"}, {"i": "INE2", "n": "IT B", "p": 5.0, "ind": "IT"}]})
+    x = C.xray()
+    assert x["status"] == "ready" and x["total"] == 2200.0 and x["cost"] == 1000.0
+    f = x["funds"][0]
+    assert f["value"] == 2200.0 and f["weight"] == 100 and f["direct"] is True and f["sip_months"] == 1
+    assert 47 < f["xirr"] < 49                                           # 1000 -> 2200 in exactly two years ≈ 48.3%
+    assert x["ter"]["weighted"] == 0.5 and x["look"]["stocks"][0] == {"isin": "INE1", "name": "Bank A", "pct": 10.0, "via": [{"fund": rows[0]["name"], "pct": 10.0}]}
+    assert x["look"]["sectors"][0] == {"name": "Banks", "pct": 10.0} and x["xirr"] is not None
+    C.forget()
+    assert C.xray()["status"] == "empty"

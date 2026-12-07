@@ -1,0 +1,175 @@
+import { useEffect, useRef, useState } from 'react'
+import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { api, num, ok, pct } from '../util'
+import { post } from '../components/EntryCard'
+
+// Funds & Bonds → My Funds. The investor's own CAMS / KFintech CAS, read on this computer. Units, cost and every
+// transaction come from the statement; today's value is units × AMFI's latest NAV; returns are XIRR on those dated
+// transactions; the look-through uses each fund's own monthly portfolio file (same reader as Fund Lens).
+const TIP = { background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }
+const PIE = ['#0f9d8a', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6', '#ec4899', '#84cc16', '#64748b', '#a3a3a3', '#cbd5e1']
+const CAPS = [['large', 'Large', '#0f9d8a'], ['mid', 'Mid', '#3b82f6'], ['small', 'Small', '#f59e0b'], ['foreign', 'Foreign', '#8b5cf6'], ['unranked', 'Not ranked', '#94a3b8']]
+const rs = (v) => (ok(v) ? `₹${num(Math.round(v))}` : '—')
+const day = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+const tone = (v) => (!ok(v) ? '' : v >= 0 ? 't-good' : 't-bad')
+const mon = (m) => (m ? new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : '—')
+function Why({ children }) {
+  return <div className="small" style={{ background: 'var(--card2)', borderRadius: 8, padding: '8px 10px', marginTop: 8 }}><b>How to read it:</b> {children}</div>
+}
+function Fact({ k, v, sub }) {
+  return <div className="card" style={{ margin: 0, padding: '10px 12px' }}><div className="small muted">{k}</div><div style={{ fontSize: 20, fontWeight: 700 }}>{v}</div>{sub && <div className="small muted">{sub}</div>}</div>
+}
+
+function Upload({ onDone, again }) {
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [pw, setPw] = useState('')
+  const file = useRef(null)
+  const send = () => {
+    const f = file.current?.files?.[0]
+    if (!f) { setErr('Choose the CAS PDF first.'); return }
+    setBusy(true); setErr('')
+    const rd = new FileReader()
+    rd.onload = async () => {
+      try { onDone(await post('/api/funds/mycas', { data: String(rd.result).split(',')[1], password: pw })) } catch (e) { setErr(e.message) } finally { setBusy(false); setPw('') }
+    }
+    rd.readAsDataURL(f)
+  }
+  return (
+    <div className="card">
+      <h3>{again ? 'Load a newer statement' : 'Load your mutual fund statement (CAS)'}</h3>
+      {!again && <div className="small" style={{ marginBottom: 8 }}>
+        Ask for a <b>detailed</b> Consolidated Account Statement at camsonline.com (Investor Services → Mailback → CAS – CAMS + KFintech) or at kfintech.com. Choose
+        "Detailed (includes transactions)", period "Since inception", and set a password. The PDF arrives by e-mail and covers every fund house, including what you bought on Groww, Zerodha or any other app.
+      </div>}
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <input ref={file} type="file" accept="application/pdf,.pdf" />
+        <input type="password" placeholder="PDF password" value={pw} onChange={(e) => setPw(e.target.value)} style={{ maxWidth: 200 }} autoComplete="off" />
+        <button className="btn" disabled={busy} onClick={send}>{busy ? 'Reading…' : 'Read statement'}</button>
+      </div>
+      {err && <div className="small t-bad" style={{ marginTop: 6 }}>{err}</div>}
+      <div className="small muted" style={{ marginTop: 6 }}>Read on this computer. Kept: scheme names, units, cost and transactions. Not kept: the PDF, the password, your PAN, name, e-mail, phone or address.</div>
+    </div>
+  )
+}
+
+function Funds({ x }) {
+  return (
+    <div className="card">
+      <h3>Your funds</h3>
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <thead><tr><th style={{ textAlign: 'left' }}>Fund</th><th>Value today</th><th>Share</th><th>Cost</th><th>Gain</th><th>Your return (XIRR)</th><th>Expense ratio</th></tr></thead>
+          <tbody>{x.funds.map((f) => (
+            <tr key={`${f.cas_name}${f.folio}`}>
+              <td style={{ textAlign: 'left' }}>{f.code ? <a href={`#/funds/${f.code}`}>{f.name}</a> : f.name}
+                <div className="small muted">{f.category?.split('-').pop()?.trim()} · folio {f.folio} · {num(f.units)} units × ₹{f.nav} ({day(f.nav_date)}){f.sip_months ? ` · SIP in ${f.sip_months} months` : ''}{f.code && !f.direct ? <span className="t-warn"> · Regular plan</span> : null}</div></td>
+              <td><b>{rs(f.value)}</b></td><td>{f.weight.toFixed(1)}%</td><td>{rs(f.cost)}</td>
+              <td className={tone(f.gain)}>{rs(f.gain)}</td>
+              <td className={tone(f.xirr)}>{f.xirr != null ? pct(f.xirr) : '—'}<div className="small muted">since {day(f.first)}</div></td>
+              <td>{f.ter != null ? `${f.ter}%` : '—'}</td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+      {x.missing?.length > 0 && <div className="small t-warn" style={{ marginTop: 6 }}>Not matched to AMFI's list, so valued at the statement's own NAV: {x.missing.join(', ')}.</div>}
+      <Why>Cost is what the statement says you paid for the units you still hold. XIRR is the yearly return on your actual dated purchases and sales — the right measure for SIPs, where money goes in at different times. Today's value uses AMFI's latest NAV, which can be a day newer than the statement.</Why>
+    </div>
+  )
+}
+
+function Look({ L, total }) {
+  const capRow = [CAPS.reduce((o, [k]) => ({ ...o, [k]: L.mix?.[k] || 0 }), { name: 'Shares' })]
+  return (
+    <>
+      {L.loading?.length > 0 && <div className="card small muted">Reading the monthly portfolio of {L.loading.length} fund{L.loading.length > 1 ? 's' : ''} ({L.loading.join(', ')})… this page refreshes by itself.</div>}
+      <div className="card">
+        <h3 style={{ marginBottom: 2 }}>What you really own — stock by stock</h3>
+        <div className="small muted">Look-through of {L.covered_pct}% of your money ({L.done.length} funds, using each fund's latest monthly portfolio: {L.done.map((d) => `${d.name.split(' - ')[0]} ${mon(d.month)}`).join('; ')}). {L.n_stocks} different companies in all.</div>
+        <div className="tbl-wrap" style={{ marginTop: 6 }}>
+          <table className="tbl"><thead><tr><th style={{ textAlign: 'left' }}>Company</th><th>Of all your fund money</th><th>About</th><th style={{ textAlign: 'left' }}>Held through</th></tr></thead>
+            <tbody>{L.stocks.slice(0, 20).map((s) => (
+              <tr key={s.isin}><td style={{ textAlign: 'left' }}>{s.name}</td><td><b>{s.pct.toFixed(2)}%</b></td><td>{rs(total * s.pct / 100)}</td>
+                <td style={{ textAlign: 'left' }} className="small">{s.via.map((v) => `${v.fund.split(' - ')[0]} (${v.pct.toFixed(1)}%)`).join(', ')}</td></tr>))}</tbody></table>
+        </div>
+        <Why>A stock's share here is the fund's share of your money times the stock's share of that fund, added up over every fund that holds it. The rupee amount is that share of today's total value. A company held by several of your funds shows how much the funds repeat each other.</Why>
+      </div>
+      <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'stretch' }}>
+        <div className="card" style={{ flex: '1 1 340px' }}>
+          <h3>Sectors across all your funds</h3>
+          <div style={{ height: 240 }}><ResponsiveContainer><PieChart>
+            <Pie data={L.sectors} dataKey="pct" nameKey="name" innerRadius={50} outerRadius={90} paddingAngle={1}>{L.sectors.map((s, i) => <Cell key={s.name} fill={PIE[i % PIE.length]} />)}</Pie>
+            <Tooltip contentStyle={TIP} formatter={(v) => `${Number(v).toFixed(2)}%`} /></PieChart></ResponsiveContainer></div>
+          <table className="tbl"><tbody>{L.sectors.map((s, i) => <tr key={s.name}><td style={{ textAlign: 'left' }}><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: PIE[i % PIE.length], marginRight: 6 }} />{s.name}</td><td>{s.pct.toFixed(2)}%</td></tr>)}</tbody></table>
+          <Why>Sector names are each fund house's own labels, so the same industry can appear under two close names. Percentages are of all your fund money; the rest is cash, bonds, gold and anything that is not a share.</Why>
+        </div>
+        <div className="card" style={{ flex: '1 1 340px' }}>
+          <h3>Company size mix</h3>
+          {!L.has_caps ? <div className="small muted">AMFI's large/mid/small list did not load, so the size mix is not shown.</div> : (
+            <>
+              <div style={{ height: 90 }}><ResponsiveContainer><BarChart data={capRow} layout="vertical" margin={{ left: 0, right: 10 }}>
+                <XAxis type="number" hide domain={[0, 'dataMax']} /><YAxis type="category" dataKey="name" hide />
+                <Tooltip contentStyle={TIP} formatter={(v) => `${Number(v).toFixed(2)}%`} />
+                {CAPS.map(([k, label, c]) => <Bar key={k} dataKey={k} name={label} stackId="a" fill={c} />)}</BarChart></ResponsiveContainer></div>
+              <table className="tbl"><tbody>{CAPS.map(([k, label, c]) => <tr key={k}><td style={{ textAlign: 'left' }}><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: c, marginRight: 6 }} />{label}</td><td>{(L.mix?.[k] || 0).toFixed(2)}%</td><td>{rs(total * (L.mix?.[k] || 0) / 100)}</td></tr>)}</tbody></table>
+              <Why>Large = AMFI's top 100 companies by average market value, Mid = 101–250, Small = the rest (AMFI list for the six months to {day(L.cap_period)}). "Not ranked" is a listed share missing from that list, usually a new listing.</Why>
+            </>)}
+        </div>
+      </div>
+      {L.overlap?.length > 0 && (
+        <div className="card">
+          <h3>How much your funds repeat each other</h3>
+          <table className="tbl"><thead><tr><th style={{ textAlign: 'left' }}>Pair of funds</th><th>Overlap</th><th>Stocks in common</th></tr></thead>
+            <tbody>{L.overlap.map((p) => <tr key={p.a + p.b}><td style={{ textAlign: 'left' }}>{p.a.split(' - ')[0]} + {p.b.split(' - ')[0]}</td>
+              <td className={p.pct > 50 ? 't-bad' : p.pct > 30 ? 't-warn' : 't-good'}><b>{p.pct.toFixed(1)}%</b></td><td>{p.common}</td></tr>)}</tbody></table>
+          <Why>Overlap adds up, for each stock both funds own, the smaller of the two weights. Above about 50%, the second fund adds little spread; below 30%, the two are doing different jobs.</Why>
+        </div>
+      )}
+      {L.skipped?.length > 0 && <div className="card small muted">No look-through for: {L.skipped.map((s) => `${s.name} (${s.why})`).join('; ')}.</div>}
+    </>
+  )
+}
+
+export default function MyFunds() {
+  const [x, setX] = useState(null), [err, setErr] = useState('')
+  useEffect(() => {
+    let alive = true, t = null
+    const load = () => api('/api/funds/mycas').then((r) => {
+      if (!alive) return
+      setX(r); setErr('')
+      if (r.look?.loading?.length) t = setTimeout(load, 5000)
+    }).catch((e) => alive && setErr(e.message))
+    load()
+    return () => { alive = false; clearTimeout(t) }
+  }, [x?.loaded])
+  const forget = async () => { if (!window.confirm('Remove the saved statement from EquityLens?')) return; await api('/api/funds/mycas', { method: 'DELETE' }); setX({ status: 'empty' }) }
+  if (err) return <div className="card t-bad">{err}</div>
+  if (!x) return <div className="card small muted">Loading…</div>
+  if (x.status === 'empty') return <div><Upload onDone={setX} /></div>
+  const alloc = x.funds.map((f) => ({ name: f.name.split(' - ')[0], v: f.weight }))
+  return (
+    <div>
+      <div className="card">
+        <h2 style={{ margin: '0 0 2px' }}>My Funds</h2>
+        <div className="small muted">Statement {day(x.period.from)} to {day(x.period.to)} · loaded {x.loaded} · values at AMFI's latest NAV</div>
+        {x.warnings?.length > 0 && <div className="small t-warn" style={{ marginTop: 4 }}>The statement reader noted: {x.warnings.join(' · ')}</div>}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 12 }}>
+        <Fact k="Value today" v={rs(x.total)} sub={`${x.funds.length} funds`} />
+        <Fact k="Cost of what you hold" v={rs(x.cost)} />
+        <Fact k="Gain" v={<span className={tone(x.gain)}>{rs(x.gain)}</span>} sub={x.cost ? `${pct(x.gain / x.cost * 100)} on cost` : null} />
+        <Fact k="Your return (XIRR)" v={<span className={tone(x.xirr)}>{x.xirr != null ? pct(x.xirr) : '—'}</span>} sub="all funds, sold ones included" />
+        <Fact k="Average expense ratio" v={x.ter ? `${x.ter.weighted}%` : '—'} sub={x.ter ? `≈ ${rs(x.ter.yearly_rupees)} a year · ${x.ter.covered_pct}% of money` : 'not in AMFI table'} />
+      </div>
+      {x.regular?.length > 0 && <div className="card small t-warn">Regular plan{x.regular.length > 1 ? 's' : ''}: {x.regular.join(', ')}. The same fund's Direct plan has a lower expense ratio — the gap is shown in Fund Lens under Cost.</div>}
+      <div className="card">
+        <h3>Where your money is</h3>
+        <div style={{ height: Math.max(120, alloc.length * 34) }}><ResponsiveContainer><BarChart data={alloc} layout="vertical" margin={{ left: 10, right: 30 }}>
+          <XAxis type="number" unit="%" /><YAxis type="category" dataKey="name" width={190} tick={{ fontSize: 12 }} />
+          <Tooltip contentStyle={TIP} formatter={(v) => `${Number(v).toFixed(1)}%`} /><Bar dataKey="v" name="Share" fill="#0f9d8a" radius={[0, 4, 4, 0]} /></BarChart></ResponsiveContainer></div>
+      </div>
+      <Funds x={x} />
+      {x.look && <Look L={x.look} total={x.total} />}
+      <Upload onDone={setX} again />
+      <div className="card small"><button className="btn ghost" onClick={forget}>Remove the saved statement</button></div>
+      <p className="disclaimer">Worked out by EquityLens from your CAS, AMFI NAVs, AMFI's expense-ratio table, AMFI's large/mid/small list and each fund house's monthly portfolio file. Research aid, not investment advice.</p>
+    </div>
+  )
+}

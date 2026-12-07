@@ -824,6 +824,38 @@ def funds_managers(code: str):
     return managers.managers_for(s)
 
 
+@app.post("/api/funds/mycas")
+def funds_mycas_upload(body: dict = Body(...)):
+    import base64 as b64
+    from .funds import mycas
+    try:
+        raw = b64.b64decode(body.get("data", ""))
+    except ValueError:
+        raise HTTPException(400, "Could not read the file")
+    if not raw.startswith(b"%PDF"):
+        raise HTTPException(400, "This is not a PDF. Upload the CAS PDF from CAMS or KFintech.")
+    if len(raw) > 15_000_000:
+        raise HTTPException(400, "File too large (max 15 MB)")
+    try:
+        mycas.read_pdf(raw, body.get("password") or "")
+    except mycas.CasError as e:
+        raise HTTPException(400, str(e))
+    return mycas.xray()
+
+
+@app.get("/api/funds/mycas")
+def funds_mycas():
+    from .funds import mycas
+    return mycas.xray()
+
+
+@app.delete("/api/funds/mycas")
+def funds_mycas_forget():
+    from .funds import mycas
+    mycas.forget()
+    return {"status": "empty"}
+
+
 @app.get("/api/funds/overlap")
 def funds_overlap(a: str, b: str):
     from .funds import data, portfolios

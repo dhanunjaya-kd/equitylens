@@ -47,6 +47,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Guide = lazy(() => import('./pages/Guide'))
 const Portfolio = lazy(() => import('./pages/Portfolio'))
 const FundLens = lazy(() => import('./pages/FundLens'))
+const MyFunds = lazy(() => import('./pages/MyFunds'))
 const Settings = lazy(() => import('./pages/AI').then((m) => ({ default: m.Settings })))
 
 // Windows has no flag emoji: load a small bundled flag font so the flags show instead of 'IN' / 'US'
@@ -78,6 +79,7 @@ function renderPage(r) {
     r.page === 'guide' ? <Guide /> :
     r.page === 'portfolio' ? <Portfolio /> :
     r.page === 'funds' ? <FundLens key={r.code || 'home'} code={r.code} /> :
+    r.page === 'myfunds' ? <MyFunds /> :
     r.page === 'settings' ? <Settings tab={r.tab} /> :
     r.page === 'compare' ? <Compare symbols={r.symbols} /> :
     null
