@@ -33,7 +33,7 @@ RHP_RETRY = 6 * 3600          # an RHP not out yet, or not downloadable, is look
 
 
 def _pkey(sym: str, kind: str) -> str:
-    return f"IPO::PROF::v1::{sym}" if kind == "listed" else f"IPO::RHP::v1::{sym}"
+    return f"IPO::PROF::v1::{sym}" if kind == "listed" else f"IPO::RHP::v2::{sym}"
 
 
 def _rhp_ttl(p) -> float:
@@ -274,7 +274,7 @@ def _rhp_issue(sym: str, series: str) -> dict:
         return {"about": None, "about_why": why, "mix": None, "mix_why": why, "retry": True}
     rhp = next((x["url"] for x in d.get("docs") or [] if re.search(r"(?i)red herring", x["title"])), None)
     close = _issue_close(d)
-    out = ipo_rhp.profile(rhp, close)
+    out = ipo_rhp.profile(rhp, close, sym)
     start = out.get("allotment") or out.get("listing")
     out["lockins_expected"] = ipo.lockins(start, (series or "").upper() == "SME", None) if start else []
     out["lockin_why"] = None if start else "listing date not stated in the RHP timetable yet"

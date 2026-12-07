@@ -7,7 +7,7 @@ its check passes, otherwise the cell says why it is empty:
 
   about     first two sentences after "Summary of the primary business" ("Business overview"), or after the older
             "Primary business of our Company" / "Summary of our business" heading
-  industry  first sentence after "Industries served and typical customers", or the older "Summary of the industry"
+  industry  a short name only: the subject of the industry report the RHP cites ("report titled ..."), trimmed
   mix       revenue shares in the "Segment reporting and revenue contribution" part of the summary: table rows with a
             stated % (the first % of each row = the first period column) kept only when 2–8 rows add up to 97–101%,
             or "Name (60% in FY26)" items that pass ipo_profile.business_mix's checks
@@ -61,16 +61,20 @@ _SUB = re.compile(r"\n\s*(?:\(?[a-h]\)|[a-h]\.|\(?[ivx]{1,4}\)|\d{1,2}\.)\s+[A-Z
 _END = re.compile(r"(?i)\n\s*(?:for further details|for details|for more details|see\s+\")")
 
 
+def _rx(h: str) -> str:
+    return h.replace(" ", r"\s+")
+
+
 def _section(text: str, heads: list[str], limit: int = 2500) -> Optional[str]:
     """Body after the first real (non-contents) occurrence of any heading, up to the next sub-heading."""
     for h in heads:
-        for m in re.finditer(h, text, re.I):
+        for m in re.finditer(_rx(h), text, re.I):
             body = text[m.end(): m.end() + limit + 400]
             if _is_toc(body):
                 continue
             body = re.sub(r"^[\s:.\-]*(?:of (?:our|the) company)?[\s:.\-]*", "", body, flags=re.I)
             # the first line may be a sub-heading of its own ("a. Business Overview - Products and Services")
-            body = re.sub(r"^(?:\(?[a-h][.)]\s*)?(?:business overview|overview)[^\n]{0,60}\n", "", body, flags=re.I)
+            body = re.sub(r"^(?:\(?[a-h][.)]\s*)?(?:business\s+overview|overview)[^\n]{0,60}\n", "", body, flags=re.I)
             cut = len(body)
             for rx in (_SUB, _END):
                 n = rx.search(body, 40)
@@ -90,9 +94,6 @@ def _sentences(s: str, n: int, limit: int) -> Optional[str]:
 ABOUT_HEADS = [r"summary of (?:the )?primary business(?: of (?:our|the) company)?",
                r"primary business of (?:our|the) company",
                r"summary of (?:our )?business\b"]
-INDUSTRY_HEADS = [r"industries served and typical customers",
-                  r"summary of (?:the )?industry(?: in which (?:our|the) company operates)?",
-                  r"industry in which (?:our|the) company operates"]
 MIX_HEADS = [r"segment reporting and revenue contribution", r"revenue contribution",
              r"revenue (?:from operations )?(?:bifurcation|break-?up|split) by (?:segment|product|vertical|business)"]
 
@@ -105,10 +106,25 @@ def about(text: str) -> Optional[str]:
     return None
 
 
+_TITLE = re.compile(r"(?i)report\s+(?:titled|entitled|named)\s*[\"“'‘]\s*([^\"”'’]{6,200}?)\s*[\"”'’]")
+_TRIM = [r"^(?:an?\s+|the\s+)", r"^(?:independent\s+)?(?:industry|market|sector|strategic)\s+(?:report|assessment|research|overview|study|analysis)\s+(?:on|of|for)\s+",
+         r"^(?:assessment|analysis|overview|study|report|review)\s+(?:on|of|for)\s+", r"^(?:the\s+)", r"^(?:global\s+and\s+)?",
+         r"\s+(?:in|for)\s+(?:india|the\s+world|global\s+markets?)(?:\s+and\s+(?:global|overseas|key)(?:\s+markets?)?)?\s*$",
+         r"\s+(?:industry|market|sector)(?:\s+(?:report|assessment|overview))?\s*$", r"^(?:indian\s+)", r"\s*\(.*\)\s*$", r"[\s,.;:-]+$"]
+
+
 def industry(text: str) -> Optional[str]:
-    s = _section(text, INDUSTRY_HEADS, 1200)
-    a = _sentences(s, 1, 200) if s else None
-    return a if a and len(a) >= 20 else None
+    """A short industry name: the subject of the industry report the RHP's "Industry Overview" is drawn from,
+    e.g. report titled "Assessment of the Medical Devices Industry in India" -> "Medical Devices"."""
+    for m in _TITLE.finditer(text):
+        t = re.sub(r"\s+", " ", m.group(1)).strip()
+        if not re.search(r"(?i)industry|market|sector|report|assessment|overview", t):
+            continue
+        for rx in _TRIM:
+            t = re.sub(rx, "", t, flags=re.I).strip()
+        if 3 <= len(t) <= 45 and len(t.split()) <= 6 and not re.search(r"(?i)prospectus|dated|private limited|ltd", t):
+            return t[0].upper() + t[1:]
+    return None
 
 
 _PERIOD_RX = re.compile(r"(?i)(?:(?:three|six|nine) months? (?:period )?ended\s+(?:" + MONTHS + r")\s+\d{1,2},?\s*20\d{2}"
@@ -215,6 +231,20 @@ def pdf_from_zip(data: bytes) -> Optional[bytes]:
     return z.read(max(pdfs, key=lambda i: i.file_size))
 
 
+def keep_text(sym: str, text: str) -> None:
+    """Save the opening of the RHP text (where the summary is) and the timetable lines, for checking the readers."""
+    try:
+        from .ipo import RAW_DIR
+        parts = [text[:400_000]]
+        for rx in (r"(?i)report\s+(?:titled|entitled)", r"(?i)commencement\s+of\s+trading"):
+            for m in list(re.finditer(rx, text))[:3]:
+                parts.append(text[max(0, m.start() - 1500): m.end() + 1500])
+        RAW_DIR.mkdir(parents=True, exist_ok=True)
+        (RAW_DIR / f"rhp_{sym}.txt").write_text("\n\n=====\n\n".join(parts), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def read(text: str, close: Optional[date]) -> dict:
     a, ind, mx = about(text), industry(text), mix(text)
     return {"about": a, "about_why": None if a else "the RHP has no business summary in the usual form; open the RHP",
@@ -248,7 +278,7 @@ def fetch(rhp_url: str) -> bytes:
     raise RuntimeError(f"RHP not downloadable: {str(last)[:80]}")
 
 
-def profile(rhp_url: Optional[str], close: Optional[date]) -> dict:
+def profile(rhp_url: Optional[str], close: Optional[date], sym: str = "") -> dict:
     """One issue's RHP profile; every missing field carries its reason."""
     empty = {"about": None, "mix": None, "rhp_industry": None, "allotment": None, "listing": None}
     if not rhp_url:
@@ -258,7 +288,10 @@ def profile(rhp_url: Optional[str], close: Optional[date]) -> dict:
         pdf = pdf_from_zip(fetch(rhp_url))
         if not pdf:
             raise RuntimeError("the RHP file holds no PDF")
-        out = read(pdf_text(pdf, lambda t: bool(about(t)) and bool(timetable(t, close)["listing"])), close)
+        text = pdf_text(pdf, lambda t: bool(about(t)) and bool(industry(t)) and bool(timetable(t, close)["listing"]))
+        if sym:
+            keep_text(sym, text)
+        out = read(text, close)
     except Exception as e:  # noqa: BLE001
         why = f"RHP not readable right now ({str(e)[:70]}); open the RHP"
         return {**empty, "about_why": why, "mix_why": why, "rhp": rhp_url, "retry": True}

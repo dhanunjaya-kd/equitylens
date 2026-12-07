@@ -130,13 +130,28 @@ def test_rhp_about_skips_contents_and_source_notes():
     a = R.about(R.clean(NEW_FORM))
     assert a and a.startswith("We are one of India's leading makers of power transformers") and "CRISIL" not in a
     assert "....." not in a
-    assert R.industry(R.clean(NEW_FORM)).startswith("We serve the power transmission")
+    assert R.industry(R.clean(NEW_FORM)) is None              # no industry report title: no guess
 
 
 def test_rhp_older_headings():
     t = R.clean(OLD_FORM)
     assert R.about(t).startswith("Our Company is engaged in the manufacture of light-weight gold jewellery")
-    assert R.industry(t).startswith("The Indian gems and jewellery market")
+    assert R.industry(t) is None
+
+
+def test_rhp_industry_is_a_short_name_from_the_report_title():
+    for raw, want in [('derived from the report titled "Assessment of the Medical Devices Industry in India" dated November 2026', "Medical Devices"),
+                      ("from the report titled \u201cIndustry Report on Indian Power Transformers Market\u201d dated", "Power Transformers"),
+                      ('report titled "Strategic Assessment of Precision Forgings and Castings Market in India and Global Markets" (the "F&S Report")', "Precision Forgings and Castings"),
+                      ('report titled "Online Travel Industry in India" prepared by', "Online Travel")]:
+        assert R.industry(R.clean(raw)) == want, (R.industry(R.clean(raw)), want)
+    # the disclaimer sentence that leaked in before is not an industry
+    assert R.industry("information relating to the industry in which our Company operates, contained in this Red Herring Prospectus is derived") is None
+
+
+def test_rhp_headings_split_over_lines():
+    t = R.clean("Summary of the\nprimary\nbusiness\na. Business Overview - Products and Services\nWe make orthopaedic implants and surgical instruments for hospitals in India and 30 other countries. We run two plants.\nb. Industries served\n")
+    assert R.about(t).startswith("We make orthopaedic implants")
 
 
 def test_rhp_single_segment_is_not_a_split():
@@ -172,7 +187,7 @@ def test_rhp_pdf_in_nse_zip_end_to_end():
     assert out["about"].startswith("We are a manufacturer of precision steel castings for pumps and valves.") or \
         out["about"].startswith("We are a manufacturer of precision steel castings")
     assert "Source" not in out["about"]
-    assert out["rhp_industry"].startswith("We serve the water infrastructure")
+    assert out["rhp_industry"] is None
     assert [(i["name"], i["pct"]) for i in out["mix"]["items"]] == [("Pump castings", 62.5), ("Valve castings", 33.75), ("Others", 3.75)]
     assert out["mix"]["period"].startswith("Three months ended June 30, 2026")
     assert out["allotment"] == "2026-12-09" and out["listing"] == "2026-12-11"
