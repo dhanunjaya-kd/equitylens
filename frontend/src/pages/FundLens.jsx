@@ -534,6 +534,56 @@ function Overlap({ d }) {
   )
 }
 
+function Managers({ d }) {
+  const [m, setM] = useState(null), [err, setErr] = useState('')
+  useEffect(() => {
+    let alive = true, t = null
+    const load = () => api(`/api/funds/scheme/${d.scheme.code}/managers`).then((x) => {
+      if (!alive) return
+      setM(x); setErr('')
+      if (x.status === 'loading') t = setTimeout(load, 4000)
+    }).catch((e) => alive && setErr(e.message))
+    setM(null); load()
+    return () => { alive = false; clearTimeout(t) }
+  }, [d.scheme.code])
+  const cell = (r, k) => {
+    const v = r[k]
+    if (!v || v.fund == null) return <td className="muted">—</td>
+    const beat = v.bench != null ? v.fund > v.bench : null
+    return <td><span className={tone(v.fund)}>{pct(v.fund)}</span>{v.bench != null && <div className={`small ${beat ? 't-good' : 't-bad'}`}>index {pct(v.bench)}</div>}</td>
+  }
+  return (
+    <div className="card">
+      <h3>Who runs it — fund managers and their record</h3>
+      {err && <div className="small t-bad">{err}</div>}
+      {!err && (!m || m.status === 'loading') && <div className="small muted">Looking up the managers and every other {d.scheme.amc} fund they run… The first time, each of the fund house's schemes is checked once (about a minute).</div>}
+      {m?.status === 'unavailable' && <div className="small muted">Not available: {m.reason}</div>}
+      {m?.status === 'ready' && (
+        <>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>{m.managers.map((n) => <span key={n} className="chip"><b>{n}</b></span>)}</div>
+          {m.risk && <div className="small muted">Riskometer: {m.risk}{m.objective ? ` · Aim: ${m.objective}` : ''}</div>}
+          {m.people.map((p) => (
+            <div key={p.name} style={{ marginTop: 12 }}>
+              <div style={{ fontWeight: 600 }}>{p.name} <span className="small muted">· runs {p.funds.length} {p.funds.length === 1 ? 'fund' : 'funds'} at {d.scheme.amc}{p.with3 ? ` · beat its NSE index over 3 years in ${p.beat3} of ${p.with3}` : ''}</span></div>
+              <div className="tbl-wrap" style={{ marginTop: 4 }}>
+                <table className="tbl"><thead><tr><th style={{ textAlign: 'left' }}>Fund (Direct, Growth)</th><th>1 year</th><th>3 years, a year</th><th>5 years, a year</th></tr></thead>
+                  <tbody>{p.funds.map((r) => (
+                    <tr key={r.code} style={r.this ? { background: 'var(--card2)' } : null}>
+                      <td style={{ textAlign: 'left' }}><a href={`#/funds/${r.code}`}>{r.name}</a>{r.this && <span className="small muted"> · this fund</span>}<div className="small muted">{r.category?.split('-').pop()?.trim()}{r.since ? ` · NAV from ${day(r.since)}` : ''}</div></td>
+                      {cell(r, '1Y')}{cell(r, '3Y')}{cell(r, '5Y')}
+                    </tr>))}</tbody></table>
+              </div>
+            </div>
+          ))}
+          {m.house_failed > 0 && <div className="small t-warn" style={{ marginTop: 6 }}>{m.house_failed} of {m.house_total} {d.scheme.amc} schemes could not be checked this time, so a manager's list may be short.</div>}
+          <Why>Each row is worked out here from the fund's own daily NAVs; "index" is the NSE Total Return Index for that fund's category, over the same dates. {m.note} Funds with a different benchmark style (debt, hybrid, international) have no index shown.</Why>
+          <div className="small muted src-note" style={{ marginTop: 4 }}>Manager names: Kuvera's public scheme file (NAV date {day(m.kuvera_nav_date)}), read {m.built}.</div>
+        </>
+      )}
+    </div>
+  )
+}
+
 function Fund({ code }) {
   const [d, setD] = useState(null), [err, setErr] = useState('')
   const [h, herr] = useHoldings(code)
@@ -571,17 +621,15 @@ function Fund({ code }) {
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'stretch' }}><Periods d={d} /><Rolling d={d} /></div>
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'stretch' }}><Falls d={d} /><Risk d={d} /></div>
       <div className="row" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'stretch' }}><Cost d={d} /></div>
+      <Managers d={d} />
       <Holdings h={h} err={herr} d={d} />
       <Sip d={d} />
       <Deals d={d} matched={h?.status === 'ready' ? h.deals : null} />
       <FundAlerts code={s.code} />
       <Overlap d={d} />
-      <div className="card small muted">
-        Coming next on this page: the fund manager's profile and record.
-      </div>
       <p className="disclaimer">
         Worked out by EquityLens from daily NAVs and Total Return Indices; built {d.built}. Research aid, not investment advice. Past returns do not guarantee future returns.
-        <span className="src-note"> Sources: AMFI NAVAll and mfapi.in (AMFI NAV history), niftyindices.com Total Return Indices, AMFI TER of MF schemes, NSE bulk and block deals{h?.status === 'ready' ? <>, {h.house_label}'s monthly portfolio file ({h.source_url}){h.cap_source ? <>, AMFI large/mid/small list for the six months to {day(h.cap_source.period)}</> : null}</> : null}.</span>
+        <span className="src-note"> Sources: AMFI NAVAll and mfapi.in (AMFI NAV history), niftyindices.com Total Return Indices, AMFI TER of MF schemes, NSE bulk and block deals, Kuvera scheme file (manager names){h?.status === 'ready' ? <>, {h.house_label}'s monthly portfolio file ({h.source_url}){h.cap_source ? <>, AMFI large/mid/small list for the six months to {day(h.cap_source.period)}</> : null}</> : null}.</span>
       </p>
     </div>
   )

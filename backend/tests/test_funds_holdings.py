@@ -11,6 +11,17 @@ import openpyxl  # noqa: E402
 from app.funds import holdings as H  # noqa: E402
 
 
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _fresh_db(tmp_path, monkeypatch):
+    """Each test gets its own empty store, so cached views and alert marks never leak between runs."""
+    from app import config, store
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "t.sqlite3")
+    store.init()
+
 def book(blocks, one_sheet=False):
     wb = openpyxl.Workbook(); wb.remove(wb.active)
     ws = None
@@ -267,3 +278,34 @@ if __name__ == "__main__":
             except Exception as e:  # noqa: BLE001
                 bad += 1; print("FAIL", n, type(e).__name__, e)
     sys.exit(1 if bad else 0)
+
+
+def test_manager_names_split_and_kuvera_parse():
+    from app.funds import managers as MG
+    assert MG.split_managers("Raj Mehta; Rajeev Thakkar, Mr. Tejas Soman & Mansi Kariya") == ["Raj Mehta", "Rajeev Thakkar", "Tejas Soman", "Mansi Kariya"]
+    assert MG.split_managers(None) == []
+    row = MG.parse_kuvera([{"ISIN": "INF179K01UT0", "name": "HDFC Flexicap Growth Direct Plan", "fund_manager": "Amit Ganatra; Dhruv Muchhal",
+                            "nav": {"nav": 1.0, "date": "2026-12-04"}, "crisil_rating": "Very High Risk"}])
+    assert row["managers"] == ["Amit Ganatra", "Dhruv Muchhal"] and row["nav_date"] == "2026-12-04"
+    assert MG.parse_kuvera({"error": "x"}) is None
+    assert MG.name_key("Dhruv  Muchhal") == MG.name_key("dhruv muchhal")
+
+
+def test_manager_record_built_from_house_funds(monkeypatch):
+    from app.funds import data as D, managers as MG
+    rows = [{"code": "1", "isin": "I1", "name": "A Flexi Cap Fund - Direct Plan - Growth", "plan": "", "option": "", "amc": "A MF", "date": "2026-12-04", "category": "Equity Scheme - Flexi Cap Fund"},
+            {"code": "2", "isin": "I2", "name": "A Mid Cap Fund - Direct Plan - Growth", "plan": "", "option": "", "amc": "A MF", "date": "2026-12-04", "category": "Equity Scheme - Mid Cap Fund"},
+            {"code": "3", "isin": "I3", "name": "A Liquid Fund - Direct Plan - Growth", "plan": "", "option": "", "amc": "A MF", "date": "2026-12-04", "category": "Debt Scheme - Liquid Fund"}]
+    monkeypatch.setattr(D, "master", lambda: {"rows": rows})
+    monkeypatch.setattr(D, "_today", lambda: MG.datetime(2026, 12, 7).date())
+    mg = {"I1": "Asha Rao; Ben Lee", "I2": "asha rao", "I3": "Carl Doe"}
+    monkeypatch.setattr(MG, "kuvera", lambda isin, max_age=0: MG.parse_kuvera([{"ISIN": isin, "fund_manager": mg[isin], "nav": {"date": "2026-12-04"}}]))
+    pts = [(f"{y}-12-04", 100 * 1.1 ** (y - 2020)) for y in range(2020, 2027)]
+    monkeypatch.setattr(D, "nav_history", lambda c: pts)
+    monkeypatch.setattr(D, "benchmark_for", lambda r: None)
+    out = MG.build(rows[0])
+    assert out["status"] == "ready" and out["managers"] == ["Asha Rao", "Ben Lee"]
+    asha = out["people"][0]
+    assert [f["code"] for f in asha["funds"]] == ["1", "2"] and asha["funds"][0]["this"] is True
+    assert abs(asha["funds"][0]["3Y"]["fund"] - 10.0) < 0.01 and asha["funds"][0]["3Y"]["bench"] is None
+    assert out["people"][1]["funds"][0]["code"] == "1" and out["house_total"] == 3

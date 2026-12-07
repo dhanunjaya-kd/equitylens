@@ -815,6 +815,15 @@ def funds_holdings(code: str):
     return portfolios.holdings_for(s, deals)
 
 
+@app.get("/api/funds/scheme/{code}/managers")
+def funds_managers(code: str):
+    from .funds import data, managers
+    s = data.scheme(code)
+    if not s:
+        raise HTTPException(404, "No scheme with this code in AMFI's list.")
+    return managers.managers_for(s)
+
+
 @app.get("/api/funds/overlap")
 def funds_overlap(a: str, b: str):
     from .funds import data, portfolios

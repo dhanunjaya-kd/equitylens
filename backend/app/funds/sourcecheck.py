@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 10          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 11          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -504,9 +504,27 @@ def holdings_checks() -> list[dict]:
         rec["ms"] = int((time.time() - t0) * 1000)
         return rec
 
+    def mgr():
+        t0 = time.time()
+        rec = {"id": "kuvera_mgr", "name": "Fund manager names (Kuvera scheme file)", "used_for": "Fund managers and the other funds they run",
+               "status": "fail", "detail": "", "sample": [], "url": None}
+        try:
+            from . import managers as MG
+            k = MG.kuvera("INF879O01027", max_age=0)          # Parag Parikh Flexi Cap - Direct - Growth
+            if k and k["managers"]:
+                rec.update(status="pass", url=MG.KUVERA_URL.format(isin="INF879O01027"),
+                           detail=f"{k['name']}: managers {', '.join(k['managers'])} (NAV date {k['nav_date']}).")
+                rec["sample"] = [f"raw: {k['raw']}", f"risk: {k['risk']} · start {k['start']}"]
+            else:
+                rec["detail"] = "Kuvera's scheme file did not load or listed no manager."
+        except Exception as e:  # noqa: BLE001
+            rec["detail"] = f"Error: {type(e).__name__}: {str(e)[:200]}"
+        rec["ms"] = int((time.time() - t0) * 1000)
+        return rec
+
     with ThreadPoolExecutor(max_workers=6) as ex:
         out = list(ex.map(one, H.HOUSES))
-    return out + [caps()]
+    return out + [caps(), mgr()]
 
 
 def _worker() -> None:
