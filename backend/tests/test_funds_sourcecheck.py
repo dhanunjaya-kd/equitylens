@@ -65,6 +65,22 @@ def test_history_layout():
     assert sc.find_fund(rows, sc.TEST_FUNDS[0])["code"] == "118955"
 
 
+HISTORY_2026 = """Scheme Code;NAV Name;Plan;Option;ISIN Div Payout/ISIN Growth;ISIN Div Reinvestment;Net Asset Value;Date
+Open Ended Schemes ( Equity Scheme - Multi Cap Fund )
+Aditya Birla Sun Life Mutual Fund
+148921;Aditya Birla Sun Life Multi-Cap Fund-Direct Growth;Direct Plan;GROWTH;INF209KB1Y49;;22.83;06-Nov-2026
+148921;Aditya Birla Sun Life Multi-Cap Fund-Direct Growth;Direct Plan;GROWTH;INF209KB1Y49;;22.98;09-Nov-2026
+"""
+
+
+def test_history_2026_layout():
+    """The layout AMFI's history download really sent on 7 Dec 2026."""
+    rows = sc.parse_navall(HISTORY_2026)
+    assert [(r["nav"], r["date"]) for r in rows] == [(22.83, "2026-11-06"), (22.98, "2026-11-09")]
+    assert rows[0]["plan"] == "Direct Plan" and rows[0]["option"] == "GROWTH" and rows[0]["isin"] == "INF209KB1Y49"
+    assert rows[0]["category"] == "Equity Scheme - Multi Cap Fund" and sc.is_direct_growth(rows[0])
+
+
 def test_mfapi_and_nifty():
     j = {"meta": {"scheme_name": "X"}, "data": [{"date": "23-11-2026", "nav": "250.44000"}, {"date": "20-11-2026", "nav": "249.1"},
                                                 {"date": "bad", "nav": "1"}]}
@@ -73,6 +89,7 @@ def test_mfapi_and_nifty():
     body = json.dumps({"d": json.dumps([{"Date": "01 Dec 2026", "TotalReturnsIndex": "38000.1"}])})
     assert sc.parse_nifty_answer(body)[0]["TotalReturnsIndex"] == "38000.1"
     assert sc.parse_nifty_answer("<html>blocked</html>") == []
+    assert sc.parse_nifty_answer(json.dumps([{"Date": "01 Dec 2026", "TotalReturnsIndex": "1"}]))[0]["Date"] == "01 Dec 2026"
 
 
 def test_failures_are_reported_not_raised():

@@ -28,8 +28,12 @@ AMFI_HISTORY_URL = "https://portal.amfiindia.com/DownloadNAVHistoryReport_Po.asp
 AMFI_TER_URL = "https://www.amfiindia.com/ter-of-mf-schemes"
 AMFI_PORTFOLIO_URL = "https://www.amfiindia.com/online-center/portfolio-disclosure"
 MFAPI_URL = "https://api.mfapi.in/mf/{code}"
-NIFTY_TRI_URL = "https://www.niftyindices.com/Backpage.aspx/getTotalReturnIndexString"
-NIFTY_HIST_URL = "https://www.niftyindices.com/Backpage.aspx/getHistoricaldatatabletoString"
+NIFTY_TRI_URLS = ("https://www.niftyindices.com/Backpage/getTotalReturnIndexString",
+                  "https://www.niftyindices.com/Backpage.aspx/getTotalReturnIndexString")
+NIFTY_HIST_URLS = ("https://www.niftyindices.com/Backpage/getHistoricaldatatabletoString",
+                   "https://www.niftyindices.com/Backpage.aspx/getHistoricaldatatabletoString")
+AMFI_TER_MONTHS = "https://www.amfiindia.com/api/populate-ter-month"
+AMFI_TER_DATA = "https://www.amfiindia.com/api/populate-te-rdata-revised"
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                     "Chrome/124.0 Safari/537.36", "Accept-Language": "en-IN,en;q=0.9"}
@@ -71,10 +75,11 @@ def _num(s) -> Optional[float]:
 
 
 def parse_navall(text: str) -> list[dict]:
-    """AMFI's NAV text files. Three layouts are read:
+    """AMFI's NAV text files. Four layouts are read:
          daily, old: Scheme Code;ISIN Growth;ISIN Reinvest;Scheme Name;Net Asset Value;Date
          daily, new: Scheme Code;ISIN Growth;ISIN Reinvest;Scheme Name;Plan;Option;Net Asset Value;Date
-         history:    Scheme Code;Scheme Name;ISIN Growth;ISIN Reinvest;Net Asset Value;Repurchase;Sale;Date
+         history:    Scheme Code;NAV Name;Plan;Option;ISIN Growth;ISIN Reinvest;Net Asset Value;Date
+         history, older: Scheme Code;Scheme Name;ISIN Growth;ISIN Reinvest;Net Asset Value;Repurchase;Sale;Date
     Lines without ';' are section headings: 'Open Ended Schemes(Equity Scheme - Mid Cap Fund)' gives the category,
     any other heading is the fund house."""
     out, category, amc = [], None, None
@@ -92,8 +97,13 @@ def parse_navall(text: str) -> list[dict]:
         p = [x.strip() for x in line.split(";")]
         if not p[0].isdigit():
             continue                                                     # the header row
-        if len(p) >= 8 and not re.fullmatch(r"(IN[A-Z0-9]{10}|-)?", p[1]):
-            # NAV history download: Scheme Code;Scheme Name;ISIN Growth;ISIN Reinvest;NAV;Repurchase;Sale;Date
+        isin = re.compile(r"(IN[A-Z0-9]{10}|-)?")
+        if len(p) >= 8 and not isin.fullmatch(p[1]) and isin.fullmatch(p[4]) and isin.fullmatch(p[5]):
+            # NAV history download (2026): Scheme Code;NAV Name;Plan;Option;ISIN Growth;ISIN Reinvest;NAV;Date
+            name, plan, option, nav, d = p[1], p[2], p[3], p[6], p[7]
+            p = [p[0], p[4], p[5]]
+        elif len(p) >= 8 and not isin.fullmatch(p[1]):
+            # NAV history download (older): Scheme Code;Scheme Name;ISIN Growth;ISIN Reinvest;NAV;Repurchase;Sale;Date
             name, plan, option, nav, d = p[1], "", "", p[4], p[7]
             p = [p[0], p[2], p[3]]
         elif len(p) >= 8:
@@ -137,13 +147,19 @@ def parse_mfapi(j: dict) -> dict:
 
 
 def parse_nifty_answer(body: str) -> list[dict]:
-    """niftyindices answers {"d": "<a JSON list as a string>"}."""
+    """niftyindices answers a JSON list (2026), or {"d": "<the list as a string>"} (older)."""
     try:
-        d = json.loads(body).get("d")
-        rows = json.loads(d) if isinstance(d, str) else (d or [])
-        return rows if isinstance(rows, list) else []
-    except (ValueError, AttributeError):
+        j = json.loads(body)
+    except ValueError:
         return []
+    if isinstance(j, dict):
+        j = j.get("d")
+        if isinstance(j, str):
+            try:
+                j = json.loads(j)
+            except ValueError:
+                return []
+    return [x for x in j if isinstance(x, dict)] if isinstance(j, list) else []
 
 
 def raw_lines(text: str, n: int = 6, width: int = 220) -> list[str]:
@@ -186,20 +202,34 @@ def _get(url: str, **kw) -> requests.Response:
     return requests.get(url, headers={**UA, **kw.pop("headers", {})}, timeout=config.REQUEST_TIMEOUT, **kw)
 
 
-def _nifty_post(url: str, index: str, start: date, end: date) -> tuple[int, list[dict]]:
+def _nifty_post(urls, index: str, start: date, end: date) -> tuple[int, list[dict]]:
+    """POST to niftyindices; the first address that returns rows wins. The raw answer of each try is kept."""
     s = requests.Session()
     s.headers.update(UA)
     try:
         s.get("https://www.niftyindices.com/reports/historical-data", timeout=config.REQUEST_TIMEOUT)   # cookies
     except requests.RequestException:
         pass
-    cinfo = "{'name':'%s','startDate':'%s','endDate':'%s','indexName':'%s'}" % (
-        index, start.strftime("%d-%b-%Y"), end.strftime("%d-%b-%Y"), index)
-    r = s.post(url, json={"cinfo": cinfo}, timeout=config.REQUEST_TIMEOUT,
-               headers={"Content-Type": "application/json; charset=utf-8", "X-Requested-With": "XMLHttpRequest",
-                        "Origin": "https://www.niftyindices.com", "Referer": "https://www.niftyindices.com/reports/historical-data"})
-    _nifty_raw[index] = f"HTTP {r.status_code}, {r.headers.get('Content-Type', '?')}, {len(r.content):,} bytes: " + re.sub(r"\s+", " ", r.text[:300])
-    return r.status_code, (parse_nifty_answer(r.text) if r.status_code == 200 else [])
+    cinfo = json.dumps({"name": index, "startDate": start.strftime("%d-%b-%Y"), "endDate": end.strftime("%d-%b-%Y"),
+                        "indexName": index})
+    raws, code = [], 0
+    for url in urls:
+        try:
+            r = s.post(url, data=json.dumps({"cinfo": cinfo}), timeout=config.REQUEST_TIMEOUT,
+                       headers={"Content-Type": "application/json; charset=UTF-8", "X-Requested-With": "XMLHttpRequest",
+                                "Origin": "https://www.niftyindices.com", "Referer": "https://www.niftyindices.com/reports/historical-data"})
+        except requests.RequestException as e:
+            raws.append(f"{url}: {e}")
+            continue
+        code = r.status_code
+        rows = parse_nifty_answer(r.text) if r.status_code == 200 else []
+        raws.append(f"{url.split('/')[-2]}: HTTP {r.status_code}, {r.headers.get('Content-Type', '?')}, {len(r.content):,} bytes: "
+                    + re.sub(r"\s+", " ", r.text[:200]))
+        if rows:
+            _nifty_raw[index] = " | ".join(raws)
+            return code, rows
+    _nifty_raw[index] = " | ".join(raws)
+    return code, []
 
 
 _nifty_raw: dict = {}
@@ -295,28 +325,46 @@ def run() -> dict:
             rec["detail"] += " AMFI says the old history format was discontinued; the new site's address is wired in Phase 1 if mfapi fails."
 
     def ter(rec):
-        rec["url"] = AMFI_TER_URL
-        r = _get(AMFI_TER_URL)
-        txt = r.text if r.status_code == 200 else ""
-        has_rows = bool(re.search(r"Direct Plan\s*-\s*Total TER|Total TER", txt, re.I))
-        named = [f["label"] for f in TEST_FUNDS if re.search(f["re"].replace("^", ""), txt, re.I)]
-        rec["detail"] = (f"HTTP {r.status_code}, {len(r.content):,} bytes. TER table text in the page: {'yes' if has_rows else 'no'}; "
-                         f"test funds named in it: {len(named)} of {len(TEST_FUNDS)}.")
-        rec["status"] = "pass" if has_rows and len(named) == len(TEST_FUNDS) else ("partial" if r.status_code == 200 else "fail")
-        if rec["status"] == "partial":
-            rec["detail"] += " The page loads its table from a data call; the addresses found are in the proof."
-            urls = data_urls(txt)
-            scripts = re.findall(r"""<script[^>]+src=["']([^"']+\.js[^"']*)["']""", txt)[:12]
-            for src in scripts:
-                full = src if src.startswith("http") else "https://www.amfiindia.com" + (src if src.startswith("/") else "/" + src)
-                try:
-                    js = _get(full).text
-                except requests.RequestException:
-                    continue
-                for u in data_urls(js):
-                    if u not in urls:
-                        urls.append(u)
-            rec["sample"] = [f"{len(scripts)} scripts read"] + [f"URL> {u}" for u in urls[:30]]
+        """AMFI's TER page fills its table from two JSON calls: the months on offer, then that month's rows."""
+        h = {"Referer": "https://www.amfiindia.com/ter-of-mf-schemes", "Accept": "application/json, text/plain, */*"}
+        fy = f"{today.year}-{today.year + 1}" if today.month >= 4 else f"{today.year - 1}-{today.year}"
+        rec["url"] = f"{AMFI_TER_MONTHS}?year={fy}"
+        r = _get(AMFI_TER_MONTHS, params={"year": fy}, headers=h)
+        try:
+            months = r.json()
+        except ValueError:
+            months = []
+        if not months:
+            rec["detail"] = f"Months list: HTTP {r.status_code}, nothing usable."
+            rec["sample"] = raw_lines(r.text, 3)
+            return
+        month = months[0].get("MonthNumber") or months[0].get("monthNumber")
+        rec["url"] = f"{AMFI_TER_DATA}?MF_ID=All&Month={month}&strCat=-1&strType=-1"
+        r = _get(AMFI_TER_DATA, params={"MF_ID": "All", "Month": month, "strCat": "-1", "strType": "-1"}, headers=h)
+        try:
+            data = r.json()
+        except ValueError:
+            data = []
+        rows = data if isinstance(data, list) else (data.get("data") if isinstance(data, dict) else []) or []
+        rows = [x for x in rows if isinstance(x, dict)]
+        if not rows:
+            rec["detail"] = f"Month {month}: HTTP {r.status_code}, {len(r.content):,} bytes, no rows."
+            rec["sample"] = raw_lines(r.text, 3)
+            return
+        keys = list(rows[0].keys())
+        name_k = next((k for k in keys if re.search(r"scheme.?name", k, re.I)), None)
+        lines, found = [f"columns: {', '.join(keys)[:400]}"], 0
+        for f in TEST_FUNDS:
+            hit = next((x for x in rows if name_k and re.search(f["re"].replace("^", ""), str(x.get(name_k, "")), re.I)
+                        and not (f["not"] and re.search(f["not"], str(x.get(name_k, "")), re.I))), None)
+            if hit:
+                found += 1
+                lines.append(f"{f['label']}: " + "; ".join(f"{k}={v}" for k, v in hit.items() if re.search(r"ter|direct|regular", k, re.I))[:300])
+            else:
+                lines.append(f"{f['label']}: not in this month's rows")
+        rec["sample"] = lines
+        rec["detail"] = f"Month {month}: {len(rows):,} scheme rows. Test funds found: {found} of {len(TEST_FUNDS)}."
+        rec["status"] = "pass" if found == len(TEST_FUNDS) else ("partial" if found else "fail")
 
     def tri(rec):
         end = today - timedelta(days=1)
@@ -324,8 +372,8 @@ def run() -> dict:
         lines, ok = [], 0
         idx = sorted({f["index"] for f in TEST_FUNDS if f["index"]})
         for name in idx:
-            rec["url"] = NIFTY_TRI_URL
-            code, rows = _nifty_post(NIFTY_TRI_URL, name, start, end)
+            rec["url"] = NIFTY_TRI_URLS[0]
+            code, rows = _nifty_post(NIFTY_TRI_URLS, name, start, end)
             vals = [x for x in rows if any(k.lower().startswith("totalreturn") for k in x)]
             if vals:
                 ok += 1
@@ -351,17 +399,18 @@ def run() -> dict:
         rec["status"] = "pass" if rows else "fail"
 
     def gsec(rec):
+        """NSE's 10-year G-sec index. Fixed-income indices are published as total return, so both calls are tried."""
         end = today - timedelta(days=1)
         start = end - timedelta(days=45)
         name = "NIFTY 10 YR BENCHMARK G-SEC"
-        rec["url"] = NIFTY_HIST_URL
-        code, rows = _nifty_post(NIFTY_HIST_URL, name, start, end)
-        rec["detail"] = f"{name}: HTTP {code}, {len(rows)} days."
+        rec["url"] = NIFTY_HIST_URLS[0]
+        code, rows = _nifty_post(NIFTY_HIST_URLS + NIFTY_TRI_URLS, name, start, end)
+        rec["detail"] = f"{name}: {len(rows)} days."
         if rows:
-            rec["sample"] = [", ".join(f"{k}={v}" for k, v in list(rows[0].items())[:6])]
-        rec["status"] = "pass" if rows else "fail"
-        if not rows:
+            rec["sample"] = [", ".join(f"{k}={v}" for k, v in list(rows[0].items())[:8])]
+        else:
             rec["sample"] = [f"RAW> {_nifty_raw.get(name, '')}"]
+        rec["status"] = "pass" if rows else "fail"
         rec["detail"] += " Used for the Bond Desk yield history (CCIL data is not used without its permission)."
 
     def portfolio_page(rec):
