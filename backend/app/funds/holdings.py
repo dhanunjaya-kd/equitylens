@@ -99,11 +99,15 @@ def _header_map(row: list) -> Optional[dict]:
     cells = [_cell(c).lower() for c in row]
     m: dict[str, int] = {}
     for key, rx in _COLS.items():
-        for i, c in enumerate(cells):
-            if c and re.search(rx, c) and i not in m.values():
-                if key == "industry" and m.get("name") == i:
-                    continue
-                m[key] = i
+        # an "Industry" or "Sector" column wins over a "Rating" one (Quant prints RATING before INDUSTRY)
+        for pat in ((r"industry|sector", rx) if key == "industry" else (rx,)):
+            for i, c in enumerate(cells):
+                if c and re.search(pat, c) and i not in m.values():
+                    if key == "industry" and m.get("name") == i:
+                        continue
+                    m[key] = i
+                    break
+            if key in m:
                 break
     return m if "name" in m and "pct" in m and ("isin" in m or "qty" in m or "value" in m) else None
 
@@ -384,6 +388,10 @@ HOUSES = [
      "pages": ["https://www.tatamutualfund.com/schemes-related/portfolio"]},
     {"id": "motilal", "label": "Motilal Oswal", "amc": "Motilal Oswal Mutual Fund", "test": r"Motilal Oswal Flexi ?cap",
      "pages": ["https://www.motilaloswalmf.com/downloads/scheme-portfolio-details"]},
+    {"id": "quant", "label": "Quant", "amc": "quant Mutual Fund", "test": r"quant Small Cap",
+     "pages": ["https://quantmutual.com/statutory-disclosures"]},
+    {"id": "franklin", "label": "Franklin Templeton", "amc": "Franklin Templeton Mutual Fund", "test": r"Franklin India Flexi Cap",
+     "pages": ["https://www.franklintempletonindia.com/reports"]},
 ]
 
 

@@ -28,7 +28,7 @@ function Table({ rows, kind }) {
       <table className="tbl">
         <thead><tr>
           <th style={{ textAlign: 'left' }}>Bond</th><th>Price</th><th>Change</th>
-          {kind === 'tbill' ? <><th>Matures</th><th>Days left</th><th>Yield</th></> : <><th>Coupon</th><th>Matures</th><th>Current yield</th></>}
+          {kind === 'tbill' ? <><th>Matures</th><th>Days left</th><th>Yield</th></> : <><th>Coupon</th><th>Matures</th><th>Current yield</th>{kind !== 'corp' && <th>Yield to maturity</th>}</>}
           <th>Traded today</th>
         </tr></thead>
         <tbody>{rows.map((r) => (
@@ -38,7 +38,8 @@ function Table({ rows, kind }) {
             <td className={!ok(r.chg_pct) ? '' : r.chg_pct >= 0 ? 't-good' : 't-bad'}>{p2(r.chg_pct)}</td>
             {kind === 'tbill' ? <><td>{day(r.maturity)}</td><td>{r.days_left}</td><td>{r.near ? <span className="muted">{p2(r.yield)}*</span> : <b>{p2(r.yield)}</b>}</td></>
               : <><td>{p2(r.coupon)}</td><td>{r.maturity ? <>{day(r.maturity)}<div className="small muted">{yrs(r.days_left)}</div></> : r.maturity_year}</td>
-                <td><b>{p2(r.current_yield)}</b>{ok(r.nse_yield) && <div className="small muted">NSE yield {p2(r.nse_yield)}</div>}</td></>}
+                <td>{kind === 'corp' ? <b>{p2(r.current_yield)}</b> : p2(r.current_yield)}{ok(r.nse_yield) && <div className="small muted">NSE yield {p2(r.nse_yield)}</div>}</td>
+                {kind !== 'corp' && <td>{ok(r.ytm) ? <><b>{p2(r.ytm)}</b><div className="small muted">accrued ₹{r.accrued}</div></> : <span className="muted small">{r.qty ? 'maturity day not found' : '—'}</span>}</td>}</>}
             <td>{r.qty ? <>{num(r.qty)} units<div className="small muted">{rs(r.value)}</div></> : <span className="muted">no trade</span>}</td>
           </tr>))}</tbody>
       </table>
@@ -96,7 +97,7 @@ export default function BondDesk() {
         </div>
         <Table rows={rows} kind={tab} />
         <Why>
-          {tab === 'tbill' ? 'Yield is the yearly return if you buy at this price and hold to maturity. * Under 30 days left: a 10-paise price change moves the yield by whole percent, so treat it loosely.' : <>Current yield = yearly coupon ÷ price: the interest you get each year on the money you pay today. It is not the full return to maturity, which also includes the gain (price below face value) or loss (price above face value) at repayment. That full yield is not shown because NSE's file does not give {tab === 'corp' ? 'how often each bond pays interest' : 'the exact maturity day, only the year'}.</>}
+          {tab === 'tbill' ? 'Yield is the yearly return if you buy at this price and hold to maturity. * Under 30 days left: a 10-paise price change moves the yield by whole percent, so treat it loosely.' : <>Current yield = yearly coupon ÷ price: the interest you get each year on the money you pay today. It is not the full return to maturity, which also includes the gain (price below face value) or loss (price above face value) at repayment. {tab === 'corp' ? "The full yield to maturity is not shown because NSE's file does not say how often each company bond pays interest." : <> <b>Yield to maturity</b> is the full yearly return if you buy at today's price and hold to the end: every half-yearly coupon plus the ₹100 back, worked out from the exact maturity day in NSE's own quote for the bond (shown for bonds traded today). It assumes NSE's price is the clean price, with accrued interest (shown) paid on top, as G-Sec trades settle.</>}</>}
           {' '}Many bonds trade only a few units a day, so one small trade can set a strange price — check the traded amount before trusting a price.
         </Why>
       </div>

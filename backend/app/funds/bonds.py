@@ -143,11 +143,108 @@ def _get(kind: str) -> dict:
             raise RuntimeError(f"{first}; {ALT} not reachable: {type(e).__name__}") from e
 
 
+# ------------------------------------------------------------------ yield to maturity of G-Secs and State loans
+def _d360(a: date, b: date) -> int:
+    """30/360 day count, the Indian G-Sec convention for accrued interest."""
+    d1, d2 = min(a.day, 30), b.day
+    if d1 == 30 and d2 == 31:
+        d2 = 30
+    return (b.year - a.year) * 360 + (b.month - a.month) * 30 + (d2 - d1)
+
+
+def _months_back(d: date, m: int) -> date:
+    y, mo = divmod(d.month - 1 - m, 12)
+    y += d.year
+    mo += 1
+    for day_ in (d.day, 30, 29, 28):
+        try:
+            return date(y, mo, day_)
+        except ValueError:
+            continue
+    return date(y, mo, 28)
+
+
+def ytm(clean: float, coupon: float, maturity: date, settle: date) -> Optional[dict]:
+    """Yield to maturity for a half-yearly coupon bond quoted per Rs 100 at a clean price (accrued interest added on top,
+    as G-Sec trades settle). Returns the yield (% a year, half-yearly compounding) and the accrued interest used."""
+    if not clean or clean <= 0 or maturity <= settle:
+        return None
+    k = 0
+    while _months_back(maturity, 6 * (k + 1)) > settle:
+        k += 1
+    nxt = _months_back(maturity, 6 * k)                   # next coupon date on or after settlement
+    prev = _months_back(maturity, 6 * (k + 1))
+    n = k + 1                                              # coupons still to come
+    half = coupon / 2
+    accrued = half * _d360(prev, settle) / 180
+    dirty = clean + accrued
+    f = _d360(settle, nxt) / 180
+
+    def price(y: float) -> float:
+        r = 1 + y / 2
+        return sum(half / r ** (f + i) for i in range(n)) + 100 / r ** (f + n - 1)
+
+    lo, hi = -0.5, 2.0
+    if not (price(hi) <= dirty <= price(lo)):
+        return None
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        if price(mid) > dirty:
+            lo = mid
+        else:
+            hi = mid
+    return {"ytm": round((lo + hi) / 2 * 100, 2), "accrued": round(accrued, 4), "next_coupon": nxt.isoformat()}
+
+
+def maturity_of(symbol: str, series: str, isin: Optional[str]) -> Optional[date]:
+    """Exact maturity day from NSE's own quote data for the security; kept for good (it never changes)."""
+    key = f"BONDS::mat::{isin or symbol}"
+    hit = store.get_company(key)
+    if hit and hit[1].get("d"):
+        return date.fromisoformat(hit[1]["d"])
+    import requests
+    for host in ("https://www.nseindia.com", ALT):
+        try:
+            sess = requests.Session()
+            sess.headers.update(calendars._NSE_HEADERS)
+            sess.get(f"{host}/get-quotes/bonds?symbol={symbol}&series={series}", timeout=config.REQUEST_TIMEOUT)
+            r = sess.get(f"{host}/api/NextApi/apiClient/GetQuoteApi", timeout=config.REQUEST_TIMEOUT,
+                         params={"functionName": "getSymbolData", "marketType": "N", "series": series, "symbol": symbol},
+                         headers={"Referer": f"{host}/get-quotes/bonds?symbol={symbol}&series={series}"})
+            m = re.search(r'"maturityDate"\s*:\s*"(\d{1,2}-[A-Za-z]{3}-\d{4})', r.text or "")
+            if r.status_code == 200 and m:
+                d = datetime.strptime(m.group(1), "%d-%b-%Y").date()
+                store.put_company(key, {"d": d.isoformat(), "src": host})
+                return d
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def add_ytm(rows: list[dict], today: date, limit: int = 120) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [r for r in rows if r["kind"] in ("gsec", "sdl") and r.get("qty") and r.get("price") and r.get("coupon")][:limit]
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        mats = list(ex.map(lambda r: maturity_of(r["symbol"], "GS" if r["kind"] == "gsec" else "SG", r.get("isin")), todo))
+    for r, m in zip(todo, mats):
+        if not m:
+            continue
+        r["maturity"] = m.isoformat()
+        r["days_left"] = (m - today).days
+        y = ytm(r["price"], r["coupon"], m, today)
+        if y:
+            r.update(ytm=y["ytm"], accrued=y["accrued"], next_coupon=y["next_coupon"])
+
+
 def fetch() -> dict:
     today = datetime.now(IST).date()
     g = _get("gsec")
     c = _get("bonds")
     rows = parse_gsec(g.get("data") or [], today) + parse_corp(c.get("data") or [], today)
+    try:
+        add_ytm(rows, today, limit=60)
+    except Exception:  # noqa: BLE001 - the list is still useful without yields
+        pass
     return {"rows": rows, "as_of": g.get("timestamp") or g.get("timeStamp") or c.get("timeStamp"),
             "market": (g.get("marketStatus") or {}).get("marketStatusMessage"), "built": datetime.now(IST).strftime("%Y-%m-%d %H:%M")}
 

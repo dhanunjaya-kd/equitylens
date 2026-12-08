@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 14          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 15          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -429,7 +429,7 @@ def _nse_ann(symbol: str) -> list:
 TEST_SCHEMES = {"ppfas": ["Parag Parikh Flexi Cap Fund"], "nippon": ["Nippon India Large Cap Fund"], "invesco": ["Invesco India Midcap Fund"],
                 "hdfc": ["HDFC Flexi Cap Fund"], "sbi": ["SBI Large Cap Fund", "SBI Bluechip Fund"], "icici": ["ICICI Prudential Large Cap Fund"],
                 "absl": ["Aditya Birla Sun Life Large Cap Fund", "Aditya Birla Sun Life Frontline Equity Fund"], "uti": ["UTI Flexi Cap Fund"],
-                "mirae": ["Mirae Asset Large Cap Fund"], "dsp": ["DSP Flexi Cap Fund"], "tata": ["Tata Value Fund"], "motilal": ["Motilal Oswal Flexi Cap Fund"], "axis": [], "kotak": []}
+                "mirae": ["Mirae Asset Large Cap Fund"], "dsp": ["DSP Flexi Cap Fund"], "tata": ["Tata Value Fund"], "motilal": ["Motilal Oswal Flexi Cap Fund"], "quant": ["quant Small Cap Fund"], "franklin": ["Franklin India Flexi Cap Fund"], "axis": [], "kotak": []}
 
 
 REFERER_BONDS = "https://www.nseindia.com/market-data/bonds-traded-in-capital-market"
@@ -539,6 +539,10 @@ def holdings_checks() -> list[dict]:
                 rec["detail"] = f"{kinds['tbill']} T-Bills, {kinds['gsec']} G-Secs, {kinds['sdl']} State loans, {kinds['corp']} company bonds · NSE time {d.get('as_of')}."
                 tb = sorted((r for r in rows if r["kind"] == "tbill" and r.get("yield") and r["days_left"] >= 30), key=lambda r: -(r.get("value") or 0))[:2]
                 rec["sample"] = [f"{r['symbol']} price {r['price']} · {r['days_left']} days · yield {r['yield']}%" for r in tb]
+                gs = [r for r in rows if r["kind"] in ("gsec", "sdl") and r.get("ytm") is not None][:2]
+                rec["sample"] += [f"{r['symbol']} clean {r['price']} · matures {r['maturity']} (NSE quote) · YTM {r['ytm']}%" for r in gs]
+                if not gs:
+                    rec["sample"].append("G-Sec / SDL yield to maturity: NSE's quote data did not give maturity dates this time")
             else:
                 rec["detail"] = d.get("error") or f"The list answered but looked incomplete: {kinds}."
         except Exception as e:  # noqa: BLE001

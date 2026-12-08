@@ -172,7 +172,7 @@ def test_real_layouts_hdfc_sbi_icici_mirae():
 def test_scheme_matching_and_summary():
     from app.funds import portfolios as P
     assert P.house_of("HDFC Mutual Fund") == "hdfc" and P.house_of("Aditya Birla Sun Life Mutual Fund") == "absl"
-    assert P.house_of("Kotak Mahindra Mutual Fund") == "kotak" and P.house_of("Quant Mutual Fund") is None
+    assert P.house_of("Kotak Mahindra Mutual Fund") == "kotak" and P.house_of("Bandhan Mutual Fund") is None
     assert P.match_score("HDFC Flexi Cap Fund - Growth Option - Direct Plan", "HDFC Flexi Cap Fund", "hdfc") == 1.0
     assert P.match_score("Invesco India Midcap Fund - Direct Plan - Growth", "Invesco India Mid Cap Fund", "invesco") == 1.0
     assert P.match_score("HDFC Flexi Cap Fund - Direct Plan", "HDFC Mid Cap Fund", "hdfc") < 0.75
@@ -476,3 +476,18 @@ def test_commodity_cards_in_rupees(monkeypatch):
     assert g["usd"] == 2200.0 and g["day"] == 10.0 and g["inr"] == round(2200 * 85 / CM.OZ * 10, 0) and g["chg"]["1Y"] == 10.0
     assert g["funds"]["count"] == 1 and "funds" not in out["cards"][2]
     assert out["cards"][1]["inr"] == round(25 * 85 / CM.OZ * 1000, 0) and out["cards"][2]["inr"] == 6800
+
+
+def test_gsec_ytm():
+    from datetime import date
+    from app.funds import bonds as B
+    # at par on a coupon date the yield equals the coupon
+    y = B.ytm(100.0, 7.0, date(2036, 4, 15), date(2026, 4, 15))
+    assert abs(y["ytm"] - 7.0) < 0.01 and y["accrued"] == 0
+    # below par -> yield above coupon; above par -> below coupon
+    assert B.ytm(95.0, 7.0, date(2036, 4, 15), date(2026, 12, 8))["ytm"] > 7.0
+    assert B.ytm(105.0, 7.0, date(2036, 4, 15), date(2026, 12, 8))["ytm"] < 7.0
+    # accrued interest: 53 days of 30/360 from 15 Oct to 8 Dec on a 7.23% bond
+    a = B.ytm(101.54, 7.23, date(2039, 4, 15), date(2026, 12, 8))
+    assert abs(a["accrued"] - 3.615 * 53 / 180) < 1e-3 and a["next_coupon"] == "2027-04-15"
+    assert B.ytm(100, 7, date(2020, 1, 1), date(2026, 1, 1)) is None

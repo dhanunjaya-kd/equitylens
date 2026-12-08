@@ -195,6 +195,47 @@ def _motilal(s, months):
     return out
 
 
+def _quant(s, months):
+    """The statutory-disclosures page asks displaydisclouser2 for one month (id = month number, tab = year) and gets a
+    list of links, one .xlsx per scheme."""
+    base = "https://quantmutual.com"
+    out = []
+    for d in months:
+        try:
+            j = _req(s, base + "/statutorydisclosures.aspx/displaydisclouser2", "POST",
+                     headers={"Content-Type": "application/json; charset=utf-8", "Accept": "application/json",
+                              "X-Requested-With": "XMLHttpRequest", "Referer": base + "/statutory-disclosures"},
+                     data=json.dumps({"id": str(d.month), "cat": "MONTHLY PORTFOLIO - FUND - WISE", "tab": str(d.year)})).json()
+        except (requests.RequestException, ValueError):
+            continue
+        for href, title in re.findall(r"href=['\"]([^'\"]+\.xlsx?)['\"][^>]*>([^<]+)", j.get("d") or ""):
+            out.append({"month": _ym(d), "url": base + quote(href) if href.startswith("/") else href, "title": title.strip(),
+                        "scheme": title.strip()})
+    return out
+
+
+def _franklin(s, months):
+    """The reports page's literature JSON lists 'MONTHLY-PORTFOLIO-DSCLR' records (one workbook a month, a sheet per
+    scheme). The record's link is a page route; the file itself is served under /download + that path."""
+    base = "https://www.franklintempletonindia.com"
+    j = _req(s, base + "/api/literature/v1/responseLitJson", params={"type": "report"},
+             headers={"Accept": "application/json", "Referer": base + "/reports"}).json()
+    out, seen, stack = [], set(), [j]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            if x.get("id") == "MONTHLY-PORTFOLIO-DSCLR" and x.get("literatureHref") and x.get("frkReferenceDate"):
+                href = x["literatureHref"]
+                if href not in seen and re.search(r"\.xlsx?$", href, re.I):
+                    seen.add(href)
+                    out.append({"month": x["frkReferenceDate"][:7], "url": base + "/download" + quote(href),
+                                "title": x.get("dctermsTitle") or href.rsplit("/", 1)[-1]})
+            stack.extend(x.values())
+        elif isinstance(x, list):
+            stack.extend(x)
+    return sorted(out, key=lambda f: f["month"], reverse=True)
+
+
 def _sbi(s, months):
     out = []
     for d in months:
@@ -277,13 +318,13 @@ def _dsp(s, months):
 
 
 RECIPES = {"ppfas": _ppfas, "nippon": _nippon, "invesco": _invesco, "hdfc": _hdfc, "sbi": _sbi, "icici": _icici,
-           "absl": _absl, "uti": _uti, "mirae": _mirae, "dsp": _dsp, "tata": _tata, "motilal": _motilal}
-PER_SCHEME = {"invesco", "hdfc", "mirae"}
+           "absl": _absl, "uti": _uti, "mirae": _mirae, "dsp": _dsp, "tata": _tata, "motilal": _motilal, "quant": _quant, "franklin": _franklin}
+PER_SCHEME = {"invesco", "hdfc", "mirae", "quant"}
 NOT_USED = {"axis": "Axis MF's file list needs a sign-in token and comes back encrypted, so it is not read.",
             "kotak": "Kotak MF's website answers automated requests with a CAPTCHA page, and EquityLens never gets around CAPTCHAs."}
 BRANDS = [("ppfas", r"ppfas|parag parikh"), ("nippon", r"nippon"), ("invesco", r"invesco"), ("hdfc", r"^hdfc"), ("sbi", r"^sbi"),
           ("icici", r"icici"), ("absl", r"aditya birla"), ("uti", r"^uti"), ("mirae", r"mirae"), ("dsp", r"^dsp"),
-          ("tata", r"^tata"), ("motilal", r"motilal"), ("axis", r"^axis"), ("kotak", r"kotak")]
+          ("tata", r"^tata"), ("motilal", r"motilal"), ("quant", r"^quant"), ("franklin", r"franklin"), ("axis", r"^axis"), ("kotak", r"kotak")]
 
 
 def house_of(amc: str) -> Optional[str]:
@@ -316,7 +357,7 @@ def norm_scheme(name: str) -> str:
 def _brand_words(h: str) -> set[str]:
     return {"ppfas": {"parag", "parikh", "ppfas"}, "nippon": {"nippon"}, "invesco": {"invesco"}, "hdfc": {"hdfc"}, "sbi": {"sbi"},
             "icici": {"icici", "prudential"}, "absl": {"aditya", "birla", "sun", "life"}, "uti": {"uti"}, "mirae": {"mirae", "asset"},
-            "dsp": {"dsp"}, "tata": {"tata"}, "motilal": {"motilal", "oswal"}}.get(h, set())
+            "dsp": {"dsp"}, "tata": {"tata"}, "motilal": {"motilal", "oswal"}, "quant": {"quant"}, "franklin": {"franklin", "templeton", "india"}}.get(h, set())
 
 
 def match_score(a: str, b: str, house: str = "") -> float:
@@ -584,7 +625,7 @@ def build(scheme: dict, deals: list[dict]) -> dict:
     house = house_of(scheme.get("amc"))
     out = {"house": house, "house_label": house_label(house) if house else scheme.get("amc"), "status": "unavailable"}
     if not house:
-        out["reason"] = "This fund house's monthly portfolio file is not read yet (EquityLens reads PPFAS, Nippon, Invesco, HDFC, SBI, ICICI, Aditya Birla, UTI, Mirae, DSP, Tata and Motilal Oswal)."
+        out["reason"] = "This fund house's monthly portfolio file is not read yet (EquityLens reads PPFAS, Nippon, Invesco, HDFC, SBI, ICICI, Aditya Birla, UTI, Mirae, DSP, Tata, Motilal Oswal, Quant and Franklin Templeton)."
         return out
     if house in NOT_USED:
         out["reason"] = NOT_USED[house]
