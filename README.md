@@ -13,15 +13,15 @@
 ![Data](https://img.shields.io/badge/data-free_·_official_·_no_API_keys-22c55e?style=flat-square)
 ![Devices](https://img.shields.io/badge/📱🖥️_phone_+_desktop-2dd4bf?style=flat-square)
 ![AI](https://img.shields.io/badge/✨_AI-Claude·ChatGPT·Gemini·Ollama-d97757?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-301_passing-22c55e?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-410_passing-22c55e?style=flat-square)
 
 ### Stock research for 🇮🇳 Indian and 🇺🇸 US markets — explained in plain English
 
 **Search a company and get a complete report in seconds: a clear verdict, the reasons behind it, the risks,<br/>what the chart says next, and what has to go right over the next 3, 5 and 10 years.**
 
-**[⬇️ Download for Windows](https://github.com/dhanunjaya-kd/equitylens/releases/latest)** · **[🍎 Mac / 🐧 Linux: 3 commands](#mac-linux)**
+**[⬇️ Download for Windows](https://github.com/dhanunjaya-kd/equitylens/releases/latest)** · **[🍎 Mac / 🐧 Linux: 3 commands](#mac-linux)** · **[📱 Use it on your phone](#phone)**
 
-[What it does](#-what-it-does) · [Download & install](#download) · [Updates](#updates) · [Scans](#scans) · [What's new](#-whats-new) · [Video](#-walkthrough-video) · [Screenshots](#-screenshots) · [Features](#-features) · [Run from source](#-getting-started) · [How it works](#-how-it-works) · [Data sources](#-data-sources)
+[What it does](#-what-it-does) · [Links](#links) · [Download & install](#download) · [Updates](#updates) · [Scans](#scans) · [What's new](#-whats-new) · [Video](#-walkthrough-video) · [Screenshots](#-screenshots) · [Features](#-features) · [Run from source](#-getting-started) · [How it works](#-how-it-works) · [Data sources](#-data-sources)
 
 </div>
 
@@ -51,6 +51,27 @@ It runs on your own laptop, works on your phone, and needs **no paid data and no
 | 🏛️ | **Stock lists** | NIFTY 50 · NIFTY 100 · NIFTY 500 · All NSE — one choice applies to every list and to scans |
 | 🎯 | **F&O stocks** | One switch turns every list into F&O stocks only; F&O badge and lot size on each stock |
 | 📘 | **Beginner guide** | Learn to read a company in 10 minutes: 11 steps, a checklist, a glossary and a walkthrough video |
+| 🧾 | **Funds & Bonds** | Fund Lens, Category Leaders, Compare Funds, ETF Desk, Bond Desk and My Funds, all worked out from AMFI NAVs, NSE indices and the fund houses' own files, plus a plain-English guide to how funds, bonds and ETFs work |
+| 📄 | **PDF reports** | One-click PDF for any stock, any fund or a fund comparison: dashboard, charts, every source as a clickable link and a full disclaimer |
+| 🥇 | **Gold and silver in India** | The IBJA benchmark price (₹ per 10 g, ₹ per kg), with the world price alongside and why the two differ |
+
+---
+
+<a id="links"></a>
+
+## 🔗 Links
+
+| | Link | What it's for |
+|:-:|---|---|
+| ⬇️ | **[Download for Windows](https://github.com/dhanunjaya-kd/equitylens/releases/latest)** | Newest version. Click **EquityLens-Setup-x64.exe** under *Assets*. This is the one link to share with anyone |
+| 🆕 | [All versions and their notes](https://github.com/dhanunjaya-kd/equitylens/releases) | What changed in each version |
+| 🍎 | [Mac and Linux: 3 commands](#mac-linux) | Run it without the Windows installer |
+| 📱 | [Use it on your phone](#phone) | Same Wi-Fi with a QR code, or anywhere with Tailscale |
+| ☁️ | [Phone and cloud guide](https://github.com/dhanunjaya-kd/equitylens/blob/main/docs/CLOUD_AND_PHONE.md) | Step by step, with every command, for running it on a server 24×7 |
+| ⬆️ | [How updates work](#updates) | Updates install from inside the app; no downloads |
+| 🎬 | [4-minute walkthrough video](docs/equitylens_walkthrough.mp4) | Reading a real company from start to finish |
+| 🐞 | [Report a problem or ask for a feature](https://github.com/dhanunjaya-kd/equitylens/issues/new) | Opens a GitHub issue |
+| 🧑‍💻 | [Source code](https://github.com/dhanunjaya-kd/equitylens) | This page |
 
 ---
 
@@ -147,7 +168,7 @@ Windows **Settings → Apps → Installed apps → EquityLens → Uninstall**. T
 - A **⬆ Update** icon with a red dot appears in the top bar. Click it to see what's new, then **Update & restart**.
 - **⚙️ Settings → ⬆ App version & updates** always shows the version you have, *Up to date · checked … ago*, and a **Check for updates** button.
 
-EquityLens checks GitHub when it starts and every hour. An update is downloaded and checked (sha256) before you're asked, and installing it takes a few seconds: a scan that is running pauses and carries on by itself after the restart, and your data, settings and watchlists stay. If the new version fails its start-up check, the previous version starts again.
+EquityLens checks GitHub when it starts and every hour. An update is downloaded and checked (sha256) before you're asked, and installing it takes a few seconds: a scan that is running pauses and carries on by itself after the restart, and your data, settings and watchlists stay. If the new version fails its start-up check, the previous version starts again. Phones and tablets connected to the laptop reload onto the new version by themselves, and only the running and previous versions are kept on disk.
 
 <details>
 <summary><b>For the owner: publishing an update</b></summary>
@@ -203,7 +224,13 @@ Most pages read saved results, so they open quickly. **Scans** are the backgroun
 
 | | Added | Where |
 |:-:|---|---|
-| 🥇 | **Gold, silver and crude cards**: world futures prices (gold, silver, Brent, WTI) and the same price in rupees (₹ per 10 g, ₹ per kg, ₹ per barrel, at the day’s USD/INR, before Indian duty and GST), 1-year chart, 1M/1Y/5Y change in rupees, what moves each, and links to the gold and silver funds AMFI prices | Fund Lens home and Bond Desk |
+| 📱 | **Phone keeps working after updates**: the server now runs from one fixed folder (`EquityLens\runtime`), so Windows Firewall's "allow on private networks" stays after every update, and an open phone page reloads itself onto the new version. Only the running and previous versions are kept on disk (each is about 280 MB) | Phone · laptop |
+| 📶 | **No blank screen when the phone changes network**: pages keep the last values saved on the phone, under an **Offline** bar that says how old they are, and reconnect by themselves | Phone and tablet |
+| 🧭 | **Phone menu redone**: *More → All pages* is a compact two-column list with a fixed header; search in the top bar is a button that opens a full-width search box | Phone |
+| 📄 | **PDF reports**: a detailed PDF for any stock (verdict, business, financial record, statements, forensics, valuation, scenarios, long-term history, technicals, ownership, entry check), any fund (returns, SIP replay, risk, portfolio, SEBI rule check, managers, costs) and any fund comparison. Every source is a clickable link on the last pages, with a full disclaimer | Stock page · fund page · Compare Funds |
+| 🥇 | **Indian gold and silver price**: the IBJA benchmark (999 purity, including import duty, before GST) with its change from the previous published rate and a trend line; the world price stays alongside, with the gap explained | Home · market strip |
+| 📚 | **ETF Desk and "How funds, bonds and ETFs work"**: every NSE ETF with price vs its NAV, trading value, 1-year return (unit splits adjusted) and tracking gap against its index, drawn as charts | Funds & Bonds |
+| 🛢️ | **Gold, silver and crude cards**: world futures prices (gold, silver, Brent, WTI) and the same price in rupees (₹ per 10 g, ₹ per kg, ₹ per barrel, at the day’s USD/INR, before Indian duty and GST), 1-year chart, 1M/1Y/5Y change in rupees, what moves each, and links to the gold and silver funds AMFI prices | Fund Lens home and Bond Desk |
 | 🏆 | **Category Leaders**: every Direct-Growth fund in a SEBI category, ranked every week of the last three years on its trailing 3-year return (median rank and weeks in the top quarter), with 1/3/5-year returns to the same day, worst fall in 5 years, how often it beat its NSE index, and expense ratio; tick funds to compare | Funds & Bonds → Category Leaders, or "Category ranking" on any fund page |
 | ⚖️ | **Compare Funds**: two to four funds on exactly the same dates (the window all have NAVs for): ₹10,000 growth lines, 1/3/5-year and whole-window returns, worst fall and recovery, volatility, worst month, expense ratio, how often each came first over every rolling 3-year stretch, and stocks in common | Funds & Bonds → Compare Funds, or "Compare with…" on any fund page |
 | 🏛️ | **Bond Desk**: every T-Bill, G-Sec, State loan and company bond that trades on NSE's cash market, with price, traded amount, coupon and maturity; exact T-Bill yields and a T-Bill yield chart; current yield for coupon bonds, and full yield to maturity for traded G-Secs and State loans from the exact maturity day in NSE's own quote (company bonds: not shown, NSE's file lacks the coupon frequency) | Funds & Bonds → Bond Desk |
@@ -913,6 +940,8 @@ python run.py
 | 9 | Leave EquityLens running for about 30 minutes the first time | **FII / DII** history downloads by itself in the background (NSE positions ~20 min, NSDL, sector reports, SEBI and CFTC a few minutes each); **News** fills within minutes. **Data status** at the bottom of the FII / DII page shows each source |
 | 10 | *Optional:* ⚙️ Settings → **📨 Telegram alerts** | Breaking news and your stocks' filings on your phone (about 2 minutes to set up) |
 
+<a id="phone"></a>
+
 ### 📱 Phone and ☁️ cloud
 
 | Where | How |
@@ -924,6 +953,13 @@ python run.py
 | **Like an app** | iPhone: *Share → Add to Home Screen* · Android: *⋮ → Add to Home screen*. |
 
 👉 **Step-by-step guide with every command: [docs/CLOUD_AND_PHONE.md](docs/CLOUD_AND_PHONE.md)**
+
+**Good to know on the phone**
+
+- **First time only:** Windows may ask whether Python may use the network. Tick **Private networks** and click **Allow**, or the phone can't reach the laptop.
+- **After an update:** nothing to do. An open page switches to the new version by itself; you don't need to scan the QR code again.
+- **Changed network or left home:** the pages you opened keep their last values under an orange **Offline** bar, and refresh by themselves when the laptop is reachable again. A page you never opened on the phone can't be shown offline.
+- **The laptop must be on** with EquityLens running. For use with the laptop off, run it on a cloud server (guide above).
 
 <img src="docs/screenshots/desktop/phone_logs.png" alt="Settings: phone QR code and log viewer" width="80%"/>
 
