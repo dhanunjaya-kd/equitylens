@@ -410,7 +410,7 @@ def _build(rep: dict, tech: dict) -> bytes:
                           f"{al.get('zone')} zone" + (f" · Piotroski {pio['score']}/9" if pio.get("available") else "") + (f" · Beneish {ben['m']}" if ben.get("available") else "")))
     if cards:
         st.append(grid3(cards))
-    st.append(PageBreak())
+    st.append(Spacer(1, 7 * mm))
 
     # ---------------- 02 business
     st += head("02", "Business quality", (co.get("about") or "")[:330])
@@ -435,7 +435,7 @@ def _build(rep: dict, tech: dict) -> bytes:
                two_col(chart_dupont(dp, MAIN_W / mm), insight("Reading the split", [("1", "ROE = net margin × asset turnover × leverage."),
                                                                                   ("2", f"Net margin {dp[0]['net_margin']}% → {dp[-1]['net_margin']}%; ROE {dp[0]['roe']:.0f}% → {dp[-1]['roe']:.0f}%."),
                                                                                   ("3", f"Asset turnover {dp[0]['asset_turnover']}× → {dp[-1]['asset_turnover']}×; leverage {dp[0]['leverage']}× → {dp[-1]['leverage']}×. Rising leverage lifts ROE with debt; rising turnover lifts it with efficiency.")]))]
-    st.append(PageBreak())
+    st.append(Spacer(1, 7 * mm))
 
     # ---------------- 03 track record
     tl = [x for x in (a.get("timeline") or []) if x.get("sales") is not None]
@@ -468,7 +468,7 @@ def _build(rep: dict, tech: dict) -> bytes:
     qt = fin_table(q, ["Sales", "Revenue", "Expenses", "Operating Profit", "Financing Profit", "OPM %", "Financing Margin %", "Net Profit", "EPS in Rs"], n=8, w0=30 * mm)
     if qt:
         st += [Spacer(1, 4), Paragraph("Last 8 quarters", S["h3"]), qt]
-    st.append(PageBreak())
+    st.append(Spacer(1, 7 * mm))
 
     # ---------------- 04 statements & ratios
     stm = []
@@ -482,7 +482,7 @@ def _build(rep: dict, tech: dict) -> bytes:
     if stm:
         st += head("04", "Statements & ratios", "The annual numbers behind the charts, last 8 years, ₹ crore.") + stm
         st.append(read("Numbers as reported in the company's statements. Days figures: how long customers take to pay (debtor days), stock sits (inventory days) and the company takes to pay suppliers."))
-        st.append(PageBreak())
+        st.append(Spacer(1, 7 * mm))
 
     # ---------------- 05 forensic
     pio = fo.get("piotroski") or {}; ben = fo.get("beneish") or {}
@@ -508,7 +508,7 @@ def _build(rep: dict, tech: dict) -> bytes:
                               (" " + " ".join(ben.get("notes") or []) if ben.get("notes") else ""), GOOD if ben["m"] < -1.78 else BAD))
             if rows:
                 st.append(table(["Input", "Value", "What a high value means"], rows, [50 * mm, 20 * mm, CW - 70 * mm]))
-        st.append(PageBreak())
+        st.append(Spacer(1, 7 * mm))
 
     # ---------------- 06 valuation
     st += head("06", "Valuation", f"Is ₹{price:,.0f} a reasonable price? Several independent views on one chart." if _ok(price) else "")
@@ -548,7 +548,7 @@ def _build(rep: dict, tech: dict) -> bytes:
         st.append(two_col(table(["Holding", "Stance", "Why"], [[f"{k} years", v.get("stance", ""), v.get("why", "")] for k, v in hz.items()], [18 * mm, 22 * mm, MAIN_W - 40 * mm]),
                           insight("Other yardsticks", side_lines)))
         st.append(Paragraph("Projections use the company's own growth record and P/E history (start growth fading over 10 years, exit P/E from its median); they are models, not forecasts.", S["small"]))
-    st.append(PageBreak())
+    st.append(Spacer(1, 7 * mm))
 
     # ---------------- 07 long-term history
     lg = chart_long(rep.get("price_chart") or {}, rep.get("pe_chart") or {})
@@ -560,14 +560,14 @@ def _build(rep: dict, tech: dict) -> bytes:
 
     # ---------------- 08 technicals
     if len(w) > 10:
-        st += [PageBreak()] + head("08", "Technical analysis", f"Weekly candles for the last year to {asof}; indicators calculated on daily prices.")
+        st += head("08", "Technical analysis", f"Weekly candles for the last year to {asof}; indicators calculated on daily prices.")
         st.append(chart_price(w, tech))
         if summ.get("checks"):
             icon = {1: "<font color='#1E9E5A'><b>▲ Bullish</b></font>", -1: "<font color='#D64545'><b>▼ Bearish</b></font>", 0: "<font color='#5B6B78'>● Neutral</font>"}
             st.append(table(["Check", "Signal", "Reading"], [[c["name"], Paragraph(icon.get(c.get("state"), ""), S["cell"]), c.get("detail", "")] for c in summ["checks"]], [52 * mm, 26 * mm, CW - 78 * mm]))
         st.append(read(f"<b>{summ.get('label', '')}</b>: {summ.get('bullish', 0)} checks bullish, {summ.get('bearish', 0)} bearish." +
                        (f" Typical daily range (ATR) ₹{stt['atr']:.0f}, {stt['atr_pct']:.1f}% of the price." if _ok(stt.get("atr")) and _ok(stt.get("atr_pct")) else "")))
-        st.append(PageBreak())
+        st.append(Spacer(1, 7 * mm))
 
     # ---------------- 09 range
     if out.get("scenarios") or cone:
@@ -591,7 +591,7 @@ def _build(rep: dict, tech: dict) -> bytes:
                          [[x["horizon"], str(x["count"]), pct(x.get("median")), pct(x.get("p10")), pct(x.get("p90")), f"{x.get('pct_up')}%"] for x in an],
                          [24 * mm, 28 * mm, 28 * mm, 30 * mm, 30 * mm, CW - 140 * mm]),
                    read("Past dates in this stock that matched today's conditions" + (f" ({', '.join(out.get('setup_used') or [])})" if out.get("setup_used") else "") + ". Few cases mean a wide margin of error.")]
-        st.append(PageBreak())
+        st.append(Spacer(1, 7 * mm))
 
     # ---------------- 10 ownership & entry
     st += head("10", "Ownership & entry check")
@@ -628,7 +628,7 @@ def _build(rep: dict, tech: dict) -> bytes:
                         ("Worst 10% of calls", pct(r12.get("worst10")), "or worse, 12 months later", BAD),
                         ("Beat the Nifty", f"{bv.get('beat_nifty', 0):.0f}%" if _ok(bv.get("beat_nifty")) else "—", f"share of {ent.get('verdict')} calls", INK)])
             st.append(read(f"The rule's record across every stock it was run on ({r12['n']:,} calls with 12 months of results), not a promise for this one."))
-    st.append(PageBreak())
+    st += [Spacer(1, 8 * mm), CondPageBreak(110 * mm)]
 
     # ---------------- documents + sources + glossary + disclaimer
     links = []
@@ -647,7 +647,7 @@ def _build(rep: dict, tech: dict) -> bytes:
                                        ["RSI", "0–100 momentum gauge: above 70 often overbought, below 30 oversold."], ["MACD histogram", "Gap between two price averages: above zero = momentum up."],
                                        ["ATR", "Average True Range: the typical daily price range."], ["Altman Z · Piotroski · Beneish", "Standard tests of distress risk, financial strength and accounting quality."],
                                        ["Free cash flow", "Cash from operations minus money spent on fixed assets."]], [44 * mm, CW - 44 * mm]),
-           PageBreak()]
+           Spacer(1, 8 * mm), CondPageBreak(130 * mm)]
     st += disclaimer_page(EQ_RISK)
     doc.build(st)
     return buf.getvalue()

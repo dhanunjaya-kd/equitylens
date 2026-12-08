@@ -295,7 +295,7 @@ def _build(page, hold, mgr, sips, nav, rank):
         cards.append(card("Expense ratio", gauge(ter["direct"], 0, 2.25, [(0.75, HEX["good"]), (1.25, HEX["amber"]), (2.25, HEX["bad"])], "% a year, Direct", fmt="{:.2f}"), f"Regular {ter.get('regular')}%"))
     if cards:
         st += [Spacer(1, 5), grid3(cards)]
-    st.append(PageBreak())
+    st.append(Spacer(1, 7 * mm))
 
     # ---------------- 02 returns
     st += head("02", "Returns", f"Trailing returns to {asof}. Periods over a year are a yearly rate (CAGR)." + (f" Index = {B}, with dividends reinvested." if B else ""))
@@ -309,7 +309,7 @@ def _build(page, hold, mgr, sips, nav, rank):
     if len(cy) >= 3:
         st += [Spacer(1, 5), Paragraph("Year by year", S["h3"]), chart_calendar(cy, B),
                read(f"Each pair is one year, first week of January to first week of the next January (*the current year runs to {asof}). The fund beat the index in {sum(1 for c in cy if c[1] > c[2])} of {len(cy)} years.")]
-    st.append(PageBreak())
+    st.append(Spacer(1, 7 * mm))
     if len(g) > 10:
         st += [Paragraph(f"₹10,000 invested on {_d(g[0]['date'])}", S["h3"]), chart_growth(g, sname, B),
                read("The green band is where the fund was ahead of the index. Values are after all costs (NAV is net of the expense ratio)."), Spacer(1, 6)]
@@ -328,7 +328,7 @@ def _build(page, hold, mgr, sips, nav, rank):
         if rows:
             st.append(table(["Holding period", "Windows", "Median", "Worst", "Best", "Ahead of index"], rows, [30 * mm, 24 * mm, 28 * mm, 28 * mm, 28 * mm, CW - 138 * mm]))
         st.append(read("Each point is the yearly return of an investor who held exactly 3 years up to that date. Green: fund ahead; red: index ahead."))
-        st.append(PageBreak())
+        st.append(Spacer(1, 7 * mm))
 
     # ---------------- 04 SIP
     sips = [x for x in sips if x.get("fund")]
@@ -342,7 +342,7 @@ def _build(page, hold, mgr, sips, nav, rank):
         big = max(sips, key=lambda x: x["fund"]["instalments"])
         st += [Spacer(1, 4), Paragraph(f"{big['label']}: money put in vs what it was worth", S["h3"]), chart_sip(big["fund"]["rows"], nav),
                read("XIRR is the yearly return on money that went in a bit at a time; it is the fair way to measure a SIP. Index column: the same instalments on the same days into the index's total-return series.")]
-        st.append(PageBreak())
+        st.append(Spacer(1, 7 * mm))
 
     # ---------------- 05 risk
     st += head("05", "Risk & falls", "How far it has fallen from a high, and how long each fall lasted. Daily NAVs.")
@@ -367,7 +367,7 @@ def _build(page, hold, mgr, sips, nav, rank):
         if _ok(risk.get("upside_capture")) and _ok(risk.get("beta")):
             st.append(read(f"In months the index rose, the fund rose {risk['upside_capture']:.0f}% as much; in months it fell, the fund fell {risk['downside_capture']:.0f}% as much. "
                            f"Beta {risk['beta']}: a 10% index move has meant about {risk['beta'] * 10:.1f}% for the fund."))
-    st.append(PageBreak())
+    st.append(Spacer(1, 7 * mm))
 
     # ---------------- 06 portfolio
     if hold:
@@ -394,14 +394,14 @@ def _build(page, hold, mgr, sips, nav, rank):
                                                      for c in lab["checks"]], [80 * mm, 60 * mm, CW - 140 * mm])]
         allr = hold.get("all") or []
         if len(allr) > 10:
-            st += [PageBreak(), Paragraph(f"All holdings, largest first ({min(len(allr), 40)} of {len(allr)})", S["h3"])]
+            st += [Spacer(1, 6 * mm), CondPageBreak(60 * mm), Paragraph(f"All holdings, largest first ({min(len(allr), 40)} of {len(allr)})", S["h3"])]
             half = (min(len(allr), 40) + 1) // 2
             rows = []
             for i in range(half):
                 a_ = allr[i]; b_ = allr[i + half] if i + half < min(len(allr), 40) else None
                 rows.append([f"{i + 1}. {a_['n'][:34]}", f"{a_['p']:.2f}%", f"{i + half + 1}. {b_['n'][:34]}" if b_ else "", f"{b_['p']:.2f}%" if b_ else ""])
             st.append(table(["Company", "Weight", "Company", "Weight"], rows, [CW / 2 - 18 * mm, 18 * mm, CW / 2 - 18 * mm, 18 * mm]))
-        st.append(PageBreak())
+        st.append(Spacer(1, 7 * mm))
 
         # ---------------- 07 changes
         ch = hold.get("changes") or {}
@@ -422,7 +422,7 @@ def _build(page, hold, mgr, sips, nav, rank):
                 st += [CondPageBreak(35 * mm), Paragraph("Bulk and block deals by this fund house (last 120 days)", S["h3"]),
                        table(["Date", "Company", "Side", "Quantity"], [[_d(x.get("date")), x.get("name") or x.get("symbol", ""), x.get("side", ""), f"{x.get('qty', 0):,}"] for x in deals[:10]],
                              [26 * mm, 90 * mm, 20 * mm, CW - 136 * mm])]
-            st.append(PageBreak())
+            st.append(Spacer(1, 7 * mm))
 
     # ---------------- 08 managers & costs
     st += head("08", "Managers & costs")
@@ -457,7 +457,7 @@ def _build(page, hold, mgr, sips, nav, rank):
         tk = page["tracking"]
         facts.append(["Index tracking (1-yr windows)", f"median {tk['median']:+.2f} pts, worst {tk['worst']:+.2f}, best {tk['best']:+.2f}"])
     st.append(table(["", ""], facts, [44 * mm, CW - 44 * mm]))
-    st.append(PageBreak())
+    st += [Spacer(1, 8 * mm), CondPageBreak(110 * mm)]
 
     links = [["NAV history of every scheme (AMFI)", "https://www.amfiindia.com/net-asset-value/nav-history"],
              ["Expense ratio (TER) of every scheme (AMFI)", "https://www.amfiindia.com/ter-of-mf-schemes"]]
@@ -477,7 +477,7 @@ def _build(page, hold, mgr, sips, nav, rank):
                                        ["XIRR", "Yearly return on money invested at different times (used for SIPs)."], ["TRI", "Total Return Index: the index with dividends put back in."],
                                        ["Rolling return", "Return over a fixed length from every possible start date."], ["Drawdown", "Fall from the last high; recovery is the day the NAV gets back to it."],
                                        ["Capture ratio", "How much of the index's up or down move the fund caught."], ["Expense ratio", "Yearly fee taken from the fund's assets, already in the NAV."]],
-                 [32 * mm, CW - 32 * mm]), PageBreak()]
+                 [32 * mm, CW - 32 * mm]), Spacer(1, 8 * mm), CondPageBreak(130 * mm)]
     st += disclaimer_page(MF_RISK)
     doc.build(st)
     return buf.getvalue()

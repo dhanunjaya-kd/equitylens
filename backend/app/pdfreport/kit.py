@@ -45,8 +45,8 @@ CW = W - 2 * M  # content width
 
 S = {
     "h1": ParagraphStyle("h1", fontName="Bold", fontSize=17, leading=21, textColor=INK, spaceAfter=2),
-    "h2": ParagraphStyle("h2", fontName="Bold", fontSize=12.5, leading=16, textColor=TEAL_D, spaceBefore=4, spaceAfter=4),
-    "h3": ParagraphStyle("h3", fontName="Bold", fontSize=10, leading=13, textColor=INK, spaceAfter=2),
+    "h2": ParagraphStyle("h2", fontName="Bold", fontSize=12.5, leading=16, textColor=TEAL_D, spaceBefore=4, spaceAfter=4, keepWithNext=1),
+    "h3": ParagraphStyle("h3", fontName="Bold", fontSize=10, leading=13, textColor=INK, spaceAfter=2, keepWithNext=1),
     "body": ParagraphStyle("body", fontName="Body", fontSize=9, leading=13, textColor=INK, alignment=TA_LEFT),
     "small": ParagraphStyle("small", fontName="Body", fontSize=7.6, leading=10.5, textColor=MUTED),
     "cell": ParagraphStyle("cell", fontName="Cond", fontSize=7.5, leading=9.6, textColor=INK),
@@ -324,7 +324,7 @@ class SectionHead(Flowable):
 
 
 def head(num, title, sub=""):
-    return [CondPageBreak(60 * mm), SectionHead(num, title, sub), Spacer(1, 3 * mm)]
+    return [CondPageBreak(75 * mm), SectionHead(num, title, sub), Spacer(1, 3 * mm)]
 
 
 def two_col(main, side, side_w=58 * mm, gap=6 * mm):

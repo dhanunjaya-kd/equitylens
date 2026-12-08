@@ -105,7 +105,7 @@ def _build(c):
                    (f" Older history of {', '.join(old)} is left out so the race is fair." if old else "") + " Weigh the tests that matter to you; the count alone does not pick a winner.", "Fair start"))
     if len({f.get("direct_growth") for f in FS}) > 1:
         st.append(callout("Plans differ", "You are comparing a Direct plan with a Regular one; the Regular plan's extra cost is part of the gap.", WARN))
-    st.append(PageBreak())
+    st.append(Spacer(1, 7 * mm))
 
     # 02 growth
     st += head("02", "Growth & returns")
@@ -133,7 +133,7 @@ def _build(c):
         ax.set_xticks(x, [l for _, l in ks]); ax.axhline(0, color="#9AA7B1", lw=0.7); ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
         style_ax(ax); ax.legend(frameon=False, fontsize=6.8, ncol=len(FS), loc="upper left")
         st += [Spacer(1, 4), to_img(f_), read("Returns are after each fund's own costs (NAV is net of the expense ratio).")]
-    st.append(PageBreak())
+    st.append(Spacer(1, 7 * mm))
 
     # 03 head to head
     if h.get("best_pct"):
@@ -170,14 +170,14 @@ def _build(c):
         st.append(read("Weight overlap adds up, for each shared stock, the smaller of the two weights. Under 20% means the funds own mostly different companies; over 50% means owning both adds little."))
     if c.get("holdings_pending"):
         st.append(Paragraph(f"Portfolio not read yet for {', '.join(nm.get(x, x) for x in c['holdings_pending'])}, so overlap with it is not shown.", S["small"]))
-    st.append(PageBreak())
+    st += [Spacer(1, 8 * mm), CondPageBreak(110 * mm)]
     st += links_page([["NAV history of every scheme (AMFI)", "https://www.amfiindia.com/net-asset-value/nav-history"],
                       ["Expense ratio (TER) of every scheme (AMFI)", "https://www.amfiindia.com/ter-of-mf-schemes"],
                       ["SEBI categories of mutual fund schemes (AMFI explainer)", "https://amfiindia.com/investor-corner/knowledge-center/SEBI-categorization-of-mutual-fund-schemes.html"],
                       ["AMFI investor centre: NAVs, factsheets, CAS, complaints", "https://www.amfiindia.com/investor-corner/online-center/NAV-info.html"],
                       ["SEBI investor education", "https://investor.sebi.gov.in/"]],
                      "NAVs are as published by AMFI each evening; expense ratios from AMFI's TER file.")
-    st.append(PageBreak())
+    st += [Spacer(1, 8 * mm), CondPageBreak(110 * mm)]
     st += disclaimer_page(MF_RISK)
     doc.build(st)
     return buf.getvalue()
