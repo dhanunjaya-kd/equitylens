@@ -69,7 +69,7 @@ export default function EtfDesk() {
   useEffect(() => { setAsset(groups[0]?.asset || '') }, [kind, groups.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const found = useMemo(() => {
     const w = q.trim().toLowerCase()
-    return w ? (d?.rows || []).filter((x) => `${x.symbol} ${x.asset}`.toLowerCase().includes(w)).sort((a, b) => b.value - a.value).slice(0, 30) : null
+    return w ? (d?.rows || []).filter((x) => `${x.symbol} ${x.asset} ${x.asset_raw || ""}`.toLowerCase().includes(w)).sort((a, b) => b.value - a.value).slice(0, 30) : null
   }, [d, q])
   if (err) return <div className="card t-bad">{err}</div>
   if (!d) return <div className="card small muted">Loading NSE's ETF list…</div>

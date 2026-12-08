@@ -56,6 +56,9 @@ def _get() -> dict:
 
 
 def kind_of(asset: str) -> str:
+    c = canon(asset)
+    if c in ("Liquid / overnight", "Bharat Bond", "Government bonds"):
+        return "debt"
     a = (asset or "").lower()
     if "gold" in a:
         return "gold"
@@ -68,12 +71,37 @@ def kind_of(asset: str) -> str:
     return "equity"
 
 
+AMCS = r"(nippon india|nippon|hdfc|icici prudential|icici|sbi|kotak|axis|mirae asset|mirae|motilal oswal|tata|uti|dsp|aditya birla sun life|absl|" \
+       r"zerodha|groww|bandhan|edelweiss|baroda bnp paribas|bajaj finserv|invesco india|invesco|lic mf|lic|hsbc|quantum|navi|union|angel one|360 one|" \
+       r"shriram|samco|whiteoak|franklin)"
+
+
+def canon(asset: str) -> str:
+    """NSE writes the same underlying many ways ('Gold', 'Tata Gold Exchange Traded Fund', 'Nifty Midcap 150 TRI',
+    'HDFC NIFTY Smallcap 250 ETF'). One name per underlying, so ETFs on the same thing sit together."""
+    a = re.sub(r"\s+", " ", (asset or "").strip().lower())
+    if "gold" in a:
+        return "Gold"
+    if "silver" in a:
+        return "Silver"
+    if re.search(r"1d rate|liquid|overnight|money market", a):
+        return "Liquid / overnight"
+    if "bharat bond" in a:
+        return "Bharat Bond"
+    if re.search(r"government securities|g-?sec|gilt", a):
+        return "Government bonds"
+    a = re.sub(rf"^{AMCS}\b\s*", "", a)
+    a = re.sub(r"\b(exchange traded fund|etf|total return index|tri|index|junior bees|bees|s&p)\b", " ", a)
+    a = re.sub(r"\s+", " ", a).strip(" -")
+    return " ".join(w.upper() if w in ("bse", "psu", "it", "fmcg", "cpse", "nyse", "fang+", "us", "esg", "mnc") else w.capitalize() for w in a.split()) or (asset or "").strip()
+
+
 def parse(j: dict) -> dict:
     nav_date = j.get("navDate")
     rows = []
     for x in j.get("data") or []:
         ltp, prev, nav = _num(x.get("ltP")), _num(x.get("prevClose")), _num(x.get("nav"))
-        rows.append({"symbol": x.get("symbol"), "asset": (x.get("assets") or "").strip(), "kind": kind_of(x.get("assets")),
+        rows.append({"symbol": x.get("symbol"), "asset": canon(x.get("assets")), "asset_raw": (x.get("assets") or "").strip(), "kind": kind_of(x.get("assets")),
                      "price": ltp, "prev": prev, "chg_pct": _num(x.get("per")), "nav": nav,
                      "prem_prev": round((prev / nav - 1) * 100, 2) if prev and nav else None,
                      "prem_now": round((ltp / nav - 1) * 100, 2) if ltp and nav else None,
@@ -81,7 +109,7 @@ def parse(j: dict) -> dict:
                      "hi52": _num(x.get("wkhi")), "lo52": _num(x.get("wklo")),
                      "chg_1y": x.get("perChange365d"), "chg_30d": x.get("perChange30d"),
                      "from_1y": x.get("date365dAgo"), "from_30d": x.get("date30dAgo")})
-    return {"rows": rows, "nav_date": nav_date, "as_of": j.get("timestamp"),
+    return {"rows": rows, "nav_date": nav_date, "close_date": _d(nav_date), "as_of": j.get("timestamp"),
             "market": (j.get("marketStatus") or {}).get("marketStatusMessage"), "built": datetime.now(IST).strftime("%Y-%m-%d %H:%M")}
 
 
@@ -101,25 +129,30 @@ def desk(force: bool = False) -> dict:
 
 
 # ------------------------------------------------------------------ tracking against the index's Total Return Index
-INDEX_OF = [(r"^nifty 50$|^nifty$|^nifty 50 index$", "NIFTY 50"), (r"next 50", "NIFTY NEXT 50"), (r"^nifty bank$|^bank nifty$|^nifty bank index$", "NIFTY BANK"),
-            (r"midcap 150", "NIFTY MIDCAP 150"), (r"smallcap 250", "NIFTY SMALLCAP 250"), (r"^nifty 100$", "NIFTY 100"),
-            (r"^nifty 500$", "NIFTY 500"), (r"^nifty it$", "NIFTY IT"), (r"^nifty private bank$", "NIFTY PRIVATE BANK"),
-            (r"^nifty psu bank$", "NIFTY PSU BANK"), (r"^nifty midcap 50$", "NIFTY MIDCAP 50"), (r"^bse sensex$|^sensex$|s&p bse sensex", None)]
+SPECIAL = {"Nifty": "NIFTY 50", "Nifty 50": "NIFTY 50", "Sensex": None, "BSE Sensex": None}
 
 
 def index_for(asset: str) -> Optional[str]:
-    a = (asset or "").strip().lower()
-    for pat, idx in INDEX_OF:
-        if re.search(pat, a):
-            return idx
-    return None
+    """niftyindices name for an underlying NSE calls 'Nifty …'. BSE indices are not on niftyindices."""
+    c = canon(asset)
+    if c in SPECIAL:
+        return SPECIAL[c]
+    return c.upper() if c.lower().startswith("nifty ") else None
 
 
 def _d(s: str) -> Optional[str]:
     try:
-        return datetime.strptime(s, "%d-%b-%Y").date().isoformat()
+        return datetime.strptime((s or "").strip().title(), "%d-%b-%Y").date().isoformat()
     except (TypeError, ValueError):
         return None
+
+
+def _end(series: list, close_date: Optional[str]):
+    """NSE's 1-year change runs to the previous close (the NAV date); take the series' value on that same day."""
+    if not close_date:
+        return None
+    v = M.value_on_or_before(series, close_date)
+    return v if v and (M._d(close_date) - M._d(v[0])).days <= 3 else None
 
 
 def tracking(asset: str) -> dict:
@@ -138,8 +171,12 @@ def tracking(asset: str) -> dict:
     except Exception as e:  # noqa: BLE001
         return {"status": "unavailable", "reason": f"{idx} TRI did not load ({type(e).__name__})."}
     if not series:
-        return {"status": "unavailable", "reason": f"{idx} TRI did not load."}
-    end = series[-1]
+        res = {"status": "unavailable", "reason": f"niftyindices has no Total Return Index named {idx}."}
+        store.put_company(key, res)
+        return res
+    end = _end(series, lst.get("close_date"))
+    if not end:
+        return {"status": "unavailable", "reason": f"{idx} TRI has no value for NSE's last close ({lst.get('close_date')}) yet."}
     out = []
     for r in rows:
         start = _d(r["from_1y"])
@@ -150,8 +187,8 @@ def tracking(asset: str) -> dict:
         out.append({"symbol": r["symbol"], "etf_1y": round(r["chg_1y"], 2), "tri_1y": round(tri1, 2),
                     "gap": round(r["chg_1y"] - tri1, 2), "from": start, "to": end[0]})
     res = {"status": "ready", "index": f"{idx} TRI", "rows": sorted(out, key=lambda x: -x["gap"]), "built": datetime.now(IST).strftime("%Y-%m-%d %H:%M"),
-           "note": "ETF change is NSE's price change from its 1-year-ago date to the latest close; the index change runs to the TRI's latest day, "
-                   "which can be a day different. A dividend paid by the ETF is not in its price change."}
+           "note": "Both run from NSE's 1-year-ago date to the last close. A dividend paid out by the ETF is not in its price change, "
+                   "so an ETF that paid one looks worse here than it was."}
     store.put_company(key, res)
     return res
 
@@ -179,9 +216,12 @@ def metal(kind: str) -> dict:
             rup.append((d_, it["inr"](p, f[1])))
     if len(rup) < 200:
         return {"status": "unavailable", "reason": "Not enough rupee price history."}
-    end = rup[-1]
+    lst = desk()
+    end = _end(rup, lst.get("close_date"))
+    if not end:
+        return {"status": "unavailable", "reason": f"No world price for NSE's last close ({lst.get('close_date')}) yet."}
     out = []
-    for r in desk().get("rows", []):
+    for r in lst.get("rows", []):
         if r["kind"] != kind or r.get("chg_1y") is None or not r.get("from_1y"):
             continue
         start = _d(r["from_1y"])

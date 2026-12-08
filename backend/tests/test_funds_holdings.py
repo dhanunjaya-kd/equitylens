@@ -505,6 +505,12 @@ def test_etf_parse_premium_and_kinds():
     assert n["prem_prev"] == round((295.1 / 295.8454 - 1) * 100, 2)
     assert n["qty"] == 1000 and n["value"] == 297230
     assert g["prem_prev"] is None and g["nav"] is None
-    assert etfs.index_for("Nifty 50") == "NIFTY 50" and etfs.index_for("Nifty Next 50") == "NIFTY NEXT 50"
+    assert etfs.index_for("Nifty 50") == "NIFTY 50" and etfs.index_for("Nippon India ETF Nifty Next 50 Junior BeES") == "NIFTY NEXT 50"
+    assert etfs.index_for("Nifty Midcap 150 TRI") == "NIFTY MIDCAP 150" and etfs.index_for("HDFC NIFTY Smallcap 250 ETF") == "NIFTY SMALLCAP 250"
+    assert etfs.index_for("Nifty IT TRI") == "NIFTY IT" and etfs.index_for("BSE Insurance Index") is None
+    assert etfs.canon("Tata Gold Exchange Traded Fund") == "Gold" and etfs.canon("Zerodha Nifty 1D Rate Liquid ETF") == "Liquid / overnight"
+    assert etfs.canon("Domestic price of Silver- based on LBMA Silver daily spot fixing price") == "Silver"
+    assert etfs.canon("Nifty India Defence Total Return Index") == "Nifty India Defence"
+    assert out["close_date"] == "2026-12-05"
     assert etfs.index_for("Gold") is None and etfs._d("08-Dec-2025") == "2025-12-08"
     assert etfs.kind_of("Nifty 5 yr Benchmark G-Sec") == "debt" and etfs.kind_of("NASDAQ 100") == "global"
