@@ -49,6 +49,7 @@ const Portfolio = lazy(() => import('./pages/Portfolio'))
 const FundLens = lazy(() => import('./pages/FundLens'))
 const MyFunds = lazy(() => import('./pages/MyFunds'))
 const BondDesk = lazy(() => import('./pages/BondDesk'))
+const FundCompare = lazy(() => import('./pages/FundCompare'))
 const Settings = lazy(() => import('./pages/AI').then((m) => ({ default: m.Settings })))
 
 // Windows has no flag emoji: load a small bundled flag font so the flags show instead of 'IN' / 'US'
@@ -82,6 +83,7 @@ function renderPage(r) {
     r.page === 'funds' ? <FundLens key={r.code || 'home'} code={r.code} /> :
     r.page === 'myfunds' ? <MyFunds /> :
     r.page === 'bonds' ? <BondDesk /> :
+    r.page === 'fundcompare' ? <FundCompare key={r.codes} codes={r.codes} /> :
     r.page === 'settings' ? <Settings tab={r.tab} /> :
     r.page === 'compare' ? <Compare symbols={r.symbols} /> :
     null

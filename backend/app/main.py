@@ -862,6 +862,15 @@ def bonds_desk(force: bool = False):
     return bonds.desk(force)
 
 
+@app.get("/api/funds/compare")
+def funds_compare(codes: str):
+    from .funds import compare, data
+    try:
+        return compare.compare(codes.split(","))
+    except data.FundError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/funds/overlap")
 def funds_overlap(a: str, b: str):
     from .funds import data, portfolios

@@ -16,7 +16,7 @@ function Why({ children }) {
   return <div className="small" style={{ background: 'var(--card2)', borderRadius: 8, padding: '8px 10px', marginTop: 8 }}><b>How to read it:</b> {children}</div>
 }
 
-function Search({ initial = '', onPick = null, label = 'Search any mutual fund — name, fund house or AMFI scheme code', id = 'fund-q' }) {
+export function Search({ initial = '', onPick = null, label = 'Search any mutual fund — name, fund house or AMFI scheme code', id = 'fund-q' }) {
   const [q, setQ] = useState(initial), [rows, setRows] = useState([]), [err, setErr] = useState('')
   useEffect(() => {
     if (q.trim().length < 2) { setRows([]); return undefined }
@@ -92,6 +92,8 @@ function Landing() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10, marginBottom: 12 }}>
         <a className="card" href="#/myfunds" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
           <b>💼 My Funds</b><div className="small muted">Load your CAMS / KFintech statement: your real return on every fund, what it costs you, and the companies you really own across all of them.</div></a>
+        <a className="card" href="#/fundcompare" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
+          <b>⚖️ Compare Funds</b><div className="small muted">Two to four funds on exactly the same dates: growth, returns, falls, how often each came first, costs and stocks in common.</div></a>
         <a className="card" href="#/bonds" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
           <b>🏛️ Bond Desk</b><div className="small muted">T-Bills, government, state and company bonds that trade on NSE, with exact T-Bill yields.</div></a>
       </div>
@@ -607,7 +609,7 @@ function Fund({ code }) {
           {d.benchmark?.name && <span className="chip">Compared with {d.benchmark.name}</span>}
         </div>
         <div className="row" style={{ gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <h2 style={{ margin: '8px 0 2px' }}>{s.name}</h2><WatchButton code={s.code} />
+          <h2 style={{ margin: '8px 0 2px' }}>{s.name}</h2><WatchButton code={s.code} /> <a className="btn ghost small" href={`#/fundcompare/${s.code}`}>Compare with…</a>
         </div>
         <div className="small muted">{s.amc} · AMFI code {s.code}{s.isin ? ` · ISIN ${s.isin}` : ''} · NAV history {day(d.history.from)} to {day(d.history.to)}</div>
         {!d.direct_growth && <div className="small t-warn" style={{ marginTop: 6 }}>This is not a Direct-Growth plan. Search the same fund to open its Direct-Growth plan for the lowest cost.</div>}

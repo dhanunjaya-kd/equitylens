@@ -413,3 +413,26 @@ def test_sector_names_merge_only_plain_matches():
     assert n("Pharmaceuticals and Biotechnology") == "Pharmaceuticals & Biotechnology"
     assert n("Non-Ferrous Metals") == "Non - Ferrous Metals"
     assert n("Oil & Gas") == "Oil & Gas" and n("SOMETHING NEW") == "Something New" and n("") == ""
+
+
+def test_compare_funds_on_common_dates(monkeypatch):
+    from datetime import date, timedelta
+    from app.funds import compare as CP, data as D, portfolios as P
+    def series(start, rate, years):
+        d0 = date.fromisoformat(start)
+        return [((d0 + timedelta(days=i)).isoformat(), 10 * (1 + rate) ** (i / 365.25)) for i in range(0, int(365.25 * years), 1)]
+    navs = {"1": series("2018-01-01", 0.12, 8), "2": series("2019-01-01", 0.08, 7)}
+    rows = {c: {"code": c, "name": f"F{c} - Direct Plan - Growth", "plan": "Direct", "option": "Growth", "amc": "A", "category": "Equity Scheme - Flexi Cap Fund", "nav": 1, "date": navs[c][-1][0]} for c in navs}
+    monkeypatch.setattr(D, "scheme", lambda c: rows.get(c))
+    monkeypatch.setattr(D, "nav_history", lambda c: navs[c])
+    monkeypatch.setattr(D, "ter_for", lambda s: {"direct": 0.6, "regular": 1.5, "month": "2026-10"})
+    monkeypatch.setattr(P, "holdings_for", lambda s, d: {"status": "loading"})
+    out = CP.compare(["1", "2"])
+    assert out["window"]["from"] == "2019-01-01"
+    f1, f2 = out["funds"]
+    assert abs(f1["periods"]["3Y"] - 12) < 0.1 and abs(f2["periods"]["3Y"] - 8) < 0.1 and abs(f1["whole"] - 12) < 0.1
+    assert out["h2h"]["best_pct"]["1"] == 100.0 and abs(out["h2h"]["median"]["2"] - 8) < 0.1
+    assert f1["ter"] == 0.6 and out["holdings_pending"] == ["1", "2"] and out["growth"][0]["1"] == 10000
+    import pytest
+    with pytest.raises(D.FundError):
+        CP.compare(["1"])
