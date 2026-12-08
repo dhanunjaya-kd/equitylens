@@ -321,10 +321,11 @@ RECIPES = {"ppfas": _ppfas, "nippon": _nippon, "invesco": _invesco, "hdfc": _hdf
            "absl": _absl, "uti": _uti, "mirae": _mirae, "dsp": _dsp, "tata": _tata, "motilal": _motilal, "quant": _quant, "franklin": _franklin}
 PER_SCHEME = {"invesco", "hdfc", "mirae", "quant"}
 NOT_USED = {"axis": "Axis MF's file list needs a sign-in token and comes back encrypted, so it is not read.",
-            "kotak": "Kotak MF's website answers automated requests with a CAPTCHA page, and EquityLens never gets around CAPTCHAs."}
+            "kotak": "Kotak MF's website answers automated requests with a CAPTCHA page, and EquityLens never gets around CAPTCHAs.",
+            "bandhan": "Bandhan MF lists its portfolio files only through an encrypted website service, so it is not read."}
 BRANDS = [("ppfas", r"ppfas|parag parikh"), ("nippon", r"nippon"), ("invesco", r"invesco"), ("hdfc", r"^hdfc"), ("sbi", r"^sbi"),
           ("icici", r"icici"), ("absl", r"aditya birla"), ("uti", r"^uti"), ("mirae", r"mirae"), ("dsp", r"^dsp"),
-          ("tata", r"^tata"), ("motilal", r"motilal"), ("quant", r"^quant"), ("franklin", r"franklin"), ("axis", r"^axis"), ("kotak", r"kotak")]
+          ("tata", r"^tata"), ("motilal", r"motilal"), ("quant", r"^quant"), ("franklin", r"franklin"), ("axis", r"^axis"), ("kotak", r"kotak"), ("bandhan", r"bandhan|^idfc")]
 
 
 def house_of(amc: str) -> Optional[str]:

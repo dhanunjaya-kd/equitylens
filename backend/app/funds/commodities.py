@@ -2,6 +2,7 @@
 
   prices      front-month futures on Yahoo Finance: gold and silver (COMEX, US$ per troy ounce), Brent and WTI crude
               (US$ per barrel); USD/INR from Yahoo too. Same daily series the Pre-Market page uses (kept 20 minutes).
+  india       gold and silver: the IBJA benchmark (ibjarates.com), India's own rate incl. import duty, before 3% GST.
   in rupees   international price x USD/INR on the same day:
                 gold   ₹ per 10 g = $/oz x USDINR / 31.1035 x 10
                 silver ₹ per kg   = $/oz x USDINR / 31.1035 x 1000
@@ -81,6 +82,16 @@ def card(it: dict, fx: list) -> dict:
     if rup:
         out.update(inr=round(rup[-1][1], 0), inr_unit=it["inr_unit"], inr_date=rup[-1][0],
                    inr_chg={k: _chg(rup, y) for k, y in (("1M", 1 / 12), ("1Y", 1), ("5Y", 5))})
+    if it["id"] in ("gold", "silver"):
+        try:
+            from . import ibja
+            ind = ibja.card(it["id"], D._today().isoformat())
+            if ind:
+                out["india"] = ind
+                if out.get("inr"):
+                    out["india"]["gap_pct"] = round((ind["price"] / out["inr"] - 1) * 100, 1)
+        except Exception:  # noqa: BLE001
+            pass
     try:
         f = funds_for(it["id"])
     except Exception:  # noqa: BLE001

@@ -24,25 +24,34 @@ function CommodityRow() {
   return (
     <div className="ix-strip" style={{ marginTop: 8 }}>
       {c.cards.map((k) => {
-        const up = (k.day || 0) >= 0
+        const ind = k.india
+        const day = ind ? ind.day : k.day
+        const up = (day || 0) >= 0
+        const spark = ind ? (ind.series || []).map((p) => p[1]) : (k.spark || []).map((p) => p.v)
         return (
           <div key={k.id} className="ix" onClick={() => setTip(tip === k.id ? null : k.id)} title={k.about || ''}>
-            <div className="ix-top"><span className="ix-name">{k.name}</span></div>
-            {k.error ? <div className="small muted">not available</div> : (
+            <div className="ix-top"><span className="ix-name">{k.name}{ind ? ' · India' : ''}</span>{ind && <span className="small muted" style={{ marginLeft: 'auto' }}>IBJA {ind.session}</span>}</div>
+            {k.error && !ind ? <div className="small muted">not available</div> : (
               <div className="ix-row">
                 <div>
-                  <div className="ix-val">{ok(k.inr) ? `₹${num(k.inr)}` : `$${num(k.usd)}`} <span className="small muted" style={{ fontWeight: 400 }}>{ok(k.inr) ? k.inr_unit.replace('₹ ', '') : k.usd_unit}</span></div>
-                  <div className={`ix-chg ${up ? 't-good' : 't-bad'}`}>{up ? '▲' : '▼'} {signed(k.day, 2, '%')} <span className="muted">· ${num(k.usd)} {k.usd_unit}</span></div>
+                  {ind
+                    ? <div className="ix-val">₹{num(ind.price)} <span className="small muted" style={{ fontWeight: 400 }}>{ind.unit.replace('₹ ', '')}</span></div>
+                    : <div className="ix-val">{ok(k.inr) ? `₹${num(k.inr)}` : `$${num(k.usd)}`} <span className="small muted" style={{ fontWeight: 400 }}>{ok(k.inr) ? k.inr_unit.replace('₹ ', '') : k.usd_unit}</span></div>}
+                  <div className={`ix-chg ${up ? 't-good' : 't-bad'}`}>{ok(day) ? <>{up ? '▲' : '▼'} {signed(day, 2, '%')}</> : '—'} <span className="muted">· ${num(k.usd)} {k.usd_unit}</span></div>
                 </div>
-                <Spark data={(k.spark || []).map((p) => p.v)} up={up} />
+                <Spark data={spark} up={up} />
               </div>
             )}
-            {tip === k.id && !k.error && (
+            {tip === k.id && (
               <div className="ix-tip small">
-                <div>1 month {signed(k.inr_chg?.['1M'] ?? k.chg?.['1M'], 1, '%')} · 1 year {signed(k.inr_chg?.['1Y'] ?? k.chg?.['1Y'], 1, '%')} · 5 years {signed(k.inr_chg?.['5Y'] ?? k.chg?.['5Y'], 1, '%')}{k.inr_chg ? ' (in rupees)' : ''}</div>
-                <div>1-year range ${num(k.low52)} – ${num(k.high52)} {k.usd_unit}</div>
+                {ind && <>
+                  <div><b>India price (IBJA 999, {ind.session} rate, {ind.date})</b>: ₹{num(ind.price)} {ind.unit.replace('₹ ', '')}. Includes import duty; add 3% GST{k.id === 'gold' ? ' and making charges for jewellery' : ''}.</div>
+                  {ok(ind.prev) && <div>Previous published rate ₹{num(ind.prev)} ({ind.prev_date}) → {signed(ind.day, 2, '%')}</div>}
+                  {ok(k.inr) && <div>World price in rupees ₹{num(k.inr)} {k.inr_unit.replace('₹ ', '')}{ok(ind.gap_pct) ? ` — India is ${signed(ind.gap_pct, 1, '%')} above it (import duty ~15%${k.id === 'silver' ? ', plus any shortage premium' : ''})` : ''}.</div>}
+                </>}
+                {!k.error && <div>World, 1 month {signed(k.inr_chg?.['1M'] ?? k.chg?.['1M'], 1, '%')} · 1 year {signed(k.inr_chg?.['1Y'] ?? k.chg?.['1Y'], 1, '%')} · 5 years {signed(k.inr_chg?.['5Y'] ?? k.chg?.['5Y'], 1, '%')}{k.inr_chg ? ' (in rupees)' : ''}</div>}
                 <div className="muted">{k.about}</div>
-                <div className="muted">World futures price × USD/INR{c.fx ? ` ${c.fx.rate}` : ''}, before Indian import duty and GST · {k.date}</div>
+                <div className="muted">{ind ? `India: ibjarates.com (read ${ind.read}). ` : ''}World: futures price × USD/INR{c.fx ? ` ${c.fx.rate}` : ''}, before Indian duty and GST · {k.date}</div>
               </div>
             )}
           </div>

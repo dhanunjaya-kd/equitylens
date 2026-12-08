@@ -172,7 +172,8 @@ def test_real_layouts_hdfc_sbi_icici_mirae():
 def test_scheme_matching_and_summary():
     from app.funds import portfolios as P
     assert P.house_of("HDFC Mutual Fund") == "hdfc" and P.house_of("Aditya Birla Sun Life Mutual Fund") == "absl"
-    assert P.house_of("Kotak Mahindra Mutual Fund") == "kotak" and P.house_of("Bandhan Mutual Fund") is None
+    assert P.house_of("Kotak Mahindra Mutual Fund") == "kotak" and P.house_of("Bandhan Mutual Fund") == "bandhan" and "bandhan" in P.NOT_USED
+    assert P.house_of("Bajaj Finserv Mutual Fund") is None
     assert P.match_score("HDFC Flexi Cap Fund - Growth Option - Direct Plan", "HDFC Flexi Cap Fund", "hdfc") == 1.0
     assert P.match_score("Invesco India Midcap Fund - Direct Plan - Growth", "Invesco India Mid Cap Fund", "invesco") == 1.0
     assert P.match_score("HDFC Flexi Cap Fund - Direct Plan", "HDFC Mid Cap Fund", "hdfc") < 0.75
