@@ -205,3 +205,11 @@ if __name__ == "__main__":
     for k, f in sorted(((k, f) for k, f in globals().items() if k.startswith("test_")), key=lambda x: int(x[0].split("_")[1])):
         f()
         print("PASS", k)
+
+
+def teardown_module():
+    """Turn accounts off again, so test files that run after this one see an open app, as they expect."""
+    with accounts._conn() as c:
+        for t in ("sessions", "invites", "user_data", "users"):
+            c.execute(f"DELETE FROM {t}")
+    accounts._on[0] = False

@@ -61,7 +61,8 @@ def test_addresses_and_logs():
     assert access.classify("100.101.5.9") == "tailscale" and access.classify("8.8.8.8") == "public"
     n = TestClient(app).get("/api/network").json()
     assert n["port"] and isinstance(n["addresses"], list) and n["password"] is False
-    logs = Path(os.environ["EQL_DATA_DIR"]) / "logs"
+    from app import config
+    logs = config.DATA_DIR / "logs"            # the folder the app was started with (other test files may change the env later)
     logs.mkdir(exist_ok=True)
     (logs / "equitylens.log").write_text("".join(f"line {i}\n" for i in range(500)))
     j = TestClient(app).get("/api/logs?lines=50").json()
