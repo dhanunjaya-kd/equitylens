@@ -63,7 +63,17 @@ def slim(cas: dict) -> dict:
                             "cas_value": {"date": _iso(val.get("date")), "nav": _f(val.get("nav")), "cost": _f(val.get("cost")),
                                           "value": _f(val.get("value"))},
                             "tx": [t for t in tx if t["d"]]})
-    return {"from": _iso(period.get("from")), "to": _iso(period.get("to")), "cas_type": str(cas.get("cas_type") or ""),
+    to = _iso(period.get("to"))
+    for acc in cas.get("accounts") or []:                     # NSDL / CDSL depository statement: holdings, no transactions
+        for mf in acc.get("mutual_funds") or []:
+            folio = str(mf.get("folio") or "")
+            schemes.append({"name": mf.get("name"), "isin": mf.get("isin"), "amfi": str(mf.get("amfi") or "") or None,
+                            "amc": None, "folio": f"…{folio.replace(' ', '')[-4:]}" if folio else None, "type": mf.get("type"),
+                            "open": None, "units": _f(mf.get("balance")),
+                            "cas_value": {"date": to, "nav": _f(mf.get("nav")), "cost": _f(mf.get("total_cost")), "value": _f(mf.get("value"))},
+                            "tx": []})
+    depository = bool(cas.get("accounts"))
+    return {"from": _iso(period.get("from")), "to": to, "depository": depository, "cas_type": str(cas.get("cas_type") or ""),
             "file_type": str(cas.get("file_type") or ""), "schemes": schemes,
             "warnings": [str(w)[:160] for w in (cas.get("parse_warnings") or [])][:10]}
 
@@ -82,7 +92,7 @@ def read_pdf(content: bytes, password: str) -> dict:
         raise CasError(f"This PDF could not be read as a CAMS/KFintech CAS ({type(e).__name__}: {msg[:140]}).") from e
     out = slim(cas)
     if not out["schemes"]:
-        raise CasError("The statement was read but holds no mutual fund folios. Use the detailed CAS from CAMS or KFintech (a depository CAS from NSDL/CDSL lists funds differently and is not read here yet).")
+        raise CasError("The statement was read but holds no mutual funds.")
     out["loaded"] = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
     store.put_company(KEY, out)
     return out
@@ -153,7 +163,7 @@ def xray(want_lookthrough: bool = True) -> dict:
     funds.sort(key=lambda f: -f["value"])
     tx = M.xirr(sorted(all_flows))
     cost = sum(f["cost"] for f in funds if f["cost"] is not None)
-    out = {"status": "ready", "period": {"from": cas["from"], "to": cas["to"]}, "loaded": cas.get("loaded"), "warnings": cas.get("warnings"),
+    out = {"status": "ready", "period": {"from": cas["from"], "to": cas["to"]}, "depository": cas.get("depository", False), "loaded": cas.get("loaded"), "warnings": cas.get("warnings"),
            "total": round(total, 2), "cost": round(cost, 2), "gain": round(total - cost, 2),
            "xirr": round(tx * 100, 2) if tx is not None else None, "funds": funds, "missing": missing,
            "regular": [f["name"] for f in funds if f["code"] and not f["direct"]]}

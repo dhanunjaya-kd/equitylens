@@ -38,7 +38,7 @@ function Upload({ onDone, again }) {
       <h3>{again ? 'Load a newer statement' : 'Load your mutual fund statement (CAS)'}</h3>
       {!again && <div className="small" style={{ marginBottom: 8 }}>
         Ask for a <b>detailed</b> Consolidated Account Statement at camsonline.com (Investor Services → Mailback → CAS – CAMS + KFintech) or at kfintech.com. Choose
-        "Detailed (includes transactions)", period "Since inception", and set a password. The PDF arrives by e-mail and covers every fund house, including what you bought on Groww, Zerodha or any other app.
+        "Detailed (includes transactions)", period "Since inception", and set a password. The PDF arrives by e-mail and covers every fund house, including what you bought on Groww, Zerodha or any other app. A depository CAS from NSDL or CDSL also works, but has no transactions, so your return can't be worked out from it.
       </div>}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <input ref={file} type="file" accept="application/pdf,.pdf" />
@@ -149,6 +149,7 @@ export default function MyFunds() {
       <div className="card">
         <h2 style={{ margin: '0 0 2px' }}>My Funds</h2>
         <div className="small muted">Statement {day(x.period.from)} to {day(x.period.to)} · loaded {x.loaded} · values at AMFI's latest NAV</div>
+        {x.depository && <div className="small t-warn" style={{ marginTop: 4 }}>This is a depository statement (NSDL / CDSL): it has holdings and cost but no dated transactions, so "your return" (XIRR) is not shown. A detailed CAS from CAMS or KFintech adds it.</div>}
         {x.warnings?.length > 0 && <div className="small t-warn" style={{ marginTop: 4 }}>The statement reader noted: {x.warnings.join(' · ')}</div>}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 12 }}>

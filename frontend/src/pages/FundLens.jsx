@@ -89,6 +89,12 @@ function Landing() {
           {STARTERS.map(([c, n]) => <button key={c} className="btn small" onClick={() => go(`funds/${c}`)}>{n}</button>)}
         </div>
       </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10, marginBottom: 12 }}>
+        <a className="card" href="#/myfunds" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
+          <b>💼 My Funds</b><div className="small muted">Load your CAMS / KFintech statement: your real return on every fund, what it costs you, and the companies you really own across all of them.</div></a>
+        <a className="card" href="#/bonds" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
+          <b>🏛️ Bond Desk</b><div className="small muted">T-Bills, government, state and company bonds that trade on NSE, with exact T-Bill yields.</div></a>
+      </div>
       <FundAlerts />
       <p className="disclaimer">Research aid, not investment advice. Past returns do not guarantee future returns.</p>
     </div>

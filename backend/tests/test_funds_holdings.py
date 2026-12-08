@@ -363,3 +363,17 @@ def test_bond_desk_parsing():
     c = B.parse_corp([{"symbol": "871REC28", "coupr": "8.71", "face_value": "1000", "ltP": "1050.55", "maturity_date": "24-Sep-2028",
                        "bYield": "0", "qtycsv": 4673, "trdValcsv": 4905855.59, "series": "N9"}], date(2026, 12, 7))[0]
     assert c["issuer"] == "REC" and c["current_yield"] == round(87.1 / 1050.55 * 100, 2) and c["nse_yield"] is None and c["maturity"] == "2028-09-24"
+
+
+def test_my_cas_depository_statement(monkeypatch):
+    from app import store
+    from app.funds import data as D, mycas as C, portfolios as P
+    cas = {"statement_period": {"from": "01-Nov-2026", "to": "30-Nov-2026"}, "accounts": [{"name": "CDSL", "mutual_funds": [
+        {"name": "A Flexi Cap Fund - Direct Growth", "isin": "I1", "amfi": None, "balance": 10.0, "nav": 20.0, "value": 200.0, "total_cost": 150.0, "folio": "98765"}]}]}
+    s = C.slim(cas)
+    assert s["depository"] and s["schemes"][0]["units"] == 10.0 and s["schemes"][0]["tx"] == []
+    store.put_company(C.KEY, s)
+    monkeypatch.setattr(D, "master", lambda: {"rows": [{"code": "1", "isin": "I1", "name": "A Flexi Cap Fund - Direct Plan - Growth", "plan": "Direct", "nav": 21.0, "date": "2026-12-05", "category": "Equity Scheme - Flexi Cap Fund", "amc": "A MF"}]})
+    monkeypatch.setattr(D, "ter_for", lambda r: None)
+    x = C.xray(want_lookthrough=False)
+    assert x["depository"] and x["total"] == 210.0 and x["cost"] == 150.0 and x["funds"][0]["xirr"] is None

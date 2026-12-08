@@ -18,7 +18,7 @@ import time
 from datetime import date, datetime
 from typing import Optional
 
-from .. import calendars, store
+from .. import calendars, config, store
 
 IST = calendars.IST
 KEY = "BONDS::cm"
@@ -119,11 +119,33 @@ def issuer_of(sym: str) -> str:
     return m.group(1) if m else sym
 
 
-def fetch() -> dict:
+ALT = "https://www.nseindia.in"      # NSE's site was seen redirecting here (Dec 2026)
+
+
+def _get(kind: str) -> dict:
+    """NSE's usual address first (the app's shared cookie session); if that fails, NSE's .in address with a fresh session."""
     from .. import terminal as T
+    try:
+        return T._nse(PATH, {"type": kind}, f"bonds_{kind}", REFERER)
+    except Exception as first:  # noqa: BLE001
+        import requests
+        s = requests.Session()
+        s.headers.update(calendars._NSE_HEADERS)
+        try:
+            s.get(f"{ALT}/market-data/bonds-traded-in-capital-market", timeout=config.REQUEST_TIMEOUT)
+            r = s.get(f"{ALT}{PATH}", params={"type": kind}, headers={"Referer": f"{ALT}/market-data/bonds-traded-in-capital-market"},
+                      timeout=config.REQUEST_TIMEOUT)
+            if r.status_code == 200 and r.text.lstrip().startswith("{"):
+                return r.json()
+            raise RuntimeError(f"{first}; {ALT} answered HTTP {r.status_code}")
+        except requests.RequestException as e:
+            raise RuntimeError(f"{first}; {ALT} not reachable: {type(e).__name__}") from e
+
+
+def fetch() -> dict:
     today = datetime.now(IST).date()
-    g = T._nse(PATH, {"type": "gsec"}, "bonds_gsec", REFERER)
-    c = T._nse(PATH, {"type": "bonds"}, "bonds_corp", REFERER)
+    g = _get("gsec")
+    c = _get("bonds")
     rows = parse_gsec(g.get("data") or [], today) + parse_corp(c.get("data") or [], today)
     return {"rows": rows, "as_of": g.get("timestamp") or g.get("timeStamp") or c.get("timeStamp"),
             "market": (g.get("marketStatus") or {}).get("marketStatusMessage"), "built": datetime.now(IST).strftime("%Y-%m-%d %H:%M")}
