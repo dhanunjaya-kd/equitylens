@@ -67,7 +67,8 @@ export function SearchBox({ autoFocus, shortcut }) {
   const pick = (s) => { setOpen(false); setQ(''); go(`stock/${encodeURIComponent(s)}`) }
   return (
     <div className="search-box">
-      <input ref={inp} autoFocus={autoFocus} value={q} placeholder={getMarket() === 'US' ? 'Search US stocks — ticker or name' : 'Search NSE/BSE stocks — name or symbol'}
+      <svg className="search-ic" viewBox="0 0 24 24" aria-hidden="true">{I.search}</svg>
+      <input ref={inp} autoFocus={autoFocus} value={q} type="search" name="eql-stock-search" autoComplete="off" autoCorrect="off" spellCheck={false} aria-label="Search stocks" placeholder={getMarket() === 'US' ? 'Search US stocks — ticker or name' : 'Search NSE/BSE stocks — name or symbol'}
         onChange={(e) => setQ(e.target.value)} onFocus={() => res.length && setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 200)}
         onKeyDown={(e) => { if (e.key === 'Enter') { if (res[0]) pick(res[0].symbol); else if (q.trim()) pick(q.trim().toUpperCase()) } }} />
@@ -112,6 +113,11 @@ export function DataTable({ table, last = 0, pctRows = true }) {
 }
 
 const I = {
+  globe: <g fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z" /></g>,
+  cap: <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><path d="M2.5 9 12 4.5 21.5 9 12 13.5z" /><path d="M6.5 11v4.5c1.5 1.6 3.3 2.4 5.5 2.4s4-.8 5.5-2.4V11M21.5 9v5" /></g>,
+  scale: <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round"><path d="M12 4v16M7 20h10M5 7h14" /><path d="M5 7 2.5 13a3 3 0 0 0 5 0zM19 7l-2.5 6a3 3 0 0 0 5 0z" /></g>,
+  layers: <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 3.5 21 8l-9 4.5L3 8z" /><path d="m3 12 9 4.5 9-4.5M3 16l9 4.5 9-4.5" /></g>,
+  wallet: <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M4 7.5h15a1.5 1.5 0 0 1 1.5 1.5v9.5A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5v-12A2 2 0 0 1 5.5 4.5H17v3" /><path d="M20.5 11.5H16a2 2 0 0 0 0 4h4.5z" /></g>,
   rocket: <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15l-3-3c1.5-4 4.5-7 9-8-1 4.5-4 7.5-6 11z" /><path d="M9 12H5l2-3h4M12 15v4l3-2v-4" /><path d="M6.5 17.5c-1 .5-1.5 2-1.5 2s1.5-.5 2-1.5" /></g>,
   term: <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="14" rx="2" /><path d="M7 14l3-3 2 2 4-5M8 21h8" /></g>,
   sun: <g fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round"><path d="M4 18h16M7 18a5 5 0 0 1 10 0M12 8V5M5.6 11.6 3.8 9.8M18.4 11.6l1.8-1.8" /></g>,
@@ -144,17 +150,22 @@ export function Logo({ sym, name = '', size = 28 }) {
 
 // Every page, for the side panel (desktop) and the "More" sheet (phone / tablet): one list, so both show the same pages.
 // Grouped like MarketEdge's side menu; the group order here is the order on screen.
-export const NAV_GROUPS = ['Research', 'Markets', 'Funds & Bonds', 'Trading signals', 'My space', 'Calendar & learn']
+export const NAV_GROUPS = ['Research', 'Markets', 'Trading signals', 'Funds & Bonds', 'Calendar & learn']
 export function navItems(market) {
   return [
-    ['home', '', 'Search', I.search, 'Research'], ['rankings', 'rankings', 'Top Picks', I.rank, 'Research'], ['screener', 'screener', 'Screener', I.filter, 'Research'],
+    // Research: find and judge a company
+    ['rankings', 'rankings', 'Top Picks', I.rank, 'Research'], ['screener', 'screener', 'Screener', I.filter, 'Research'],
     ['compare', 'compare', 'Compare', I.compare, 'Research'], ['ipo', 'ipo', 'IPO research', I.rocket, 'Research'],
+    // Markets: the day, from before the open to the tape
     ['dashboard', 'dashboard', 'Dashboard', I.dash, 'Markets'], ['premarket', 'premarket', 'Pre-market', I.sun, 'Markets'], ['movers', 'movers', 'Market Movers', I.fire, 'Markets'],
-    ['heatmap', 'heatmap', 'Heatmap', I.grid, 'Markets'], ['terminal', 'terminal', 'Terminal', I.term, 'Markets'], ['news', 'news', 'News', I.news, 'Markets'],
-    ['funds', 'funds', 'Fund Lens', I.fund, 'Funds & Bonds'], ['fundleaders', 'fundleaders', 'Category Leaders', I.trophy || I.rank || I.fund, 'Funds & Bonds'], ['fundcompare', 'fundcompare', 'Compare Funds', I.compare || I.fund, 'Funds & Bonds'], ['myfunds', 'myfunds', 'My Funds', I.brief, 'Funds & Bonds'], ['bonds', 'bonds', 'Bond Desk', I.bank, 'Funds & Bonds'], ['etfs', 'etfs', 'ETF Desk', I.grid, 'Funds & Bonds'], ['fundsguide', 'fundsguide', 'How they work', I.book, 'Funds & Bonds'],
+    ['heatmap', 'heatmap', 'Heatmap', I.grid, 'Markets'], ['news', 'news', 'News', I.news, 'Markets'], ['terminal', 'terminal', 'Terminal', I.term, 'Markets'],
+    // Trading signals: next to Markets, since both are about trading
     ['scanners', 'scanners', 'Scanners', I.radar, 'Trading signals'], ['patterns', 'patterns', 'Chart patterns', I.pattern, 'Trading signals'],
-    ['money', 'money', 'Smart Money', I.money, 'Trading signals'], ['fiidii', 'fiidii', 'FII / DII', I.bank, 'Trading signals'],
-    ['watch', 'watch', 'Watchlist', I.star, 'My space'], ['portfolio', 'portfolio', 'My Portfolio', I.brief, 'My space'],
+    ['money', 'money', 'Smart Money', I.money, 'Trading signals'], ['fiidii', 'fiidii', 'FII / DII', I.globe, 'Trading signals'],
+    // Funds & Bonds: learn, find, compare, then the products, then your own
+    ['fundsguide', 'fundsguide', 'How they work', I.cap, 'Funds & Bonds'], ['funds', 'funds', 'Fund Lens', I.fund, 'Funds & Bonds'],
+    ['fundleaders', 'fundleaders', 'Category Leaders', I.trophy || I.rank, 'Funds & Bonds'], ['fundcompare', 'fundcompare', 'Compare Funds', I.scale, 'Funds & Bonds'],
+    ['etfs', 'etfs', 'ETF Desk', I.layers, 'Funds & Bonds'], ['bonds', 'bonds', 'Bond Desk', I.bank, 'Funds & Bonds'], ['myfunds', 'myfunds', 'My Funds', I.wallet, 'Funds & Bonds'],
     ['calendar', 'calendar', 'Calendar', I.cal, 'Calendar & learn'], ['guide', 'guide', 'Beginner guide', I.book, 'Calendar & learn']]
     .filter(([k]) => market !== 'US' || !IN_ONLY.includes(k))
     .map(([k, path, label, icon, group]) => [k, path, market === 'US' && k === 'fiidii' ? 'Institutions' : label, icon, group])
@@ -299,6 +310,8 @@ export function TopActions({ page, theme, onTheme }) {
           : <path fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />}</svg>
       </button>
       {u && <button className={`top-ic av ${page === 'account' ? 'on' : ''}`} title={u.name || u.email || 'My account'} aria-label="My account" onClick={() => go('account')}>{(u.name || u.email || '?').slice(0, 1).toUpperCase()}</button>}
+      <button className={`top-ic ${page === 'watch' ? 'on' : ''}`} title="Watchlist" aria-label="Watchlist" onClick={() => go('watch')}><svg viewBox="0 0 24 24">{I.star}</svg></button>
+      <button className={`top-ic ${page === 'portfolio' ? 'on' : ''}`} title="My Portfolio" aria-label="My Portfolio" onClick={() => go('portfolio')}><svg viewBox="0 0 24 24">{I.brief}</svg></button>
       <button className={`top-ic ${page === 'settings' ? 'on' : ''}`} title="Settings" aria-label="Settings" onClick={() => go('settings')}>
         <svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></g></svg>
       </button>

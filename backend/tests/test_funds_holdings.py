@@ -514,3 +514,17 @@ def test_etf_parse_premium_and_kinds():
     assert out["close_date"] == "2026-12-05"
     assert etfs.index_for("Gold") is None and etfs._d("08-Dec-2025") == "2025-12-08"
     assert etfs.kind_of("Nifty 5 yr Benchmark G-Sec") == "debt" and etfs.kind_of("NASDAQ 100") == "global"
+
+
+def test_etf_one_year_split_and_missing():
+    from app.funds import etfs
+    split = "FACE VALUE SPLIT (SUB-DIVISION) - FROM RS 10/- PER SHARE TO RE 1/- PER SHARE"
+    assert etfs.split_factor(split) == 10
+    assert etfs._one_year({"perChange365d": -89.97, "date365dAgo": "05-Dec-2025", "cAct": split, "xDt": "31-JUL-26"}, "2026-12-07")[0] == 0.3
+    assert etfs._one_year({"perChange365d": -0.31, "date365dAgo": "05-Dec-2025", "cAct": split, "xDt": "19-DEC-19"}, "2026-12-07") == (-0.31, None)
+    assert etfs._one_year({"perChange365d": 0, "date365dAgo": None}, "2026-12-07")[0] is None
+    assert etfs._one_year({"perChange365d": -91.1, "date365dAgo": "05-Dec-2025", "cAct": "-", "xDt": "27-FEB-26"}, "2026-12-07")[0] is None
+    pts, bad = etfs.unsplit([("2026-07-30", 2966.0), ("2026-07-31", 297.0)], 10, "2026-07-31")
+    assert bad is None and pts[0][1] == 296.6
+    assert etfs.unsplit([("2026-07-30", 2966.0), ("2026-07-31", 297.0)], None, None)[1]
+    assert etfs.canon("Mutual Fund - Mirae Asset Nifty Midcap 150") == "Nifty Midcap 150"

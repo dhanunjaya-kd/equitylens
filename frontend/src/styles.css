@@ -89,7 +89,9 @@ input:focus, select:focus { border-color: var(--accent); }
 .more-grid svg { width: 24px; height: 24px; }
 
 .search-box { position: relative; }
-.search-box input { width: 100%; padding: 13px 14px; font-size: 16px; border-radius: 12px; }
+.search-box input { width: 100%; padding: 13px 14px 13px 42px; font-size: 16px; border-radius: 12px; }
+.search-box .search-ic { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+.search-box input[type=search]::-webkit-search-cancel-button { display: none; }
 .suggest { position: absolute; left: 0; right: 0; top: 52px; background: var(--card); border: 1px solid var(--line);
   border-radius: 12px; overflow: hidden; z-index: 40; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .suggest div { padding: 11px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
@@ -252,7 +254,7 @@ html, body { overflow-x: clip; }
   .content { min-width: 0; }
   .topbar { padding: 12px 24px; }
   .topbar-inner { max-width: 2400px; }
-  .topbar .search-box input { padding: 11px 14px; font-size: 15px; }
+  .topbar .search-box input { padding: 11px 14px 11px 40px; font-size: 15px; }
   .wrap { max-width: 2400px; padding: 20px 24px 48px; }
   .tabs { top: 63px; }
   .h-name { font-size: 26px; }

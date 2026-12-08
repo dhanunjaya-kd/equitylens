@@ -874,6 +874,12 @@ def etf_tracking(asset: str):
     return etfs.tracking(asset)
 
 
+@app.get("/api/etfs/history")
+def etf_history(symbol: str):
+    from .funds import etfs
+    return etfs.history(symbol)
+
+
 @app.get("/api/etfs/metal")
 def etf_metal(kind: str = "gold"):
     from .funds import etfs

@@ -37,6 +37,24 @@ def _num(v) -> Optional[float]:
         return None
 
 
+def _get_path(path: str, params: dict, raw: str) -> dict:
+    from .. import terminal as T
+    import requests
+    try:
+        return T._nse(path, params, raw, REFERER)
+    except Exception as first:  # noqa: BLE001
+        s = requests.Session()
+        s.headers.update(calendars._NSE_HEADERS)
+        try:
+            s.get(f"{ALT}/market-data/exchange-traded-funds-etf", timeout=config.REQUEST_TIMEOUT)
+            r = s.get(f"{ALT}{path}", params=params, headers={"Referer": f"{ALT}/market-data/exchange-traded-funds-etf"}, timeout=config.REQUEST_TIMEOUT)
+        except requests.RequestException as e:
+            raise RuntimeError(f"{first}; {ALT} not reachable: {type(e).__name__}") from e
+        if r.status_code == 200 and r.text.lstrip().startswith("{"):
+            return r.json()
+        raise RuntimeError(f"{first}; {ALT} answered HTTP {r.status_code}")
+
+
 def _get() -> dict:
     from .. import terminal as T
     try:
@@ -90,16 +108,47 @@ def canon(asset: str) -> str:
         return "Bharat Bond"
     if re.search(r"government securities|g-?sec|gilt", a):
         return "Government bonds"
+    a = re.sub(r"^mutual fund\s*-\s*", "", a)
+    a = re.sub(r"\(\s*\)", " ", a)
     a = re.sub(rf"^{AMCS}\b\s*", "", a)
     a = re.sub(r"\b(exchange traded fund|etf|total return index|tri|index|junior bees|bees|s&p)\b", " ", a)
     a = re.sub(r"\s+", " ", a).strip(" -")
     return " ".join(w.upper() if w in ("bse", "psu", "it", "fmcg", "cpse", "nyse", "fang+", "us", "esg", "mnc") else w.capitalize() for w in a.split()) or (asset or "").strip()
 
 
+def split_factor(cact: str) -> Optional[float]:
+    """'FACE VALUE SPLIT (SUB-DIVISION) - FROM RS 10/- TO RE 1/-' -> 10 (one old unit became 10)."""
+    m = re.search(r"from\s*rs?e?\.?\s*([\d.]+).*?to\s*rs?e?\.?\s*([\d.]+)", cact or "", re.I)
+    if not m or not re.search(r"split|sub-?division|consolidat", cact or "", re.I):
+        return None
+    a, b = float(m.group(1)), float(m.group(2))
+    return a / b if a and b else None
+
+
+def _one_year(x: dict, close_date: Optional[str]) -> tuple:
+    """NSE's 1-year price change. NSE writes 0 when it has no year-old price (checked: SBINIFTY50 has no date and 0),
+    and does not adjust for unit splits (IVZINNIFTY shows -89.97% after a 10-for-1 split). Returns (change, note)."""
+    c, since = x.get("perChange365d"), _d(x.get("date365dAgo"))
+    if c in (None, "", "-") or not since:
+        return None, None
+    c = float(c)
+    if c == 0:
+        return None, "NSE has no 1-year figure"
+    f, xd = split_factor(x.get("cAct")), _d(x.get("xDt"))
+    if f and xd and since < xd <= (close_date or "9999"):
+        return round(((1 + c / 100) * f - 1) * 100, 2), f"adjusted for a {f:g}-for-1 unit split on {xd}"
+    if c < -60 and xd and xd > since:
+        act = (x.get("cAct") or "").strip(" -")
+        return None, f"not comparable: a corporate action on {xd}" + (f" ({act[:60].lower()})" if act else "")
+    return c, None
+
+
 def parse(j: dict) -> dict:
     nav_date = j.get("navDate")
+    close_date = _d(nav_date)
     rows = []
     for x in j.get("data") or []:
+        c1y, note1y = _one_year(x, close_date)
         ltp, prev, nav = _num(x.get("ltP")), _num(x.get("prevClose")), _num(x.get("nav"))
         rows.append({"symbol": x.get("symbol"), "asset": canon(x.get("assets")), "asset_raw": (x.get("assets") or "").strip(), "kind": kind_of(x.get("assets")),
                      "price": ltp, "prev": prev, "chg_pct": _num(x.get("per")), "nav": nav,
@@ -107,9 +156,10 @@ def parse(j: dict) -> dict:
                      "prem_now": round((ltp / nav - 1) * 100, 2) if ltp and nav else None,
                      "qty": _num(x.get("qty")) or 0, "value": _num(x.get("trdVal")) or 0,
                      "hi52": _num(x.get("wkhi")), "lo52": _num(x.get("wklo")),
-                     "chg_1y": x.get("perChange365d"), "chg_30d": x.get("perChange30d"),
+                     "chg_1y": c1y, "note_1y": note1y, "chg_30d": x.get("perChange30d"),
+                     "split": split_factor(x.get("cAct")), "x_date": _d(x.get("xDt")),
                      "from_1y": x.get("date365dAgo"), "from_30d": x.get("date30dAgo")})
-    return {"rows": rows, "nav_date": nav_date, "close_date": _d(nav_date), "as_of": j.get("timestamp"),
+    return {"rows": rows, "nav_date": nav_date, "close_date": close_date, "as_of": j.get("timestamp"),
             "market": (j.get("marketStatus") or {}).get("marketStatusMessage"), "built": datetime.now(IST).strftime("%Y-%m-%d %H:%M")}
 
 
@@ -141,10 +191,13 @@ def index_for(asset: str) -> Optional[str]:
 
 
 def _d(s: str) -> Optional[str]:
-    try:
-        return datetime.strptime((s or "").strip().title(), "%d-%b-%Y").date().isoformat()
-    except (TypeError, ValueError):
-        return None
+    """'05-Dec-2025' or NSE's ex-date form '31-JUL-26'."""
+    for f in ("%d-%b-%Y", "%d-%b-%y"):
+        try:
+            return datetime.strptime((s or "").strip().title(), f).date().isoformat()
+        except (TypeError, ValueError):
+            continue
+    return None
 
 
 def _end(series: list, close_date: Optional[str]):
@@ -235,5 +288,106 @@ def metal(kind: str) -> dict:
            "world_now": round(end[1], 0), "world_unit": it["inr_unit"], "world_date": end[0],
            "note": f"World price = {it['name']} futures (Yahoo) x USD/INR, before Indian import duty and GST. "
                    "A change in import duty, the rupee's daily timing and the ETF's costs all show up in the gap."}
+    store.put_company(key, res)
+    return res
+
+
+# ------------------------------------------------------------------ one ETF's year, drawn against what it should follow
+HIST = "/api/historicalOR/cm/equity"
+
+
+def closes(symbol: str, start: str, end: str) -> list[tuple[str, float]]:
+    """Daily closes from NSE's own history, asked for 90 days at a time."""
+    out: dict = {}
+    a = datetime.fromisoformat(start).date()
+    z = datetime.fromisoformat(end).date()
+    while a <= z:
+        b = min(a + timedelta(days=89), z)
+        j = _get_path(HIST, {"symbol": symbol, "series": '["EQ"]', "from": a.strftime("%d-%m-%Y"), "to": b.strftime("%d-%m-%Y")}, "etf_hist")
+        for x in j.get("data") or []:
+            d, c = x.get("CH_TIMESTAMP"), _num(x.get("CH_CLOSING_PRICE"))
+            if d and c:
+                out[d[:10]] = c
+        a = b + timedelta(days=1)
+    return sorted(out.items())
+
+
+def unsplit(pts: list, factor: Optional[float], xdate: Optional[str]) -> tuple:
+    """Divide closes before a unit split by its factor so the line is continuous. Any jump left over (over 40% in a
+    day) means an action we could not read, and the line is refused rather than drawn wrong."""
+    if factor and xdate:
+        pts = [(d, v / factor if d < xdate else v) for d, v in pts]
+    for (_, a), (d, b) in zip(pts, pts[1:]):
+        if a and (b / a > 1.4 or b / a < 0.6):
+            return pts, f"price jumps {((b / a) - 1) * 100:+.0f}% on {d}: a unit split or other action NSE's list does not describe"
+    return pts, None
+
+
+def _rebase(pts: list, start: str) -> list:
+    v0 = M.value_on_or_after(pts, start)
+    return [(d, round(v / v0[1] * 100, 2)) for d, v in pts if d >= v0[0]] if v0 else []
+
+
+def history(symbol: str) -> dict:
+    """₹100 put in this ETF a year ago vs ₹100 in what it follows (its index's TRI, or gold/silver in rupees)."""
+    sym = re.sub(r"[^A-Z0-9&\-]", "", (symbol or "").upper())
+    key = f"ETF::hist::{sym}"
+    hit = store.get_company(key)
+    if hit and time.time() - hit[0] < 6 * 3600:
+        return hit[1]
+    lst = desk()
+    row = next((r for r in lst.get("rows", []) if r["symbol"] == sym), None)
+    if not row:
+        return {"status": "unavailable", "reason": f"{sym} is not in NSE's ETF list."}
+    end = lst.get("close_date") or datetime.now(IST).date().isoformat()
+    start = (datetime.fromisoformat(end).date() - timedelta(days=366)).isoformat()
+    try:
+        pts = closes(sym, start, end)
+    except Exception as e:  # noqa: BLE001
+        return {"status": "unavailable", "reason": f"NSE's price history did not load ({str(e)[:120]})."}
+    if len(pts) < 60:
+        return {"status": "unavailable", "reason": f"NSE has only {len(pts)} trading days for {sym} in the last year."}
+    pts, broken = unsplit(pts, row.get("split"), row.get("x_date"))
+    if broken:
+        return {"status": "unavailable", "reason": broken}
+    bench, bname = None, None
+    if row["kind"] in ("gold", "silver"):
+        from . import commodities as C
+        it = next(i for i in C.ITEMS if i["id"] == row["kind"])
+        try:
+            fx = C._series(C.PM.daily("INR=X"))
+            bench = []
+            for d_, p in C._series(C.PM.daily(it["sym"])):
+                f = M.value_on_or_before(fx, d_) if fx else None
+                if f and (M._d(d_) - M._d(f[0])).days <= 5:
+                    bench.append((d_, it["inr"](p, f[1])))
+            bname = f"World {it['name'].lower()} price in ₹"
+        except Exception:  # noqa: BLE001
+            bench = None
+    else:
+        idx = index_for(row["asset_raw"])
+        if idx:
+            try:
+                bench = D.tri(idx) or None
+                bname = f"{idx} TRI"
+            except Exception:  # noqa: BLE001
+                bench = None
+    s0 = pts[0][0]
+    if bench:
+        b0 = M.value_on_or_after(bench, s0)
+        s0 = max(s0, b0[0]) if b0 else s0
+    etf = dict(_rebase(pts, s0))
+    ben = dict(_rebase([p for p in bench if p[0] <= pts[-1][0]], s0)) if bench else {}
+    days = sorted(etf)
+    line = [{"d": d, "etf": etf[d], "bench": ben.get(d) if ben else None} for d in days]
+    # carry the benchmark forward over days it did not trade (world prices keep US holidays)
+    last = None
+    for p in line:
+        if p["bench"] is None:
+            p["bench"] = last
+        last = p["bench"]
+    res = {"status": "ready", "symbol": sym, "asset": row["asset"], "bench_name": bname, "from": days[0], "to": days[-1],
+           "points": line, "split_note": f"Closes before {row['x_date']} divided by {row['split']:g} for the unit split." if row.get("split") and row.get("x_date") and row["x_date"] > days[0] else None,
+           "built": datetime.now(IST).strftime("%Y-%m-%d %H:%M")}
     store.put_company(key, res)
     return res

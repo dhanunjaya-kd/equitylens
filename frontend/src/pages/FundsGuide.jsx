@@ -37,7 +37,7 @@ function Ladder() {
           <div style={{ width: 170, flex: 'none', fontSize: 13 }}><b>{n}</b></div>
           <div style={{ flex: 1, background: 'var(--card2)', borderRadius: 6, height: 22, position: 'relative' }}>
             <div style={{ width: `${w}%`, height: '100%', borderRadius: 6, background: `color-mix(in srgb, var(--good) ${100 - w}%, var(--bad))`, opacity: 0.75 }} />
-            <span className="small" style={{ position: 'absolute', left: 8, top: 3 }}>{s}</span>
+            <span className="small" style={{ position: 'absolute', left: 8, top: 3, color: 'var(--text)', textShadow: '0 0 3px var(--card)' }}>{s}</span>
           </div>
         </div>
       ))}
@@ -109,9 +109,10 @@ export default function FundsGuide() {
 
       <div className="card">
         <h3>Side by side</h3>
-        <div className="tbl-wrap"><table className="tbl">
+        <div className="tbl-wrap"><table className="tbl" style={{ tableLayout: 'fixed', width: '100%', minWidth: 760 }}>
+          <colgroup><col style={{ width: '12%' }} /><col style={{ width: '22%' }} /><col style={{ width: '22%' }} /><col style={{ width: '22%' }} /><col style={{ width: '22%' }} /></colgroup>
           <thead><tr><th style={{ textAlign: 'left' }}></th><th style={{ textAlign: 'left' }}>Mutual fund</th><th style={{ textAlign: 'left' }}>ETF</th><th style={{ textAlign: 'left' }}>Bond</th><th style={{ textAlign: 'left' }}>Bank FD</th></tr></thead>
-          <tbody>{ROWS.map(([k, ...v]) => <tr key={k}><td style={{ textAlign: 'left' }}><b>{k}</b></td>{v.map((x, i) => <td key={i} className="small" style={{ textAlign: 'left', verticalAlign: 'top' }}>{x}</td>)}</tr>)}</tbody>
+          <tbody>{ROWS.map(([k, ...v]) => <tr key={k}><td style={{ textAlign: 'left', verticalAlign: 'top', whiteSpace: 'normal' }}><b>{k}</b></td>{v.map((x, i) => <td key={i} className="small" style={{ textAlign: 'left', verticalAlign: 'top', whiteSpace: 'normal', lineHeight: 1.45 }}>{x}</td>)}</tr>)}</tbody>
         </table></div>
         <div className="small muted" style={{ marginTop: 6 }}>Tax as it stands for FY 2026-27 (rates set in July 2024, unchanged by Budgets 2025 and 2026), plus surcharge and 4% cess. Gold fund-of-funds (not ETFs) need 24 months for the 12.5% rate. DICGC cover as of late 2026. Check current rules before acting.</div>
       </div>
