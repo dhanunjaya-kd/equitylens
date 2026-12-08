@@ -21,7 +21,7 @@ import requests
 from .. import calendars, config, store
 
 KEY = "FUNDS::sourcecheck"
-CHECK_VERSION = 13          # raise when a check changes: the Settings card then runs the check again by itself
+CHECK_VERSION = 14          # raise when a check changes: the Settings card then runs the check again by itself
 IST = calendars.IST
 
 AMFI_NAV_URLS = ("https://portal.amfiindia.com/spages/NAVAll.txt", "https://www.amfiindia.com/spages/NAVAll.txt")
@@ -429,7 +429,7 @@ def _nse_ann(symbol: str) -> list:
 TEST_SCHEMES = {"ppfas": ["Parag Parikh Flexi Cap Fund"], "nippon": ["Nippon India Large Cap Fund"], "invesco": ["Invesco India Midcap Fund"],
                 "hdfc": ["HDFC Flexi Cap Fund"], "sbi": ["SBI Large Cap Fund", "SBI Bluechip Fund"], "icici": ["ICICI Prudential Large Cap Fund"],
                 "absl": ["Aditya Birla Sun Life Large Cap Fund", "Aditya Birla Sun Life Frontline Equity Fund"], "uti": ["UTI Flexi Cap Fund"],
-                "mirae": ["Mirae Asset Large Cap Fund"], "dsp": ["DSP Flexi Cap Fund"], "axis": [], "kotak": []}
+                "mirae": ["Mirae Asset Large Cap Fund"], "dsp": ["DSP Flexi Cap Fund"], "tata": ["Tata Value Fund"], "motilal": ["Motilal Oswal Flexi Cap Fund"], "axis": [], "kotak": []}
 
 
 REFERER_BONDS = "https://www.nseindia.com/market-data/bonds-traded-in-capital-market"

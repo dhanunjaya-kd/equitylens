@@ -29,7 +29,7 @@ import time
 import zipfile
 from datetime import date, datetime
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import requests
 
@@ -154,6 +154,39 @@ def _hdfc(s, months):
     return out
 
 
+def _tata(s, months):
+    """One workbook a month (a sheet per scheme), linked from the portfolio page's own HTML."""
+    r = _req(s, "https://www.tatamutualfund.com/schemes-related/portfolio", headers={"Accept": "text/html"})
+    out, seen = [], set()
+    for m in re.finditer(r"(?:https://www\.tatamutualfund\.com)?/system/files/[^\"'\\ ]*?Monthly%20Portfolio%20as%20on[^\"'\\ ]*?\.xlsx", r.text):
+        u = m.group(0)
+        u = u if u.startswith("http") else "https://www.tatamutualfund.com" + u
+        name = unquote(u.rsplit("/", 1)[-1])
+        mm = _month_of(re.sub(r"(\d+)(st|nd|rd|th)\b", r"\1", name))
+        if mm and u not in seen:
+            seen.add(u)
+            out.append({"month": mm, "url": u, "title": name})
+    return out
+
+
+def _motilal(s, months):
+    """The downloads page's own search API; the monthly file is 'Scheme Portfolio Details <Month> <Year>' (a sheet per
+    scheme). The fortnightly reports hold debt schemes only and are skipped."""
+    base = "https://www.motilaloswalmf.com"
+    j = _req(s, base + "/content/aem-cloud-dept-backend-motilal-oswal/api/search-documents.json",
+             params={"year": "", "category": "month end portfolio", "month": "", "type": "mf"},
+             headers={"Accept": "application/json", "Referer": base + "/downloads/scheme-portfolio-details"}).json()
+    out = []
+    for d in j.get("results") or []:
+        t, path = d.get("title") or "", d.get("path") or ""
+        if not re.search(r"scheme portfolio details", t, re.I) or not path.lower().endswith((".xlsx", ".xls")):
+            continue
+        mm = _month_of(re.sub(r"(?i)^copy of\s+", "", t))
+        if mm:
+            out.append({"month": mm, "url": base + quote(path), "title": t})
+    return out
+
+
 def _sbi(s, months):
     out = []
     for d in months:
@@ -236,13 +269,13 @@ def _dsp(s, months):
 
 
 RECIPES = {"ppfas": _ppfas, "nippon": _nippon, "invesco": _invesco, "hdfc": _hdfc, "sbi": _sbi, "icici": _icici,
-           "absl": _absl, "uti": _uti, "mirae": _mirae, "dsp": _dsp}
+           "absl": _absl, "uti": _uti, "mirae": _mirae, "dsp": _dsp, "tata": _tata, "motilal": _motilal}
 PER_SCHEME = {"invesco", "hdfc", "mirae"}
 NOT_USED = {"axis": "Axis MF's file list needs a sign-in token and comes back encrypted, so it is not read.",
             "kotak": "Kotak MF's website answers automated requests with a CAPTCHA page, and EquityLens never gets around CAPTCHAs."}
 BRANDS = [("ppfas", r"ppfas|parag parikh"), ("nippon", r"nippon"), ("invesco", r"invesco"), ("hdfc", r"^hdfc"), ("sbi", r"^sbi"),
           ("icici", r"icici"), ("absl", r"aditya birla"), ("uti", r"^uti"), ("mirae", r"mirae"), ("dsp", r"^dsp"),
-          ("axis", r"^axis"), ("kotak", r"kotak")]
+          ("tata", r"^tata"), ("motilal", r"motilal"), ("axis", r"^axis"), ("kotak", r"kotak")]
 
 
 def house_of(amc: str) -> Optional[str]:
@@ -275,7 +308,7 @@ def norm_scheme(name: str) -> str:
 def _brand_words(h: str) -> set[str]:
     return {"ppfas": {"parag", "parikh", "ppfas"}, "nippon": {"nippon"}, "invesco": {"invesco"}, "hdfc": {"hdfc"}, "sbi": {"sbi"},
             "icici": {"icici", "prudential"}, "absl": {"aditya", "birla", "sun", "life"}, "uti": {"uti"}, "mirae": {"mirae", "asset"},
-            "dsp": {"dsp"}}.get(h, set())
+            "dsp": {"dsp"}, "tata": {"tata"}, "motilal": {"motilal", "oswal"}}.get(h, set())
 
 
 def match_score(a: str, b: str, house: str = "") -> float:
@@ -524,7 +557,7 @@ def build(scheme: dict, deals: list[dict]) -> dict:
     house = house_of(scheme.get("amc"))
     out = {"house": house, "house_label": house_label(house) if house else scheme.get("amc"), "status": "unavailable"}
     if not house:
-        out["reason"] = "This fund house's monthly portfolio file is not read yet (the 10 largest houses plus PPFAS and Invesco are)."
+        out["reason"] = "This fund house's monthly portfolio file is not read yet (EquityLens reads PPFAS, Nippon, Invesco, HDFC, SBI, ICICI, Aditya Birla, UTI, Mirae, DSP, Tata and Motilal Oswal)."
         return out
     if house in NOT_USED:
         out["reason"] = NOT_USED[house]

@@ -169,7 +169,8 @@ def _scheme_title(rows: list[list], upto: int, sheet: str) -> str:
         if m and len(m.group(1)) > 4:
             return re.sub(r"\.\s*$", "", m.group(1).strip())
     for ln in reversed(lines):
-        if re.match(r"\W*an?\s+(open|close|interval)[\s-]*ended\b", ln, re.I):
+        if re.match(r"\W*an?\s+(open|close|interval)[\s-]*ended\b", ln, re.I) \
+                or re.search(r"^[*•]|^this product|risk-?o-?meter|investors should consult", ln.strip(), re.I):
             continue                                          # the scheme's SEBI description line, not its name (ABSL)
         if re.search(r"\b(fund|plan|etf|fof|scheme)\b", ln, re.I) and not re.search(r"^(portfolio|monthly portfolio statement|\d)", ln, re.I) \
                 and len(ln) < 220 and not re.search(r"mutual fund$", ln.strip(), re.I):
@@ -376,6 +377,10 @@ HOUSES = [
      "pages": ["https://www.miraeassetmf.co.in/downloads/portfolios", "https://www.miraeassetmf.co.in/downloads/statutory-disclosure/portfolios"]},
     {"id": "dsp", "label": "DSP", "amc": "DSP Mutual Fund", "test": r"DSP Flexi ?Cap",
      "pages": ["https://www.dspim.com/mandatory-disclosures/portfolio-disclosures", "https://www.dspim.com/downloads"]},
+    {"id": "tata", "label": "Tata", "amc": "Tata Mutual Fund", "test": r"Tata Value",
+     "pages": ["https://www.tatamutualfund.com/schemes-related/portfolio"]},
+    {"id": "motilal", "label": "Motilal Oswal", "amc": "Motilal Oswal Mutual Fund", "test": r"Motilal Oswal Flexi ?cap",
+     "pages": ["https://www.motilaloswalmf.com/downloads/scheme-portfolio-details"]},
 ]
 
 
