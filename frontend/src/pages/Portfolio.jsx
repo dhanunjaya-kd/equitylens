@@ -4,7 +4,6 @@ import { FnoBadge, Logo, ScoreRing } from '../components/ui'
 import { ago, api, getMarket, go, isDesktop, ok, parseHash, signed } from '../util'
 import { Md } from './AI'
 import Watch from './Watch'
-import PortfolioConnect from './PortfolioConnect'
 import { ScanBadges } from './Scanners'
 
 // money in full (not crores): ₹1,65,714 / $12,340
@@ -183,13 +182,22 @@ export default function Portfolio() {
 
       {tab === 'holdings' && (
         <>
-          <PortfolioConnect brokers={b} keys={keys} mk={mk} onChange={load} />
+          {!(mine.some((k) => k.connected || k.holdings > 0) || file?.holdings > 0) && b && (
+            <div className="card row between wrapflex" style={{ gap: 8 }}>
+              <div className="small">No broker or holdings file is connected yet. Connections are set up once in <b>Settings → Broker</b>; your holdings then show here.</div>
+              <button className="btn small primary" onClick={() => go('settings/broker')}>Connect a broker</button>
+            </div>
+          )}
+          {(mine.some((k) => k.connected || k.error) || file?.holdings > 0) && (
+            <div className="small muted" style={{ margin: '0 0 8px 2px' }}>Connected: {[...mine.filter((k) => k.connected || k.holdings > 0).map((k) => k.name || k.id), ...(file?.holdings > 0 ? ['holdings file'] : [])].join(', ') || '—'}
+              {mine.some((k) => k.error) && <span className="t-bad"> · {mine.filter((k) => k.error).map((k) => k.name || k.id).join(', ')} needs attention</span>} · <a href="#/settings/broker">manage in Settings → Broker</a></div>
+          )}
           <div>
             {x && !x.rows.length && (
               <div className="card empty">
                 <div style={{ fontSize: 34 }}>💼</div>
                 <b>No holdings yet</b>
-                <div className="small muted" style={{ marginTop: 6 }}>Connect a broker or upload a holdings file above. EquityLens then scores every stock you own, flags risks, shows results dates, money flow and scanner signals, and checks how balanced the portfolio is.</div>
+                <div className="small muted" style={{ marginTop: 6 }}>Connect a broker or upload a holdings file in Settings → Broker. EquityLens then scores every stock you own, flags risks, shows results dates, money flow and scanner signals, and checks how balanced the portfolio is.</div>
               </div>
             )}
             {s && (

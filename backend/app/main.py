@@ -1455,7 +1455,7 @@ def brokers_callback(bid: str, request: Request):
                 raise
         return RedirectResponse(f"/#/{page}?connected={bid}")
     except (brokers.BrokerError, KeyError, ValueError) as e:
-        return RedirectResponse(f"/#/{'settings/broker' if brokers._cfg(bid).get('back') == 'settings' else 'portfolio'}?error=" + quote(str(e)[:300]))
+        return RedirectResponse("/#/settings/broker?error=" + quote(str(e)[:300]))     # connections live in Settings → Broker
 
 
 @app.post("/api/brokers/schwab/paste")

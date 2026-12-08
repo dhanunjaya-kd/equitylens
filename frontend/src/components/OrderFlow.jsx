@@ -190,7 +190,7 @@ export function LiveDataCard() {
             <b>{b.name}</b> <span className="small" style={{ color: b.connected ? 'var(--good)' : 'var(--muted)' }}>{b.connected ? '● connected' : b.configured ? 'keys saved' : 'not set up'}</span>
             <div className="row" style={{ gap: 6, marginTop: 6 }}>
               {b.configured ? <button className="btn small primary" onClick={() => connect(b.id)}>{b.connected ? 'Reconnect' : 'Connect'}</button>
-                : <button className="btn small" onClick={() => go('portfolio')}>Set up keys</button>}
+                : <button className="btn small" onClick={() => document.querySelector('.pc')?.scrollIntoView({ behavior: 'smooth' })}>Set up keys</button>}
               {b.connected && <label className="small"><input type="radio" name="ofb" checked={st?.broker === b.id} onChange={() => save({ broker: b.id })} /> use for order flow</label>}
             </div>
             {b.error && <div className="small" style={{ color: 'var(--warn)' }}>{b.error}</div>}
@@ -204,7 +204,7 @@ export function LiveDataCard() {
       </div>
       {st?.status && st.status !== 'off' && <div className="small muted" style={{ marginTop: 8 }}>Feed: {st.status}{st.message ? ` · ${st.message}` : ''}</div>}
       {msg && <div className="small" style={{ color: 'var(--warn)', marginTop: 6 }}>{msg}</div>}
-      <div className="small muted" style={{ marginTop: 8 }}>Keys are set up once on the Portfolio page (the same Fyers / Upstox app works for both).</div>
+      <div className="small muted" style={{ marginTop: 8 }}>Keys are set up once in Your connections above (the same Fyers / Upstox app gives holdings and live data).</div>
     </div>
   )
 }

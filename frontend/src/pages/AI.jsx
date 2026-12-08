@@ -9,10 +9,11 @@ import TelegramCard from '../components/TelegramCard'
 import SecIdentity from '../components/SecIdentity'
 import AppUpdates from '../components/AppUpdates'
 import { LiveDataCard } from '../components/OrderFlow'
+import PortfolioConnect from './PortfolioConnect'
 import { BreakingSoundCard } from '../components/BreakingBar'
 import { useEffect, useRef, useState } from 'react'
 import { Badge } from '../components/ui'
-import { ago, api, go, me, streamSse } from '../util'
+import { ago, api, getMarket, go, me, streamSse } from '../util'
 
 marked.setOptions({ gfm: true, breaks: true })
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -304,7 +305,7 @@ export function Settings({ tab }) {
         <h2 className="set-title">{cur[1]} {cur[2]}</h2>
         {cur[0] === 'appearance' && <><ThemeCentre /><SourcesCard /></>}
         {cur[0] === 'ai' && <AISettings />}
-        {cur[0] === 'broker' && <LiveDataCard />}
+        {cur[0] === 'broker' && <><BrokerConnections /><LiveDataCard /></>}
         {cur[0] === 'scans' && <><Automation /><DataChecks /><FundsSourceCheck /><SecIdentity /></>}
         {cur[0] === 'alerts' && <><BreakingSoundCard />{owner && <TelegramCard />}</>}
         {cur[0] === 'account' && <><AccountsCard />{owner && <><PhoneCard /><SecurityVaultCard /><LogsCard /></>}</>}
@@ -401,6 +402,24 @@ function AISettings() {
           : <div className="small t-good" style={{ marginTop: 8 }}>✓ {test.model} replied "{test.reply}" in {test.seconds}s</div>)}
         <p className="small muted" style={{ marginBottom: 0 }}>Keys are stored only on your laptop (backend/data/ai_settings.json, not in Git) and shown masked here.</p>
       </div>
+    </>
+  )
+}
+
+
+// Settings → Broker: every holdings connection (Zerodha, Upstox, Fyers, Angel One, Dhan, or a file) is set up here;
+// My Portfolio only shows what they bring in.
+function BrokerConnections() {
+  const mk = getMarket()
+  const q = new URLSearchParams((window.location.hash.split('?')[1]) || '')
+  const [b, setB] = useState(null), [keys, setKeys] = useState(null)
+  const [note, setNote] = useState(q.get('connected') ? { ok: `Connected to ${q.get('connected')} — holdings imported. They show in My Portfolio.` } : q.get('error') ? { err: q.get('error') } : null)
+  const load = () => api('/api/brokers').then((r) => { setB(r.brokers); setKeys(r.keys) }).catch(() => setB([]))
+  useEffect(() => { load() }, [mk])
+  return (
+    <>
+      {note && <div className={`card small ${note.err ? 't-bad' : 't-good'}`}>{note.err ? '⚠️ ' : '✓ '}{note.err || note.ok} <span className="muted" style={{ cursor: 'pointer' }} onClick={() => setNote(null)}>✕</span></div>}
+      <PortfolioConnect brokers={b} keys={keys} mk={mk} onChange={load} />
     </>
   )
 }
