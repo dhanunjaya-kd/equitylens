@@ -229,7 +229,8 @@ def handover(tag):
     global draining
     try:
         pause_for_update()
-        subprocess.Popen([sys.executable, str(BACKEND / "desktop_runtime.py"), "switch", tag,
+        own = PACKAGE / "runtime" / "pythonw.exe"         # not the shared runtime: that folder may be refreshed during the switch
+        subprocess.Popen([str(own if own.is_file() else sys.executable), str(BACKEND / "desktop_runtime.py"), "switch", tag,
                           "--parent-pid", str(os.getpid())],
                          cwd=ROOT, close_fds=True)
         set_state("restarting", target=tag)

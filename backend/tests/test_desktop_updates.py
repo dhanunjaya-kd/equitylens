@@ -155,3 +155,35 @@ class GitFolderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SharedRuntime(unittest.TestCase):
+    def _pkg(self, root, tag, req="fastapi\n"):
+        pkg = root / "versions" / tag
+        (pkg / "runtime").mkdir(parents=True)
+        (pkg / "backend").mkdir(parents=True)
+        (pkg / "runtime/pythonw.exe").write_bytes(b"exe")
+        (pkg / "runtime/python313.dll").write_bytes(b"dll")
+        (pkg / "backend/requirements.txt").write_text(req)
+        return pkg
+
+    def test_server_python_keeps_one_path_across_updates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(runtime, "ROOT", root), patch.object(runtime, "SHARED", root / "runtime"):
+                a = runtime.server_python(self._pkg(root, "v1.0.0"))
+                b = runtime.server_python(self._pkg(root, "v1.0.1"))
+                self.assertEqual(a, root / "runtime/pythonw.exe")
+                self.assertEqual(a, b)
+                c = runtime.server_python(self._pkg(root, "v1.0.2", req="fastapi\nreportlab\n"))   # new packages: refreshed
+                self.assertEqual(c, a)
+                self.assertFalse((root / "runtime.new").exists() or (root / "runtime.old").exists())
+
+    def test_prune_keeps_running_and_previous_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for t in ("v1.0.1", "v1.0.2", "v1.0.3"):
+                self._pkg(root, t)
+            with patch.object(runtime, "ROOT", root):
+                runtime.prune({"v1.0.3", "v1.0.2"})
+            self.assertEqual(sorted(p.name for p in (root / "versions").iterdir()), ["v1.0.2", "v1.0.3"])

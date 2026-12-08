@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import re
+import hashlib
+import shutil
 import socket
 import subprocess
 import sys
@@ -58,10 +60,61 @@ def health(port):
         return None
 
 
+SHARED = ROOT / "runtime"          # one fixed place for the server's Python, the same path after every update
+
+
+def _stamp(pkg):
+    h = hashlib.sha256()
+    for f in (pkg / "backend/requirements.txt", pkg / "runtime/python313.dll", pkg / "runtime/pythonw.exe"):
+        try:
+            h.update(f.read_bytes() if f.suffix == ".txt" else str(f.stat().st_size).encode())
+        except OSError:
+            h.update(b"-")
+    return h.hexdigest()[:20]
+
+
+def server_python(pkg):
+    """The server always runs from ROOT/runtime, so Windows Firewall's "Allow" for phones on the same Wi-Fi
+    (which Windows remembers per program path) survives updates. The folder is refreshed only when the Python
+    packages change. Anything going wrong falls back to the release's own copy, exactly as before."""
+    own = pkg / "runtime/pythonw.exe"
+    want = _stamp(pkg)
+    try:
+        if (SHARED / ".eql-runtime").read_text(encoding="utf-8").strip() == want and (SHARED / "pythonw.exe").is_file():
+            return SHARED / "pythonw.exe"
+    except OSError:
+        pass
+    new, old = ROOT / "runtime.new", ROOT / "runtime.old"
+    try:
+        shutil.rmtree(new, ignore_errors=True)
+        shutil.copytree(pkg / "runtime", new)
+        (new / ".eql-runtime").write_text(want, encoding="utf-8")
+        shutil.rmtree(old, ignore_errors=True)
+        if SHARED.exists():
+            SHARED.rename(old)
+        new.rename(SHARED)
+        shutil.rmtree(old, ignore_errors=True)
+        return SHARED / "pythonw.exe"
+    except OSError:
+        shutil.rmtree(new, ignore_errors=True)
+        if not SHARED.exists() and old.exists():
+            with contextlib.suppress(OSError):
+                old.rename(SHARED)
+        return own
+
+
+def prune(keep):
+    """Old releases are ~280 MB each: keep the running one and the one before it (for rollback)."""
+    folder = ROOT / "versions"
+    for d in folder.iterdir() if folder.is_dir() else []:
+        if d.is_dir() and VERSION.fullmatch(d.name) and d.name not in keep:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 def start(tag, port):
     version_key(tag)
     pkg = ROOT / "versions" / tag
-    proc = subprocess.Popen([str(pkg / "runtime/pythonw.exe"), str(pkg / "backend/run.py")],
+    proc = subprocess.Popen([str(server_python(pkg)), str(pkg / "backend/run.py")],
                             cwd=profile(), env=environment(), close_fds=True)
     for _ in range(120):
         if proc.poll() is not None:
@@ -134,6 +187,7 @@ def main():
     parser.add_argument("target", nargs="?")
     parser.add_argument("--parent-pid", type=int)
     args = parser.parse_args()
+    pruned = None
     with launcher_lock():
         tag = (ROOT / "current.txt").read_text(encoding="utf-8-sig").strip()
         version_key(tag)
@@ -144,6 +198,7 @@ def main():
             if args.parent_pid:
                 wait_for_parent(args.parent_pid)
             switch(tag, args.target, port)
+            pruned = (args.target, tag)
         else:
             if health(port) != tag:
                 with socket.socket() as sock:
@@ -152,6 +207,8 @@ def main():
                 start(tag, port)
             if args.action == "open":
                 open_window(port)
+    if pruned:
+        prune(set(pruned))
 
 
 def wait_for_parent(pid):

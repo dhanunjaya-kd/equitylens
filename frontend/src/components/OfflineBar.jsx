@@ -34,7 +34,9 @@ export default function OfflineBar() {
 
 // A page whose code can't be downloaded (offline, never opened before) says so instead of blanking the app.
 export class PageGuard extends React.Component {
-  constructor(p) { super(p); this.state = { err: null } }
+  constructor(p) { super(p); this.state = { err: null }; this.retry = () => { if (this.state.err) window.location.reload() } }
+  componentDidMount() { window.addEventListener('eql-online', this.retry) }
+  componentWillUnmount() { window.removeEventListener('eql-online', this.retry) }
   static getDerivedStateFromError(err) { return { err } }
   render() {
     if (!this.state.err) return this.props.children

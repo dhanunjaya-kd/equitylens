@@ -1566,3 +1566,17 @@ svg g.cd line, svg g.cd rect { stroke: #ef4444; fill: #ef4444; }
 .offline-bar > span:not(.dot) { flex: 1; min-width: 0; }
 .offline-bar .dot { width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; flex: none; }
 .offline-bar.ok { background: color-mix(in srgb, #10b981 14%, var(--card, #fff)); border-color: color-mix(in srgb, #10b981 45%, transparent); justify-content: space-between; }
+
+/* phones: search is a round button in the top bar; tapping it opens a full-width search over the bar */
+@media (max-width: 600px) {
+  .topbar-inner { position: relative; }
+  .topbar .grow { display: flex; justify-content: flex-end; }
+  .topbar .grow .search-box { width: 40px; height: 40px; flex: none; }
+  .topbar .grow .search-box input { width: 40px; height: 40px; padding: 0; border-radius: 12px; color: transparent; caret-color: transparent; cursor: pointer; }
+  .topbar .grow .search-box input::placeholder { color: transparent; }
+  .topbar .grow .search-box .search-ic { left: 11px; }
+  .topbar .grow:focus-within { position: absolute; inset: 0; z-index: 6; background: var(--bg); align-items: center; }
+  .topbar .grow:focus-within .search-box { width: 100%; height: auto; }
+  .topbar .grow:focus-within .search-box input { width: 100%; height: 44px; padding: 11px 14px 11px 40px; color: var(--text); caret-color: auto; cursor: text; }
+  .topbar .grow:focus-within .search-box input::placeholder { color: var(--muted); }
+}

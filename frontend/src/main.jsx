@@ -8,6 +8,7 @@ if (/^index-[\w-]+\.js$/.test(LOADED)) {
     .then((h) => { if (h.ui && h.ui !== LOADED) window.location.reload() }).catch(() => {})
   setInterval(check, 60000)
   window.addEventListener('focus', check)
+  window.addEventListener('eql-online', check)          // back on the PC's network: pick up an update made meanwhile
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check() })
 }
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
