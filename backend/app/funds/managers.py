@@ -119,8 +119,10 @@ def build(s: dict) -> dict:
     runs: dict[str, list] = {m: [] for m in me["managers"]}
     peers = house_funds(s["amc"])
     read, failed = 0, 0
-    for r in peers:
-        k = me if r["isin"] == s.get("isin") else kuvera(r["isin"], max_age=7 * 86400)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=6) as ex:              # one small file per scheme; read six at a time
+        files = list(ex.map(lambda r: me if r["isin"] == s.get("isin") else kuvera(r["isin"], max_age=7 * 86400), peers))
+    for r, k in zip(peers, files):
         if not k:
             failed += 1
             continue

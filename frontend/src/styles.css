@@ -1535,3 +1535,8 @@ svg g.cd line, svg g.cd rect { stroke: #ef4444; fill: #ef4444; }
   .set-nav-item.on { background: var(--card2); border-color: var(--accent); }
   .set-body > .card:last-child { margin-bottom: 0; }
 }
+
+/* Funds & Bonds: plain vs chosen buttons */
+.btn.ghost { background: transparent; }
+.btn.active, .btn[aria-pressed="true"] { background: var(--accent); color: #06121a; border-color: var(--accent); font-weight: 700; }
+.btn.active .muted { color: #06121a; opacity: 0.75; }

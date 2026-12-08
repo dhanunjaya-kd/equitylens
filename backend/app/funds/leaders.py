@@ -41,10 +41,17 @@ def categories() -> list[dict]:
     return sorted(({"category": c, "funds": k} for c, k in n.items() if k >= 2), key=lambda x: x["category"])
 
 
-def members(category: str) -> list[dict]:
+def members(category: str, match: str = "") -> list[dict]:
     rows = D.master()["rows"]
     recent = (D._today() - timedelta(days=15)).isoformat()
-    return [r for r in rows if r.get("category") == category and is_direct_growth(r) and r["date"] >= recent]
+    out = [r for r in rows if r.get("category") == category and is_direct_growth(r) and r["date"] >= recent]
+    if match:                                                  # e.g. index funds: only those on the same index
+        try:
+            rx = re.compile(match, re.I)
+        except re.error:
+            rx = re.compile(re.escape(match), re.I)
+        out = [r for r in out if rx.search(r["name"])]
+    return out
 
 
 def rank_over_time(navs: dict[str, list], end: str, years: int = 3, weeks: int = 156) -> dict[str, dict]:
@@ -84,8 +91,8 @@ def _one(r: dict) -> tuple[str, Optional[list], Optional[str]]:
         return r["code"], None, type(e).__name__
 
 
-def build(category: str, progress: dict) -> dict:
-    mem = members(category)
+def build(category: str, progress: dict, match: str = "") -> dict:
+    mem = members(category, match)
     if len(mem) < 2:
         return {"status": "unavailable", "reason": "Fewer than two Direct-Growth funds are priced in this category."}
     progress.update(total=len(mem), done=0)
@@ -133,27 +140,28 @@ def build(category: str, progress: dict) -> dict:
             "bench": f"{bidx} TRI" if bidx and bench else None, "ranked": sum(1 for x in rows if x["rank"] and not x["rank"].get("short"))}
 
 
-def leaders(category: str) -> dict:
-    key = f"FUNDS::leaders::{category}"
+def leaders(category: str, match: str = "") -> dict:
+    key = f"FUNDS::leaders::{category}" + (f"::{match}" if match else "")
+    job_key = key
     hit = store.get_company(key)
     if hit and hit[1].get("v") == VIEW_V and time.time() - hit[0] < (86400 if hit[1].get("status") == "ready" else 1800):
         return hit[1]
     with _lock:
-        job = _jobs.get(category)
+        job = _jobs.get(job_key)
         if job and job.get("running"):
             return {"status": "loading", **job["progress"]}
         prog = {"total": 0, "done": 0}
-        _jobs[category] = {"running": True, "progress": prog}
+        _jobs[job_key] = {"running": True, "progress": prog}
 
     def work():
         try:
-            res = build(category, prog)
+            res = build(category, prog, match)
         except Exception as e:  # noqa: BLE001
             res = {"status": "unavailable", "reason": f"{type(e).__name__}: {str(e)[:160]}"}
         res["built"] = datetime.now(IST).strftime("%Y-%m-%d %H:%M")
         res["v"] = VIEW_V
         store.put_company(key, res)
-        _jobs[category] = {"running": False, "progress": prog}
+        _jobs[job_key] = {"running": False, "progress": prog}
 
     threading.Thread(target=work, name="fund-leaders", daemon=True).start()
     return {"status": "loading", **prog}

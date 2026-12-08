@@ -175,8 +175,9 @@ def _scheme_title(rows: list[list], upto: int, sheet: str) -> str:
         if re.search(r"\b(fund|plan|etf|fof|scheme)\b", ln, re.I) and not re.search(r"^(portfolio|monthly portfolio statement|\d)", ln, re.I) \
                 and len(ln) < 220 and not re.search(r"mutual fund$", ln.strip(), re.I):
             ln = re.sub(r"^[A-Z]{2,6}\d{2,4}\s+", "", ln)          # a fund house's internal code in front: "RLMF112 …"
-            if sheet and len(sheet) >= 3:
-                ln = re.sub(rf"^{re.escape(sheet)}\s+", "", ln, flags=re.I)  # the sheet's own code in front (ABSL "BSLFEF …")
+            code = (sheet or "").split("›")[-1].strip()          # a zip member's sheet comes as "file.xls › CODE"
+            if len(code) >= 3:
+                ln = re.sub(rf"^{re.escape(code)}\s+", "", ln, flags=re.I)  # the sheet's own code in front (ABSL "BSLFEF …")
             ln = re.sub(r"\s+[A-Z]{2,4}\d{2,4}(\s+\d{4,6})?\s*$", "", ln)  # … or behind: "… Fund MI002 46326"
             return re.sub(r"\s*\(an open.*$", "", ln, flags=re.I).strip()
     return sheet

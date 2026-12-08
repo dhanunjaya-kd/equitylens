@@ -536,9 +536,13 @@ def label_check(category: str, mix: dict, n_stocks: int) -> Optional[dict]:
             for k, need, label in rules:
                 v = mix.get(k, 0.0)
                 ok = True if v >= need else None if (k != "equity" and v + unranked >= need) else False
-                checks.append({"what": f"{label} at least {need}% of the fund", "need": need, "actual": round(v, 1), "ok": ok,
-                               "note": (f"{unranked:.1f}% is in companies not on AMFI's last list (mostly listed since it came out); "
-                                        "SEBI sizes those by market value, so this cannot be settled from the list alone") if ok is None else None})
+                note = (f"{unranked:.1f}% is in companies not on AMFI's last list (mostly listed since it came out); "
+                        "SEBI sizes those by market value, so this cannot be settled from the list alone") if ok is None else None
+                if ok is False and need - v < 1.0:
+                    # within a point: SEBI measures against total assets and the fund may rebalance mid-month
+                    ok, note = None, (f"{v:.1f}% is within one point of the {need}% line. SEBI measures against total assets, not the "
+                                      "net assets in this file, so a gap this small cannot be called a breach from the file alone")
+                checks.append({"what": f"{label} at least {need}% of the fund", "need": need, "actual": round(v, 1), "ok": ok, "note": note})
             if re.search(r"focused", c):
                 checks.append({"what": "At most 30 stocks", "need": 30, "actual": n_stocks, "ok": n_stocks <= 30})
             oks = [x["ok"] for x in checks]
@@ -677,8 +681,8 @@ def summarise(scheme: dict, cur: dict, prev: Optional[dict], cur_month: str, pre
 
 # ------------------------------------------------------------------ background loading (the page asks, then polls)
 _jobs: dict[str, dict] = {}
-PARSE_V = 3         # bump when the file reader changes, so files read by an older reader are read again
-VIEW_V = 5          # bump when the fund-page view changes, so saved views are worked out again
+PARSE_V = 4         # bump when the file reader changes, so files read by an older reader are read again
+VIEW_V = 6          # bump when the fund-page view changes, so saved views are worked out again
 
 
 def holdings_for(scheme: dict, deals: list[dict]) -> dict:

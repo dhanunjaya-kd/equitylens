@@ -875,9 +875,11 @@ def funds_categories():
 
 
 @app.get("/api/funds/leaders")
-def funds_leaders(category: str):
+def funds_leaders(category: str, match: str = ""):
     from .funds import leaders
-    return leaders.leaders(category)
+    if len(match) > 60:
+        raise HTTPException(400, "match too long")
+    return leaders.leaders(category, match)
 
 
 @app.get("/api/funds/compare")

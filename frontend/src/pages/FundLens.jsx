@@ -78,30 +78,34 @@ const TOP_TABS = [
   ['Flexi Cap', 'Equity Scheme - Flexi Cap Fund'], ['Large Cap', 'Equity Scheme - Large Cap Fund'], ['Mid Cap', 'Equity Scheme - Mid Cap Fund'],
   ['Small Cap', 'Equity Scheme - Small Cap Fund'], ['Large & Mid', 'Equity Scheme - Large & Mid Cap Fund'], ['Multi Cap', 'Equity Scheme - Multi Cap Fund'],
   ['ELSS (tax saver)', 'Equity Scheme - ELSS'], ['Focused', 'Equity Scheme - Focused Fund'], ['Value', 'Equity Scheme - Value Fund'],
-  ['Aggressive Hybrid', 'Hybrid Scheme - Aggressive Hybrid Fund'], ['Index Funds', 'Other Scheme - Index Funds'],
+  ['Aggressive Hybrid', 'Hybrid Scheme - Aggressive Hybrid Fund'],
+  // index funds are compared only with funds on the same index: a NASDAQ fund and a gilt index fund are not rivals
+  ['Nifty 50 Index', 'Other Scheme - Index Funds', '^(?!.*(next|equal|value|quality|alpha|momentum|low vol|200|500)).*nifty 50 index'],
+  ['Nifty Next 50 Index', 'Other Scheme - Index Funds', 'nifty next 50 index'],
 ]
 
 function TopFunds() {
   const [tab, setTab] = useState(0), [d, setD] = useState(null), [err, setErr] = useState('')
-  const cat = TOP_TABS[tab][1]
+  const cat = TOP_TABS[tab][1], match = TOP_TABS[tab][2] || ''
   useEffect(() => {
     let alive = true, t = null
-    const load = () => api(`/api/funds/leaders?category=${encodeURIComponent(cat)}`).then((r) => {
+    const load = () => api(`/api/funds/leaders?category=${encodeURIComponent(cat)}${match ? `&match=${encodeURIComponent(match)}` : ''}`).then((r) => {
       if (!alive) return
       setD(r); setErr('')
       if (r.status === 'loading') t = setTimeout(load, 3000)
     }).catch((e) => alive && setErr(e.message))
     setD(null); load()
     return () => { alive = false; clearTimeout(t) }
-  }, [cat])
+  }, [cat, match])
   const top = d?.status === 'ready'
     ? d.funds.filter((f) => f.rank && !f.rank.short).sort((a, b) => b.rank.median_rank - a.rank.median_rank || (b.rank.top_q - a.rank.top_q)).slice(0, 5) : []
   return (
     <div className="card">
-      <h3 style={{ marginBottom: 2 }}>Top funds by category</h3>
+      <h3 style={{ marginBottom: 2 }}>Top funds by category · <span style={{ color: 'var(--accent)' }}>{TOP_TABS[tab][0]}</span></h3>
       <div className="small muted" style={{ marginBottom: 8 }}>The five steadiest Direct-Growth funds in each category over the last three years — ranked every week, not on one lucky date. Click a fund for its full page.</div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-        {TOP_TABS.map(([label], i) => <button key={label} className={`btn small ${i === tab ? '' : 'ghost'}`} onClick={() => setTab(i)}>{label}</button>)}
+        {TOP_TABS.map(([label], i) => <button key={label} className="btn small" aria-pressed={i === tab} onClick={() => setTab(i)}
+          style={i === tab ? { background: 'var(--accent)', color: '#06121a', borderColor: 'var(--accent)', fontWeight: 700 } : { opacity: 0.8 }}>{label}</button>)}
       </div>
       {err && <div className="small t-bad">{err}</div>}
       {!err && (!d || d.status === 'loading') && <div className="small muted">Ranking every {TOP_TABS[tab][0]} fund on its daily NAVs… {d?.total ? `${d.done} of ${d.total}` : ''} (first time about a minute; then kept for a day)</div>}
@@ -120,7 +124,7 @@ function TopFunds() {
             </tr>))}</tbody>
         </table></div>
       ) : <div className="small muted">No fund in this category has three years of history yet.</div>)}
-      {d?.status === 'ready' && <div className="small" style={{ marginTop: 6 }}><a href={`#/fundleaders/${encodeURIComponent(cat)}`}>See all {d.funds.length} {TOP_TABS[tab][0]} funds →</a> <span className="muted">· returns to {d.end}</span></div>}
+      {d?.status === 'ready' && <div className="small" style={{ marginTop: 6 }}>{match ? <span className="muted">{d.funds.length} {TOP_TABS[tab][0]} funds compared with each other only — for an index fund, lower cost and steadier tracking matter most</span> : <a href={`#/fundleaders/${encodeURIComponent(cat)}`}>See all {d.funds.length} {TOP_TABS[tab][0]} funds →</a>} <span className="muted">· returns to {d.end}</span></div>}
       <Why>Every week of the last three years each fund's 3-year return is ranked against the rest of its category (100 = best). The list sorts by the typical rank, so a fund that was near the top most weeks beats one that is only top today. A high rank is a strong past record, not a promise; check the fall it took and its cost too.</Why>
     </div>
   )
@@ -225,7 +229,7 @@ function Growth({ d }) {
         </LineChart>
       </ResponsiveContainer>
       {last && <div className="small">Today: <b>{rupees(last.fund)}</b> in this fund{last.bench ? <> vs <b>{rupees(last.bench)}</b> in {d.benchmark.name}</> : null}.</div>}
-      <Why>if the coloured line ends above the grey one, the fund earned more than simply holding the index (dividends included, because a Total Return Index is used).</Why>
+      <Why>{d.benchmark?.name ? 'if the coloured line ends above the grey one, the fund earned more than simply holding the index (dividends included, because a Total Return Index is used).' : 'the line shows what ₹10,000 put in on the first day would be worth on each later day, costs already taken out. No NSE index is matched to this category, so there is no index line to compare with.'}</Why>
     </div>
   )
 }
@@ -279,7 +283,7 @@ function Rolling({ d }) {
               {d.benchmark?.name && <Line isAnimationActive={false} type="monotone" dataKey="bench" name={d.benchmark.name} stroke="var(--muted)" strokeDasharray="5 4" dot={false} />}
             </LineChart>
           </ResponsiveContainer>
-          <Why>each point is what someone who invested {y} years before that date earned a year. A fund that stays above the grey line most of the time is reliably better, not just lucky on today's date.</Why>
+          <Why>each point is what someone who invested {y} years before that date earned a year.{d.benchmark?.name ? " A fund that stays above the grey line most of the time is reliably better, not just lucky on today's date." : ' A narrow band means the result did not depend much on when you started.'}</Why>
         </>
       ) : <div className="small muted">Not enough history yet for {y}-year periods.</div>}
     </div>
@@ -456,7 +460,9 @@ function Holdings({ h, err, d }) {
           <Fact k="Stocks held" v={num(h.counts.stocks)} sub={h.counts.foreign ? `${h.counts.foreign} of them outside India` : null} />
           <Fact k="In shares" v={`${h.totals.equity.toFixed(1)}%`} sub={`rest ${h.totals.other.toFixed(1)}%: cash, debt, others`} />
           <Fact k="Top 10 together" v={`${h.top10_pct.toFixed(1)}%`} sub={h.top10_pct > 60 ? 'concentrated' : h.top10_pct < 35 ? 'widely spread' : 'moderate'} />
-          <Fact k="Large / Mid / Small" v={h.cap_source ? `${(mix.large || 0).toFixed(0)} / ${(mix.mid || 0).toFixed(0)} / ${(mix.small || 0).toFixed(0)}` : '—'} sub={h.cap_source ? '% of the fund' : 'AMFI list not loaded'} />
+          {(mix.foreign || 0) > 50
+            ? <Fact k="Foreign shares" v={`${(mix.foreign || 0).toFixed(1)}%`} sub="outside AMFI's Indian large / mid / small list" />
+            : <Fact k="Large / Mid / Small" v={h.cap_source ? `${(mix.large || 0).toFixed(0)} / ${(mix.mid || 0).toFixed(0)} / ${(mix.small || 0).toFixed(0)}` : '—'} sub={h.cap_source ? `% of the fund${(mix.foreign || 0) >= 1 ? ` · foreign ${(mix.foreign || 0).toFixed(1)}%` : ''}` : 'AMFI list not loaded'} />}
         </div>
         <div className="row" style={{ gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div style={{ flex: '2 1 460px', minWidth: 0 }}>
@@ -547,7 +553,7 @@ function LabelCheck({ h, d }) {
   const l = h.label
   return (
     <div className="card">
-      <h3>Label Check — is it really a {d.scheme.category?.split('-').pop()?.trim() || 'fund of its kind'}?</h3>
+      <h3>Label Check — is it really {(() => { const c = (d.scheme.category?.split('-').pop()?.trim() || 'fund of its kind').replace(/Funds$/, 'Fund'); return `${/^[AEIOU]/i.test(c) ? 'an' : 'a'} ${c}` })()}?</h3>
       {!l ? <div className="small muted">SEBI's rule for this category is not a share-size rule, so there is nothing to check here.</div> : (
         <>
           <div className={l.ok ? 't-good' : l.ok === false ? 't-bad' : ''} style={{ fontWeight: 600 }}>{l.ok ? 'Meets SEBI’s rule for its category' : l.ok === false ? 'Below SEBI’s rule for its category this month' : 'Cannot be settled from AMFI’s list alone (see the note)'}</div>

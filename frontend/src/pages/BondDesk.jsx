@@ -86,7 +86,7 @@ export default function BondDesk() {
       )}
       <div className="card">
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-          {TABS.map(([k, label]) => <button key={k} className={`btn ${tab === k ? '' : 'ghost'}`} onClick={() => setTab(k)}>{label} <span className="small muted">({counts[k]} traded)</span></button>)}
+          {TABS.map(([k, label]) => <button key={k} className={`btn ${tab === k ? 'active' : 'ghost'}`} onClick={() => setTab(k)}>{label} <span className="small muted">({counts[k]} traded)</span></button>)}
         </div>
         <div className="small" style={{ marginBottom: 8 }}>{info[2]}</div>
         <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>

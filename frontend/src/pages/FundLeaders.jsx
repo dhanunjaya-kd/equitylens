@@ -68,6 +68,7 @@ export default function FundLeaders({ category: initial = '' }) {
             <h3 style={{ margin: 0 }}>{shortCat(d.category)} — {d.funds.length} funds, returns to {day(d.end)}</h3>
             {pick.length >= 2 && <button className="btn" onClick={() => go(`fundcompare/${pick.join(',')}`)}>Compare {pick.length} picked</button>}
           </div>
+          {/index|etf|fund of funds|fof/i.test(d.category) && <div className="small t-warn" style={{ marginTop: 4 }}>This category mixes funds on different indices and assets (for example NASDAQ, Nifty 50, gilt or gold), so a high rank here mostly shows which market did best, not which fund is better. Compare index funds only with others on the same index.</div>}
           <div className="tbl-wrap" style={{ marginTop: 6 }}>
             <table className="tbl">
               <thead><tr><th></th><th style={{ textAlign: 'left' }}>Fund</th>
