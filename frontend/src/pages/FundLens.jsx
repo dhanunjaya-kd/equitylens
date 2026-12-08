@@ -74,7 +74,7 @@ function WatchButton({ code }) {
   return <button className={`btn small ${on ? '' : 'primary'}`} disabled={busy} onClick={flip}>{on ? '🔔 Watching · stop' : '🔔 Watch this fund'}</button>
 }
 
-const TOP_TABS = [
+export const TOP_TABS = [
   ['Flexi Cap', 'Equity Scheme - Flexi Cap Fund'], ['Large Cap', 'Equity Scheme - Large Cap Fund'], ['Mid Cap', 'Equity Scheme - Mid Cap Fund'],
   ['Small Cap', 'Equity Scheme - Small Cap Fund'], ['Large & Mid', 'Equity Scheme - Large & Mid Cap Fund'], ['Multi Cap', 'Equity Scheme - Multi Cap Fund'],
   ['ELSS (tax saver)', 'Equity Scheme - ELSS'], ['Focused', 'Equity Scheme - Focused Fund'], ['Value', 'Equity Scheme - Value Fund'],

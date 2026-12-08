@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, go, num, ok, pct } from '../util'
-import { Search } from './FundLens'
+import { Search, TOP_TABS } from './FundLens'
 
 // Funds & Bonds → Compare Funds. 2–4 funds on exactly the same dates: the window all of them have NAVs for.
 const TIP = { background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }
@@ -23,6 +23,56 @@ function Row({ label, vals, fmt = (v) => pct(v), high = true, sub }) {
   return (
     <tr><td style={{ textAlign: 'left' }}>{label}{sub && <div className="small muted">{sub}</div>}</td>
       {vals.map((v, i) => <td key={i} style={ok(v) && v === b ? { fontWeight: 700, color: 'var(--good)' } : null}>{ok(v) ? fmt(v) : '—'}</td>)}</tr>
+  )
+}
+
+// Ready-made comparisons: the steadiest funds in a category (Category Leaders' weekly ranking over 3 years),
+// so a blank page is never the starting point.
+function QuickPicks({ codes, onAdd, onSet }) {
+  const [tab, setTab] = useState(0), [d, setD] = useState(null), [err, setErr] = useState('')
+  const cat = TOP_TABS[tab][1], match = TOP_TABS[tab][2] || ''
+  useEffect(() => {
+    let alive = true, t = null
+    const load = () => api(`/api/funds/leaders?category=${encodeURIComponent(cat)}${match ? `&match=${encodeURIComponent(match)}` : ''}`).then((r) => {
+      if (!alive) return
+      setD(r); setErr('')
+      if (r.status === 'loading') t = setTimeout(load, 3000)
+    }).catch((e) => alive && setErr(e.message))
+    setD(null); load()
+    return () => { alive = false; clearTimeout(t) }
+  }, [cat, match])
+  const top = d?.status === 'ready'
+    ? d.funds.filter((f) => f.rank && !f.rank.short).sort((a, b) => b.rank.median_rank - a.rank.median_rank || (b.rank.top_q - a.rank.top_q)).slice(0, 6) : []
+  return (
+    <div className="card">
+      <h3 style={{ marginBottom: 2 }}>Quick compare</h3>
+      <div className="small muted" style={{ marginBottom: 8 }}>Pick a category: its steadiest Direct-Growth funds over three years (ranked every week) are ready to compare. Add any one, or compare the top three in one click.</div>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+        {TOP_TABS.map(([label], i) => <button key={label} className={`btn ghost small${i === tab ? ' active' : ''}`} onClick={() => setTab(i)}>{label}</button>)}
+      </div>
+      {err && <div className="small t-bad">{err}</div>}
+      {!err && (!d || d.status === 'loading') && <div className="small muted">Ranking every {TOP_TABS[tab][0]} fund… {d?.total ? `${d.done} of ${d.total}` : ''} (first time about a minute; then kept for a day)</div>}
+      {d?.status === 'unavailable' && <div className="small muted">Not available: {d.reason}</div>}
+      {top.length > 0 && (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 8 }}>
+            {top.map((f, i) => {
+              const inn = codes.includes(f.code)
+              return (
+                <div key={f.code} className="card" style={{ margin: 0, padding: '10px 12px', borderColor: inn ? 'var(--accent)' : undefined }}>
+                  <div className="row" style={{ justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
+                    <div><span className="muted small">#{i + 1}</span> <b style={{ fontSize: 13 }}>{short(f.name)}</b></div>
+                    <button className={`btn small${inn ? ' active' : ''}`} disabled={inn || codes.length >= 4} onClick={() => onAdd(f)}>{inn ? 'Added' : '+ Add'}</button>
+                  </div>
+                  <div className="small muted" style={{ marginTop: 4 }}>3 yrs {ok(f.periods?.['3Y']) ? pct(f.periods['3Y']) : '—'} a yr · 5 yrs {ok(f.periods?.['5Y']) ? pct(f.periods['5Y']) : '—'} a yr · cost {ok(f.ter) ? `${f.ter.toFixed(2)}%` : '—'}</div>
+                </div>
+              )
+            })}
+          </div>
+          {top.length >= 2 && <button className="btn" style={{ marginTop: 10 }} onClick={() => onSet(top.slice(0, 3).map((f) => f.code))}>Compare the top {Math.min(3, top.length)} {TOP_TABS[tab][0]} funds</button>}
+        </>
+      )}
+    </div>
   )
 }
 
@@ -50,6 +100,7 @@ export default function FundCompare({ codes: initial = '' }) {
         {codes.length < 4 && <Search id="cmp-q" label={codes.length ? 'Add another fund (up to 4)' : 'Pick the first fund'} onPick={add} />}
         {codes.length < 2 && <div className="small muted" style={{ marginTop: 6 }}>Pick at least two funds. Compare the same plan type (Direct with Direct) for a fair result.</div>}
       </div>
+      {codes.length < 4 && <QuickPicks codes={codes} onAdd={add} onSet={setCodes} />}
       {err && <div className="card t-bad">{err}</div>}
       {busy && <div className="card small muted">Working it out from each fund's daily NAVs…</div>}
       {d && !busy && (

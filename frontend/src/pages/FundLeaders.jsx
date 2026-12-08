@@ -3,7 +3,10 @@ import { api, go, num, ok, pct } from '../util'
 
 // Funds & Bonds → Category Leaders. Every Direct-Growth fund in one SEBI category, on the same dates.
 const day = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
-const shortCat = (c) => (c || '').replace(/^.*?-\s*/, '')
+// AMFI's file sometimes arrives with a curly apostrophe read as three Latin-1 characters ("Childrenâs"); undo that.
+const fixText = (t) => { try { return /[\u00c2-\u00e2][\u0080-\u00bf]/.test(t) ? decodeURIComponent(escape(t)) : t } catch { return t } }
+const shortCat = (c) => fixText((c || '').replace(/^.*?-\s*/, ''))
+const GROUP_ORDER = ['Equity Scheme', 'Hybrid Scheme', 'Debt Scheme', 'Other Scheme', 'Solution Oriented Scheme']
 const tone = (v) => (!ok(v) ? '' : v >= 0 ? 't-good' : 't-bad')
 function Why({ children }) {
   return <div className="small" style={{ background: 'var(--card2)', borderRadius: 8, padding: '8px 10px', marginTop: 8 }}><b>How to read it:</b> {children}</div>
@@ -33,8 +36,9 @@ export default function FundLeaders({ category: initial = '' }) {
   }, [cat])
   const groups = useMemo(() => {
     const g = {}
-    for (const c of cats) { const k = c.category.split(' - ')[0]; (g[k] = g[k] || []).push(c) }
-    return g
+    for (const c of cats) { const k = fixText(c.category.split(' - ')[0]); (g[k] = g[k] || []).push(c) }
+    const rank = (k) => { const i = GROUP_ORDER.findIndex((x) => k.startsWith(x)); return i < 0 ? 99 : i }
+    return Object.fromEntries(Object.entries(g).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)).map(([k, list]) => [k, list.sort((a, b) => b.funds - a.funds)]))
   }, [cats])
   const rows = useMemo(() => {
     if (d?.status !== 'ready') return []
@@ -54,10 +58,17 @@ export default function FundLeaders({ category: initial = '' }) {
       <div className="card">
         <h2 style={{ margin: '0 0 6px' }}>Category Leaders</h2>
         <div className="small muted" style={{ marginBottom: 8 }}>Every Direct-Growth fund in one SEBI category, ranked on the same dates.</div>
-        <select value={cat} onChange={(e) => setCat(e.target.value)} style={{ maxWidth: 420 }}>
-          <option value="">Choose a category…</option>
-          {Object.entries(groups).map(([g, list]) => <optgroup key={g} label={g}>{list.map((c) => <option key={c.category} value={c.category}>{shortCat(c.category)} ({c.funds})</option>)}</optgroup>)}
-        </select>
+        {!cats.length && !err && <div className="small muted">Loading categories…</div>}
+        {Object.entries(groups).map(([g, list]) => (
+          <div key={g} style={{ marginBottom: 8 }}>
+            <div className="small muted" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', fontSize: 11, marginBottom: 4 }}>{g.replace(/ Scheme$/, '')}</div>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {list.map((c) => <button key={c.category} className={`btn ghost small${c.category === cat ? ' active' : ''}`} onClick={() => setCat(c.category)}>
+                {shortCat(c.category)} <span className="muted">{c.funds}</span></button>)}
+            </div>
+          </div>
+        ))}
+        {!cat && cats.length > 0 && <div className="small muted">Pick a category above to rank every fund in it.</div>}
       </div>
       {err && <div className="card t-bad">{err}</div>}
       {cat && d?.status === 'loading' && <div className="card small muted">Reading each fund's daily NAVs… {d.total ? `${d.done} of ${d.total}` : ''} The first time takes a minute or two; after that the list is kept for a day.</div>}

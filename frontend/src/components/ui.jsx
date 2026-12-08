@@ -38,6 +38,8 @@ export function Loading({ text = 'Loading…' }) {
 
 export function SearchBox({ autoFocus, shortcut }) {
   const [q, setQ] = useState('')
+  // Edge fills a saved e-mail into the first text box it sees; a read-only box is skipped, so it unlocks on first touch.
+  const [locked, setLocked] = useState(!autoFocus)
   const [res, setRes] = useState([])
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -68,7 +70,8 @@ export function SearchBox({ autoFocus, shortcut }) {
   return (
     <div className="search-box">
       <svg className="search-ic" viewBox="0 0 24 24" aria-hidden="true">{I.search}</svg>
-      <input ref={inp} autoFocus={autoFocus} value={q} type="search" name="eql-stock-search" autoComplete="off" autoCorrect="off" spellCheck={false} aria-label="Search stocks" placeholder={getMarket() === 'US' ? 'Search US stocks — ticker or name' : 'Search NSE/BSE stocks — name or symbol'}
+      <input ref={inp} autoFocus={autoFocus} value={q} type="search" name="eql-stock-search" autoComplete="off" autoCorrect="off" spellCheck={false} aria-label="Search stocks"
+        readOnly={locked} onPointerDown={() => setLocked(false)} onFocusCapture={() => setLocked(false)} data-lpignore="true" data-form-type="other" placeholder={getMarket() === 'US' ? 'Search US stocks — ticker or name' : 'Search NSE/BSE stocks — name or symbol'}
         onChange={(e) => setQ(e.target.value)} onFocus={() => res.length && setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 200)}
         onKeyDown={(e) => { if (e.key === 'Enter') { if (res[0]) pick(res[0].symbol); else if (q.trim()) pick(q.trim().toUpperCase()) } }} />
