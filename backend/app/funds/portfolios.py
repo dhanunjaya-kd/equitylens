@@ -54,7 +54,15 @@ def _session() -> requests.Session:
 
 
 def _req(s: requests.Session, url: str, method: str = "GET", **kw) -> requests.Response:
-    return s.request(method, url, timeout=kw.pop("timeout", config.REQUEST_TIMEOUT), **kw)
+    """A fund house's site sometimes drops a connection mid-way ("forcibly closed by the remote host"): try twice more."""
+    timeout = kw.pop("timeout", config.REQUEST_TIMEOUT)
+    for attempt in range(3):
+        try:
+            return s.request(method, url, timeout=timeout, **kw)
+        except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError):
+            if attempt == 2:
+                raise
+            time.sleep(2 * (attempt + 1))
 
 
 def _ym(d: date) -> str:
@@ -345,6 +353,21 @@ def _compact(b: dict) -> dict:
 
 
 def _download(s, url: str) -> bytes:
+    for attempt in range(3):
+        try:
+            return _download_once(s, url)
+        except (requests.ConnectionError, requests.exceptions.ChunkedEncodingError) as e:
+            if attempt == 2:
+                raise
+            time.sleep(2 * (attempt + 1))
+        except Exception as e:  # noqa: BLE001 - urllib3 drops mid-body come through as ProtocolError
+            if attempt == 2 or "ProtocolError" not in type(e).__name__ + str(e)[:80]:
+                raise
+            time.sleep(2 * (attempt + 1))
+    raise Unavailable("the file did not download")
+
+
+def _download_once(s, url: str) -> bytes:
     r = _req(s, url, stream=True, timeout=max(config.REQUEST_TIMEOUT, 90))
     if r.status_code != 200:
         raise Unavailable(f"the file answered HTTP {r.status_code}")
