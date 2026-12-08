@@ -109,7 +109,9 @@ def canon(asset: str) -> str:
     if re.search(r"government securities|g-?sec|gilt", a):
         return "Government bonds"
     a = re.sub(r"^mutual fund\s*-\s*", "", a)
-    a = re.sub(r"\(\s*\)", " ", a)
+    a = re.sub(r"\(\s*\)", " ", a).strip()
+    if a.startswith("(") and a.endswith(")"):
+        a = a[1:-1]
     a = re.sub(rf"^{AMCS}\b\s*", "", a)
     a = re.sub(r"\b(exchange traded fund|etf|total return index|tri|index|junior bees|bees|s&p)\b", " ", a)
     a = re.sub(r"\s+", " ", a).strip(" -")
