@@ -76,8 +76,8 @@ export default function FundLeaders({ category: initial = '' }) {
                 <tr key={f.code}>
                   <td><input type="checkbox" checked={pick.includes(f.code)} onChange={() => toggle(f.code)} title="Pick up to 4 to compare" /></td>
                   <td style={{ textAlign: 'left' }}><a href={`#/funds/${f.code}`}>{f.name.split(' - ')[0]}</a><div className="small muted">{f.amc} · NAV from {day(f.since)}</div></td>
-                  <td>{f.rank ? <b>{f.rank.median_rank}</b> : <span className="muted small">under 3 yrs</span>}</td>
-                  <td>{f.rank ? `${f.rank.top_q}%` : '—'}</td>
+                  <td>{f.rank?.short ? <span className="muted small">only {f.rank.weeks} wks</span> : f.rank ? <b>{f.rank.median_rank}</b> : <span className="muted small">under 3 yrs</span>}</td>
+                  <td>{f.rank && !f.rank.short ? `${f.rank.top_q}%` : '—'}</td>
                   {['1Y', '3Y', '5Y'].map((k) => <td key={k} className={tone(f.periods[k])}>{ok(f.periods[k]) ? pct(f.periods[k]) : '—'}</td>)}
                   <td>{ok(f.worst5) ? pct(f.worst5) : '—'}</td>
                   <td>{ok(f.beat) ? `${f.beat}%` : '—'}</td>
@@ -87,7 +87,7 @@ export default function FundLeaders({ category: initial = '' }) {
           </div>
           {d.failed?.length > 0 && <div className="small t-warn" style={{ marginTop: 6 }}>{d.failed.length} fund{d.failed.length > 1 ? 's' : ''} could not be read this time and {d.failed.length > 1 ? 'are' : 'is'} left out.</div>}
           <Why>
-            <b>Rank over 3 yrs</b>: every week of the last three years, each fund's 3-year return is ranked against the others that week; 100 = best in the category, 0 = worst, and the number shown is the fund's typical (median) rank. <b>Weeks in top ¼</b>: how often it was in the best quarter. These are steadier than one 3-year return, which depends on the day it is measured. Funds under about three years old can't be ranked yet.
+            <b>Rank over 3 yrs</b>: every week of the last three years, each fund's 3-year return is ranked against the others that week; 100 = best in the category, 0 = worst, and the number shown is the fund's typical (median) rank. <b>Weeks in top ¼</b>: how often it was in the best quarter. These are steadier than one 3-year return, which depends on the day it is measured. Funds under about three years old can't be ranked yet, and a fund needs at least 52 of these weekly ranks before it is ranked (“only N wks” marks the ones still short of that).
             {d.bench ? <> <b>Beat index</b>: share of rolling 3-year stretches in the fund's history that it beat the {d.bench}.</> : ' No NSE index is matched to this category, so "beat index" is empty.'}
             {' '}Click a column to sort. Tick up to four funds to compare them side by side.
           </Why>

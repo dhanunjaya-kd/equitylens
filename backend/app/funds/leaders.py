@@ -25,7 +25,8 @@ from . import metrics as M
 from .sourcecheck import is_direct_growth
 
 IST = calendars.IST
-VIEW_V = 1
+VIEW_V = 2
+MIN_WEEKS = 52       # a fund needs a year of weekly 3-year returns before it is ranked
 _jobs: dict[str, dict] = {}
 _lock = threading.Lock()
 
@@ -68,7 +69,9 @@ def rank_over_time(navs: dict[str, list], end: str, years: int = 3, weeks: int =
             stats[c].append(100 * i / (n - 1))
     out = {}
     for c, ps in stats.items():
-        if ps:
+        if 0 < len(ps) < MIN_WEEKS:
+            out[c] = {"short": True, "weeks": len(ps)}             # too few weeks: a rank would rest on one short stretch
+        elif ps:
             out[c] = {"median_rank": round(statistics.median(ps), 1), "top_q": round(sum(1 for p in ps if p >= 75) / len(ps) * 100, 1),
                       "bottom_q": round(sum(1 for p in ps if p <= 25) / len(ps) * 100, 1), "weeks": len(ps)}
     return out
@@ -127,7 +130,7 @@ def build(category: str, progress: dict) -> dict:
                      "rank": ranks.get(r["code"]), "worst5": dd["top"][0]["depth"] if dd["top"] else None,
                      "beat": roll.get("beat_pct"), "beat_n": roll.get("compared"), "ter": (t or {}).get("direct")})
     return {"status": "ready", "category": category, "end": end, "funds": rows, "failed": failed,
-            "bench": f"{bidx} TRI" if bidx and bench else None, "ranked": sum(1 for x in rows if x["rank"])}
+            "bench": f"{bidx} TRI" if bidx and bench else None, "ranked": sum(1 for x in rows if x["rank"] and not x["rank"].get("short"))}
 
 
 def leaders(category: str) -> dict:

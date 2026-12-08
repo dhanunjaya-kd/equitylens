@@ -169,6 +169,8 @@ def _scheme_title(rows: list[list], upto: int, sheet: str) -> str:
         if m and len(m.group(1)) > 4:
             return re.sub(r"\.\s*$", "", m.group(1).strip())
     for ln in reversed(lines):
+        if re.match(r"\W*an?\s+(open|close|interval)[\s-]*ended\b", ln, re.I):
+            continue                                          # the scheme's SEBI description line, not its name (ABSL)
         if re.search(r"\b(fund|plan|etf|fof|scheme)\b", ln, re.I) and not re.search(r"^(portfolio|monthly portfolio statement|\d)", ln, re.I) \
                 and len(ln) < 220 and not re.search(r"mutual fund$", ln.strip(), re.I):
             ln = re.sub(r"^[A-Z]{2,6}\d{2,4}\s+", "", ln)          # a fund house's internal code in front: "RLMF112 …"
@@ -201,6 +203,11 @@ def parse_book(grids: list[tuple[str, list[list]]]) -> list[dict]:
                 name = _cell(r[cols["name"]]) if cols["name"] < len(r) else ""
                 pct = _num(r[cols["pct"]]) if cols["pct"] < len(r) else None
                 isin = _cell(r[cols["isin"]]).upper() if "isin" in cols and cols["isin"] < len(r) else ""
+                if not re.match(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$", isin):
+                    # some files (UTI) print the ISIN a column or two away from its heading: take the one ISIN-shaped cell
+                    found = [c for c in (_cell(x).upper() for x in r) if re.match(r"^IN[A-Z0-9]{9}[0-9]$", c)]
+                    if len(found) == 1:
+                        isin = found[0]
                 if not name:
                     continue
                 if pct is None or (not isin and re.search(r"equity related|listed|awaiting|^\(?[a-z]\)|sub ?total|^total|instruments$", name, re.I)):

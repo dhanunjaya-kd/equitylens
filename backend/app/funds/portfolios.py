@@ -125,42 +125,32 @@ def _invesco(s, months):
 
 
 def _hdfc(s, months):
-    base = "https://cms.hdfcfund.com/en/hdfc/api/v2/disclosures/"
+    """The site POSTs a form (year, type=monthly, month=1..12) to monthfortportfolio for each month; a plain GET always
+    answers with the newest month only."""
+    base = "https://cms.hdfcfund.com/en/hdfc/api/v2/disclosures/monthfortportfolio"
     hdr = {"Accept": "application/json", "Origin": "https://www.hdfcfund.com", "Referer": "https://www.hdfcfund.com/"}
-    out = []
-    j = _req(s, base + "monthfortportfolio?year=0&type=monthly&month=0", headers=hdr).json()
-    for f in ((j.get("data") or {}).get("files") or []):
-        t = f.get("title") or ""
-        u = (f.get("file") or {}).get("url")
-        m = re.match(r"Monthly (.+?) - (\d{1,2} \w+ \d{4})", t)
-        if u and m and (f.get("extension") or "").lower().startswith("xls"):
-            out.append({"month": _month_of(m.group(2)), "url": u, "title": t, "scheme": m.group(1)})
-    # earlier months: the page asks portfolioMonths for the month values, then monthfortportfolio for each
-    have = {x["month"] for x in out}
-    for y in sorted({d.year for d in months}, reverse=True):
+    out, have = [], set()
+
+    def take(j):
+        for f in ((j.get("data") or {}).get("files") or []):
+            t = f.get("title") or ""
+            u = (f.get("file") or {}).get("url")
+            m = re.match(r"Monthly (.+?) - (\d{1,2} \w+ \d{4})", t)
+            if u and m and (f.get("extension") or "xlsx").lower().startswith("xls"):
+                mm = _month_of(m.group(2))
+                if mm and (mm, u) not in have:
+                    have.add((mm, u))
+                    out.append({"month": mm, "url": u, "title": t, "scheme": m.group(1)})
+
+    for d in months:
         try:
-            pm = _req(s, base + f"portfolioMonths?year={y}&type=monthly", headers=hdr).json()
+            j = _req(s, base, "POST", headers=hdr, files={"year": (None, str(d.year)), "type": (None, "monthly"),
+                                                           "month": (None, str(d.month))}).json()
         except (requests.RequestException, ValueError):
             continue
-        vals = ((pm.get("data") or {}).get("months") or {}) if isinstance(pm.get("data"), dict) else {}
-        opts = vals.get("values") if isinstance(vals, dict) else vals
-        for o in (opts or [])[:6]:
-            v = o.get("value") if isinstance(o, dict) else o
-            label = o.get("label") if isinstance(o, dict) else str(o)
-            mm = _month_of(f"{label} {y}")
-            if not mm or mm in have or mm not in {_ym(d) for d in months}:
-                continue
-            try:
-                jj = _req(s, base + f"monthfortportfolio?year={y}&type=monthly&month={quote(str(v))}", headers=hdr).json()
-            except (requests.RequestException, ValueError):
-                continue
-            for f in ((jj.get("data") or {}).get("files") or []):
-                t = f.get("title") or ""
-                u = (f.get("file") or {}).get("url")
-                m = re.match(r"Monthly (.+?) - (\d{1,2} \w+ \d{4})", t)
-                if u and m:
-                    out.append({"month": _month_of(m.group(2)), "url": u, "title": t, "scheme": m.group(1)})
-            have.add(mm)
+        take(j)
+    if not out:                                            # the newest month, as the page shows it on first load
+        take(_req(s, base + "?year=0&type=monthly&month=0", headers=hdr).json())
     return out
 
 
@@ -355,7 +345,7 @@ def _read(content: bytes, want: Optional[str], house: str) -> list[dict]:
 
 def month_holdings(house: str, files: list[dict], month: str, want: str, s=None) -> tuple[Optional[dict], dict]:
     """The wanted scheme's block for one month, from the store or by downloading the month's file(s)."""
-    key = f"FUNDS::hold::{house}::{month}"
+    key = f"FUNDS::hold::v{PARSE_V}::{house}::{month}"
     s = s or _session()
     with _lock(key):
         hit = store.get_company(key)
@@ -654,7 +644,8 @@ def summarise(scheme: dict, cur: dict, prev: Optional[dict], cur_month: str, pre
 
 # ------------------------------------------------------------------ background loading (the page asks, then polls)
 _jobs: dict[str, dict] = {}
-VIEW_V = 4          # bump when the fund-page view changes, so saved views are worked out again
+PARSE_V = 2         # bump when the file reader changes, so files read by an older reader are read again
+VIEW_V = 5          # bump when the fund-page view changes, so saved views are worked out again
 
 
 def holdings_for(scheme: dict, deals: list[dict]) -> dict:

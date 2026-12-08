@@ -84,7 +84,8 @@ def parse_gsec(rows: list[dict], today: date) -> list[dict]:
                 continue
             days = (tm[1] - today).days
             y = round((100 / price - 1) * 365 / days * 100, 2) if price and days > 0 else None
-            out.append({**base, "kind": "tbill", "issuer": "Government of India", "tenor": tm[0], "maturity": tm[1].isoformat(), "days_left": days, "yield": y})
+            out.append({**base, "kind": "tbill", "issuer": "Government of India", "tenor": tm[0], "maturity": tm[1].isoformat(), "days_left": days,
+                        "yield": y, "near": days < 30})          # a few days left: a 0.1 rupee price change moves the yield by whole percent
         elif ser in ("GS", "SG"):
             cy = coupon_year(sym)
             if not cy:
