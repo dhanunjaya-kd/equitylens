@@ -12,6 +12,7 @@ from .kit import *  # noqa: F401,F403
 from .kit import plt
 from reportlab.lib.units import mm
 from reportlab.platypus.doctemplate import NextPageTemplate
+from reportlab.platypus import KeepTogether
 
 
 def _d(x):
@@ -196,6 +197,16 @@ def chart_long(pc, pe):
     return to_img(f)
 
 
+def _about(t: str, n: int = 420) -> str:
+    """The company description, cut at a sentence end rather than mid-word."""
+    t = " ".join(t.split())
+    if len(t) <= n:
+        return t
+    cut = t[:n]
+    end = max(cut.rfind(". "), cut.rfind(".”"))
+    return cut[:end + 1] if end > 120 else cut[:cut.rfind(" ")] + "…"
+
+
 def chart_price(w, tech):
     xs = np.arange(len(w))
     plt.rcParams.update({"font.family": "DejaVu Sans"})
@@ -258,22 +269,29 @@ def chart_projection(proj, price):
         bars = ax.bar(x + (j - 1) * w, vals, w * 0.92, color=col, label=f"{name} case", alpha=0.9 if name == "base" else 0.65)
         for b_, v, h in zip(bars, vals, hz):
             ax.text(b_.get_x() + b_.get_width() / 2, v, f"₹{v:,.0f}\n{proj['horizons'][h][name]['cagr']:+.0f}%/yr", ha="center", va="bottom", fontsize=5.4)
-    ax.axhline(price, color=HEX["ink"], lw=1.2, ls="--"); ax.text(-0.5, price, f" today ₹{price:,.0f}", fontsize=6.5, va="bottom")
+    ax.axhline(price, color=HEX["ink"], lw=1.2, ls="--"); ax.text(2.48, price, f" today\n ₹{price:,.0f}", fontsize=6.3, va="center", ha="left", fontweight="bold")
     ax.set_xticks(x, [f"in {h} years" for h in hz]); ax.yaxis.set_major_formatter(lambda v, _: f"₹{v:,.0f}")
-    ax.set_ylim(0, max(proj["horizons"][h]["bull"]["price"] for h in hz) * 1.25)
+    ax.set_ylim(0, max(proj["horizons"][h]["bull"]["price"] for h in hz) * 1.25); ax.set_xlim(-0.5, 2.95)
     style_ax(ax); ax.legend(frameon=False, fontsize=6.6, loc="upper left")
     return to_img(f)
 
 
 def chart_holders(sh, w_mm):
     f, ax = fig(w_mm=w_mm, h_mm=50)
-    cols = sh["columns"][-8:]; xs = np.arange(len(cols))
+    cols = sh["columns"][-8:]; xs = np.arange(len(cols)); ends = []
     for k, c in (("FIIs", HEX["blue"]), ("DIIs", HEX["amber"]), ("Public", HEX["muted"]), ("Promoters", HEX["teal"])):
         v = (sh["rows"].get(k) or [])[-8:]
         if len(v) != len(cols) or not all(_ok(x) for x in v):
             continue
         ax.plot(xs, v, color=c, lw=2, marker="o", ms=3, label=k)
-        ax.annotate(f"{v[-1]:.2f}%", (xs[-1], v[-1]), xytext=(5, 0), textcoords="offset points", fontsize=6.4, color=c, va="center", fontweight="bold")
+        ends.append([v[-1], v[-1], c])
+    if ends:                                      # end labels pushed apart so close values stay readable
+        ends.sort(key=lambda e: e[0])
+        lo, hi = ax.get_ylim(); gap = (hi - lo) * 0.075
+        for i in range(1, len(ends)):
+            ends[i][1] = max(ends[i][1], ends[i - 1][1] + gap)
+        for val, y, c in ends:
+            ax.annotate(f"{val:.2f}%", (xs[-1], val), xytext=(xs[-1] + 0.15, y), textcoords="data", fontsize=6.4, color=c, va="center", fontweight="bold")
     ax.set_xticks(xs, [c_.replace(" 20", " '") for c_ in cols], fontsize=6.1); ax.set_xlim(-0.5, len(xs) - 0.1)
     ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
     style_ax(ax); ax.legend(frameon=False, fontsize=6.4, ncol=4, loc="upper center", bbox_to_anchor=(0.5, 1.15))
@@ -413,7 +431,7 @@ def _build(rep: dict, tech: dict) -> bytes:
     st.append(Spacer(1, 7 * mm))
 
     # ---------------- 02 business
-    st += head("02", "Business quality", (co.get("about") or "")[:330])
+    st += head("02", "Business quality", _about(co.get("about") or ""))
     if keys:
         sc_rows = [[l.replace("\n", " "), Paragraph(f"<b>{sc[k]}</b>", S["cell"]),
                     Paragraph("<font color='#1E9E5A'>Strong</font>" if sc[k] >= 75 else "<font color='#E09B2D'>Fair</font>" if sc[k] >= 50 else "<font color='#D64545'>Weak</font>", S["cell"])] for k, l in keys]
@@ -553,15 +571,13 @@ def _build(rep: dict, tech: dict) -> bytes:
     # ---------------- 07 long-term history
     lg = chart_long(rep.get("price_chart") or {}, rep.get("pe_chart") or {})
     if lg:
-        st += head("07", "Long-term history", "Price with its 50- and 200-day averages, and the P/E the market paid, over up to 10 years.")
-        st.append(lg)
+        st.append(KeepTogether(head("07", "Long-term history", "Price with its 50- and 200-day averages, and the P/E the market paid, over up to 10 years.") + [lg]))
         st.append(read("The lower panel shows how the market's valuation moved. A price rising while P/E falls means earnings grew faster than the price."))
         st.append(Spacer(1, 6))
 
     # ---------------- 08 technicals
     if len(w) > 10:
-        st += head("08", "Technical analysis", f"Weekly candles for the last year to {asof}; indicators calculated on daily prices.")
-        st.append(chart_price(w, tech))
+        st.append(KeepTogether(head("08", "Technical analysis", f"Weekly candles for the last year to {asof}; indicators calculated on daily prices.") + [chart_price(w, tech)]))
         if summ.get("checks"):
             icon = {1: "<font color='#1E9E5A'><b>▲ Bullish</b></font>", -1: "<font color='#D64545'><b>▼ Bearish</b></font>", 0: "<font color='#5B6B78'>● Neutral</font>"}
             st.append(table(["Check", "Signal", "Reading"], [[c["name"], Paragraph(icon.get(c.get("state"), ""), S["cell"]), c.get("detail", "")] for c in summ["checks"]], [52 * mm, 26 * mm, CW - 78 * mm]))

@@ -109,8 +109,11 @@ def fig(w_mm=CW / mm, h_mm=62):
 
 def to_img(f, w=CW):
     buf = io.BytesIO()
-    f.tight_layout(pad=0.4)
-    f.savefig(buf, format="png", dpi=220, facecolor="white")
+    try:
+        f.tight_layout(pad=0.4)
+    except Exception:  # noqa: BLE001
+        pass
+    f.savefig(buf, format="png", dpi=220, facecolor="white", bbox_inches="tight", pad_inches=0.04)   # no empty band above a chart
     plt.close(f)
     buf.seek(0)
     img = Image(buf)
@@ -328,8 +331,27 @@ def head(num, title, sub=""):
 
 
 def two_col(main, side, side_w=58 * mm, gap=6 * mm):
-    t = Table([[main, side]], colWidths=[CW - side_w - gap, side_w + gap])
-    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (0, 0), gap), ("RIGHTPADDING", (1, 0), (1, 0), 0)]))
+    """Main content with a side column. When the side column is taller than the main one, its extra cards go in
+    rows of their own, so the block can continue on the next page instead of jumping whole to it."""
+    mw, sw = CW - side_w - gap, side_w + gap
+    main_l = main if isinstance(main, list) else [main]
+    side_l = side if isinstance(side, list) else [side]
+    rows = [[main_l, []]]
+    try:
+        mh = sum(f.wrap(mw, 10000)[1] for f in main_l)
+        used = 0
+        for f in side_l:
+            h = f.wrap(side_w, 10000)[1]
+            if len(rows) == 1 and (used + h <= mh + 4 or not rows[0][1]):
+                rows[0][1].append(f); used += h
+            else:
+                if len(rows) == 1 or not isinstance(f, Spacer):
+                    rows.append(["", [f]] if not isinstance(f, Spacer) else ["", [f]])
+    except Exception:  # noqa: BLE001
+        rows = [[main_l, side_l]]
+    t = Table(rows, colWidths=[mw, sw])
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (0, -1), gap),
+                           ("RIGHTPADDING", (1, 0), (1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
     return t
 
 
