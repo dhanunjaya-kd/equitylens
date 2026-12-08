@@ -191,21 +191,34 @@ export function BottomNav({ page }) {
     <>
       {open && (
         <div className="more-sheet" onClick={() => setOpen(false)}>
-          <div className="more-box" onClick={(e) => e.stopPropagation()}>
-            <div className="row between" style={{ marginBottom: 10 }}><b>All pages</b><button className="btn small" onClick={() => setOpen(false)}>Close</button></div>
+          <div className="more-box" role="dialog" aria-label="All pages" onClick={(e) => e.stopPropagation()}>
+            <div className="more-head">
+              <span className="more-grip" aria-hidden="true" />
+              <b>All pages</b>
+              <button className="more-x" onClick={() => setOpen(false)} aria-label="Close">
+                <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+              </button>
+            </div>
             {navGroups(getMarket()).map(([g, list]) => (
-              <div key={g}>
+              <div key={g} className="more-group">
                 <div className="nav-sec">{g}</div>
                 <div className="more-grid">
                   {list.map(([k, path, label, icon]) => (
-                    <button key={k} className={page === k ? 'on' : ''} onClick={() => nav(path)}><svg viewBox="0 0 24 24">{icon}</svg><span>{label}</span></button>
+                    <button key={k} className={page === k ? 'on' : ''} onClick={() => nav(path)}>
+                      <span className="more-ic"><svg viewBox="0 0 24 24">{icon}</svg></span><span className="more-lb">{label}</span>
+                    </button>
                   ))}
                 </div>
               </div>
             ))}
-            <div className="nav-sec">App</div>
-            <div className="more-grid">
-              <button className={page === 'settings' ? 'on' : ''} onClick={() => nav('settings')}><span style={{ fontSize: 20 }}>⚙️</span><span>Settings</span></button>
+            <div className="more-group">
+              <div className="nav-sec">App</div>
+              <div className="more-grid">
+                <button className={page === 'settings' ? 'on' : ''} onClick={() => nav('settings')}>
+                  <span className="more-ic"><svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></g></svg></span>
+                  <span className="more-lb">Settings</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
