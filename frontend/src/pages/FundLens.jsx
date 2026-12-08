@@ -155,6 +155,10 @@ function Landing() {
           <b>⚖️ Compare Funds</b><div className="small muted">Two to four funds on exactly the same dates: growth, returns, falls, how often each came first, costs and stocks in common.</div></a>
         <a className="card" href="#/bonds" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
           <b>🏛️ Bond Desk</b><div className="small muted">T-Bills, government, state and company bonds that trade on NSE, with exact T-Bill yields.</div></a>
+        <a className="card" href="#/etfs" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
+          <b>📈 ETF Desk</b><div className="small muted">Every ETF on NSE: price vs NAV, how much trades, how closely each copies its index, gold ETFs vs the gold price.</div></a>
+        <a className="card" href="#/fundsguide" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
+          <b>📘 Funds, bonds & ETFs: how they work</b><div className="small muted">Why each one, how your money moves, costs, tax and getting it back, side by side with a bank FD.</div></a>
       </div>
       <FundAlerts />
       <p className="disclaimer">Research aid, not investment advice. Past returns do not guarantee future returns.</p>

@@ -491,3 +491,20 @@ def test_gsec_ytm():
     a = B.ytm(101.54, 7.23, date(2039, 4, 15), date(2026, 12, 8))
     assert abs(a["accrued"] - 3.615 * 53 / 180) < 1e-3 and a["next_coupon"] == "2027-04-15"
     assert B.ytm(100, 7, date(2020, 1, 1), date(2026, 1, 1)) is None
+
+
+def test_etf_parse_premium_and_kinds():
+    from app.funds import etfs
+    j = {"timestamp": "08-Dec-2026 15:30", "navDate": "05-Dec-2026", "marketStatus": {"marketStatusMessage": "Closed"},
+         "data": [{"symbol": "NIFTYBEES", "assets": "Nifty 50", "ltP": "297.23", "prevClose": "295.1", "nav": "295.8454", "per": "0.72",
+                   "qty": "1,000", "trdVal": "297230", "perChange365d": 9.5, "date365dAgo": "08-Dec-2025"},
+                  {"symbol": "GOLDBEES", "assets": "Gold", "ltP": "105.87", "prevClose": "105.5", "nav": "-", "per": "0.1"}]}
+    out = etfs.parse(j)
+    n, g = out["rows"]
+    assert n["kind"] == "equity" and g["kind"] == "gold"
+    assert n["prem_prev"] == round((295.1 / 295.8454 - 1) * 100, 2)
+    assert n["qty"] == 1000 and n["value"] == 297230
+    assert g["prem_prev"] is None and g["nav"] is None
+    assert etfs.index_for("Nifty 50") == "NIFTY 50" and etfs.index_for("Nifty Next 50") == "NIFTY NEXT 50"
+    assert etfs.index_for("Gold") is None and etfs._d("08-Dec-2025") == "2025-12-08"
+    assert etfs.kind_of("Nifty 5 yr Benchmark G-Sec") == "debt" and etfs.kind_of("NASDAQ 100") == "global"

@@ -49,6 +49,8 @@ const Portfolio = lazy(() => import('./pages/Portfolio'))
 const FundLens = lazy(() => import('./pages/FundLens'))
 const MyFunds = lazy(() => import('./pages/MyFunds'))
 const BondDesk = lazy(() => import('./pages/BondDesk'))
+const EtfDesk = lazy(() => import('./pages/EtfDesk'))
+const FundsGuide = lazy(() => import('./pages/FundsGuide'))
 const FundCompare = lazy(() => import('./pages/FundCompare'))
 const FundLeaders = lazy(() => import('./pages/FundLeaders'))
 const Settings = lazy(() => import('./pages/AI').then((m) => ({ default: m.Settings })))
@@ -84,6 +86,8 @@ function renderPage(r) {
     r.page === 'funds' ? <FundLens key={r.code || 'home'} code={r.code} /> :
     r.page === 'myfunds' ? <MyFunds /> :
     r.page === 'bonds' ? <BondDesk /> :
+    r.page === 'etfs' ? <EtfDesk /> :
+    r.page === 'fundsguide' ? <FundsGuide /> :
     r.page === 'fundcompare' ? <FundCompare key={r.codes} codes={r.codes} /> :
     r.page === 'fundleaders' ? <FundLeaders category={r.category} /> :
     r.page === 'settings' ? <Settings tab={r.tab} /> :

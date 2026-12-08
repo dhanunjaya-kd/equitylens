@@ -862,6 +862,24 @@ def bonds_desk(force: bool = False):
     return bonds.desk(force)
 
 
+@app.get("/api/etfs")
+def etf_desk(force: bool = False):
+    from .funds import etfs
+    return etfs.desk(force)
+
+
+@app.get("/api/etfs/tracking")
+def etf_tracking(asset: str):
+    from .funds import etfs
+    return etfs.tracking(asset)
+
+
+@app.get("/api/etfs/metal")
+def etf_metal(kind: str = "gold"):
+    from .funds import etfs
+    return etfs.metal(kind)
+
+
 @app.get("/api/funds/commodities")
 def funds_commodities():
     from .funds import commodities
