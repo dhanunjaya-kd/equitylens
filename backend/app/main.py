@@ -886,6 +886,36 @@ def etf_metal(kind: str = "gold"):
     return etfs.metal(kind)
 
 
+def _pdf(maker, *args):
+    from .pdfreport import make
+    try:
+        pdf, name = getattr(make, maker)(*args)
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        logging.exception("PDF report failed")
+        raise HTTPException(502, f"The PDF report could not be built: {type(e).__name__}: {str(e)[:200]}")
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+@app.get("/api/report/stock/{symbol}")
+def report_stock(symbol: str):
+    return _pdf("stock_pdf", symbol.upper())
+
+
+@app.get("/api/report/fund/{code}")
+def report_fund(code: str):
+    return _pdf("fund_pdf", code)
+
+
+@app.get("/api/report/compare")
+def report_compare(codes: str):
+    cs = [c for c in codes.split(",") if c][:4]
+    if len(cs) < 2:
+        raise HTTPException(400, "Pick at least two funds.")
+    return _pdf("compare_pdf", cs)
+
+
 @app.get("/api/funds/commodities")
 def funds_commodities():
     from .funds import commodities

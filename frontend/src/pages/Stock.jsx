@@ -9,6 +9,7 @@ import StockChart from './StockChart'
 import EntryCard from '../components/EntryCard'
 import PriceMap from '../components/PriceMap'
 import WatchPicker from '../components/WatchPicker'
+import PdfButton from '../components/PdfButton'
 import { NotesCard } from './Account'
 import { StockAI } from './AI'
 import { StockMoney, SurveillanceBanner } from './SmartMoney'
@@ -86,7 +87,10 @@ export default function Stock({ symbol, tab }) {
               return <span className="chip res-chip" onClick={() => go('calendar/results')}>📅 Results {new Date(nextRes.date + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}{t} · {when}{ok(nextRes.eps_estimate) ? ` · EPS est. $${nextRes.eps_estimate}` : ''}</span>
             })()}
           </div>
-          <WatchPicker symbol={d.symbol} name={c.name} price={m.price} />
+          <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+            {!isUS(d.symbol) && <PdfButton url={`/api/report/stock/${encodeURIComponent(d.symbol)}`} title="Download a detailed PDF report: scores, financials, forensic checks, valuation, technicals, ownership" />}
+            <WatchPicker symbol={d.symbol} name={c.name} price={m.price} />
+          </div>
         </div>
         <div className="row wrapflex" style={{ gap: 18, marginTop: 6 }}>
           <div><div className="price">{rs(m.price, 2)}</div>

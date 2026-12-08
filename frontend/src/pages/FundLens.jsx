@@ -1,3 +1,4 @@
+import PdfButton from '../components/PdfButton'
 import { useEffect, useMemo, useState, Fragment } from 'react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, go, num, ok, pct, signed } from '../util'
@@ -674,7 +675,7 @@ function Fund({ code }) {
           {d.benchmark?.name && <span className="chip">Compared with {d.benchmark.name}</span>}
         </div>
         <div className="row" style={{ gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <h2 style={{ margin: '8px 0 2px' }}>{s.name}</h2><WatchButton code={s.code} /> <a className="btn ghost small" href={`#/fundcompare/${s.code}`}>Compare with…</a> {s.category && <a className="btn ghost small" href={`#/fundleaders/${encodeURIComponent(s.category)}`}>Category ranking</a>}
+          <h2 style={{ margin: '8px 0 2px' }}>{s.name}</h2><WatchButton code={s.code} /> <a className="btn ghost small" href={`#/fundcompare/${s.code}`}>Compare with…</a> {s.category && <a className="btn ghost small" href={`#/fundleaders/${encodeURIComponent(s.category)}`}>Category ranking</a>} <PdfButton url={`/api/report/fund/${s.code}`} title="Download a detailed PDF report: returns, consistency, SIP replay, risk, portfolio, changes, managers" />
         </div>
         <div className="small muted">{s.amc} · AMFI code {s.code}{s.isin ? ` · ISIN ${s.isin}` : ''} · NAV history {day(d.history.from)} to {day(d.history.to)}</div>
         {!d.direct_growth && <div className="small t-warn" style={{ marginTop: 6 }}>This is not a Direct-Growth plan. Search the same fund to open its Direct-Growth plan for the lowest cost.</div>}

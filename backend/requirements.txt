@@ -8,3 +8,5 @@ openpyxl>=3.1
 websocket-client>=1.6
 xlrd>=2.0
 casparser>=0.7
+matplotlib>=3.9
+reportlab>=4.2

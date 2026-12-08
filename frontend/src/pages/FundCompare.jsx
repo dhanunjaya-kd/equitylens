@@ -1,3 +1,4 @@
+import PdfButton from '../components/PdfButton'
 import { useEffect, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, go, num, ok, pct } from '../util'
@@ -105,6 +106,7 @@ export default function FundCompare({ codes: initial = '' }) {
       {busy && <div className="card small muted">Working it out from each fund's daily NAVs…</div>}
       {d && !busy && (
         <>
+          <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 6 }}><PdfButton url={`/api/report/compare?codes=${codes.join(',')}`} label="PDF of this comparison" /></div>
           <div className="card small">Every number below uses the same dates: <b>{day(d.window.from)}</b> to <b>{day(d.window.to)}</b> ({d.window.years} years) — the stretch all {F.length} funds have NAVs for.
             {F.some((f) => f.first_nav < d.window.from) && <span className="muted"> Older history of {F.filter((f) => f.first_nav < d.window.from).map((f) => short(f.name)).join(', ')} is left out so the race is fair.</span>}
             {new Set(F.map((f) => f.direct_growth)).size > 1 && <div className="t-warn" style={{ marginTop: 4 }}>You are comparing a Direct plan with a Regular one — the Regular plan's extra cost is part of the gap.</div>}
