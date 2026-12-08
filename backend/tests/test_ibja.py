@@ -26,3 +26,15 @@ def test_card_uses_saved_rates_offline():
     store.put_company(ibja.KEY, dict(ibja.parse(PAGE), read="2026-12-07 13:00"))
     c = ibja.card("gold", "2026-12-07")
     assert c and c["price"] == 130890.0 and c["unit"]
+
+
+def test_saved_days_are_kept_when_the_page_moves_on(monkeypatch):
+    store.put_company(ibja.KEY, {"now": {}, "hist": {"2026-11-20": {"PM": {"gold999": 120000.0}}}, "read": "x"})
+    monkeypatch.setattr(ibja.config, "DEMO", False)
+
+    class R:
+        text = PAGE
+        def raise_for_status(self): pass
+    monkeypatch.setattr(ibja.requests, "get", lambda *a, **k: R())
+    d = ibja.rates(force=True)
+    assert "2026-11-20" in d["hist"] and "2026-12-05" in d["hist"]

@@ -64,6 +64,10 @@ def rates(force: bool = False) -> Optional[dict]:
             if not out["now"] and not out["hist"]:
                 raise ValueError("no rates on the page")
             out["read"] = datetime.now(calendars.IST).strftime("%Y-%m-%d %H:%M")
+            # IBJA's page lists only the last few days: keep earlier published rates already saved, so the line grows.
+            if hit and isinstance((hit[1] or {}).get("hist"), dict):
+                keep = sorted(hit[1]["hist"])[-90:]
+                out["hist"] = {**{d: hit[1]["hist"][d] for d in keep}, **out["hist"]}
             store.put_company(KEY, out)
             return out
         except Exception:  # noqa: BLE001
