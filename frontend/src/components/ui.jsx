@@ -150,7 +150,7 @@ export function Logo({ sym, name = '', size = 28 }) {
 
 // Every page, for the side panel (desktop) and the "More" sheet (phone / tablet): one list, so both show the same pages.
 // Grouped like MarketEdge's side menu; the group order here is the order on screen.
-export const NAV_GROUPS = ['Research', 'Markets', 'Trading signals', 'Funds & Bonds', 'Calendar & learn']
+export const NAV_GROUPS = ['Markets', 'Research', 'Trading signals', 'Funds & Bonds', 'Calendar & learn']
 export function navItems(market) {
   return [
     // Research: find and judge a company
