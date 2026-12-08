@@ -862,6 +862,12 @@ def bonds_desk(force: bool = False):
     return bonds.desk(force)
 
 
+@app.get("/api/funds/commodities")
+def funds_commodities():
+    from .funds import commodities
+    return commodities.cards()
+
+
 @app.get("/api/funds/categories")
 def funds_categories():
     from .funds import leaders

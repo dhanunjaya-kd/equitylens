@@ -458,3 +458,21 @@ def test_category_leaders_rank_on_same_dates(monkeypatch):
     assert by["a"]["rank"]["median_rank"] == 100.0 and by["c"]["rank"]["median_rank"] == 0.0 and by["a"]["rank"]["top_q"] == 100.0
     assert by["d"]["rank"] is None and by["d"]["periods"]["3Y"] is None and abs(by["b"]["periods"]["5Y"] - 10) < 0.1
     assert by["a"]["worst5"] is None and by["a"]["ter"] == 0.7 and out["ranked"] == 3
+
+
+def test_commodity_cards_in_rupees(monkeypatch):
+    from datetime import date, timedelta
+    from app import premarket as PM
+    from app.funds import commodities as CM, data as D
+    d0 = date(2020, 1, 1)
+    days = [(d0 + timedelta(days=i)).isoformat() for i in range(2200)]
+    px = {"GC=F": 2000.0, "SI=F": 25.0, "BZ=F": 80.0, "CL=F": 76.0, "INR=X": 85.0}
+    monkeypatch.setattr(PM, "daily", lambda sym: [{"t": d, "c": px[sym] * (1.1 if i == len(days) - 1 and sym == "GC=F" else 1)} for i, d in enumerate(days)])
+    rows = [{"code": "9", "name": "X Gold ETF FoF - Direct Plan - Growth", "plan": "Direct", "option": "Growth", "category": "Other Scheme - FoF Domestic", "date": days[-1]}]
+    monkeypatch.setattr(D, "master", lambda: {"rows": rows})
+    monkeypatch.setattr(D, "_today", lambda: date.fromisoformat(days[-1]))
+    out = CM.cards()
+    g = out["cards"][0]
+    assert g["usd"] == 2200.0 and g["day"] == 10.0 and g["inr"] == round(2200 * 85 / CM.OZ * 10, 0) and g["chg"]["1Y"] == 10.0
+    assert g["funds"]["count"] == 1 and "funds" not in out["cards"][2]
+    assert out["cards"][1]["inr"] == round(25 * 85 / CM.OZ * 1000, 0) and out["cards"][2]["inr"] == 6800

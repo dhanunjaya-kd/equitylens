@@ -1,3 +1,4 @@
+import CommodityCards from '../components/CommodityCards'
 import { useEffect, useMemo, useState, Fragment } from 'react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, go, num, ok, pct, signed } from '../util'
@@ -99,6 +100,7 @@ function Landing() {
         <a className="card" href="#/bonds" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
           <b>🏛️ Bond Desk</b><div className="small muted">T-Bills, government, state and company bonds that trade on NSE, with exact T-Bill yields.</div></a>
       </div>
+      <CommodityCards />
       <FundAlerts />
       <p className="disclaimer">Research aid, not investment advice. Past returns do not guarantee future returns.</p>
     </div>

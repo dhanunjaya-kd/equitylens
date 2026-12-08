@@ -1,3 +1,4 @@
+import CommodityCards from '../components/CommodityCards'
 import { useEffect, useMemo, useState } from 'react'
 import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts'
 import { api, num, ok } from '../util'
@@ -100,6 +101,7 @@ export default function BondDesk() {
           {' '}Many bonds trade only a few units a day, so one small trade can set a strange price — check the traded amount before trusting a price.
         </Why>
       </div>
+      <CommodityCards />
       <p className="disclaimer">From NSE's "Bonds traded in Capital Market" list; yields worked out by EquityLens as explained above. Research aid, not investment advice.</p>
     </div>
   )
