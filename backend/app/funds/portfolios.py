@@ -677,7 +677,7 @@ def summarise(scheme: dict, cur: dict, prev: Optional[dict], cur_month: str, pre
 
 # ------------------------------------------------------------------ background loading (the page asks, then polls)
 _jobs: dict[str, dict] = {}
-PARSE_V = 2         # bump when the file reader changes, so files read by an older reader are read again
+PARSE_V = 3         # bump when the file reader changes, so files read by an older reader are read again
 VIEW_V = 5          # bump when the fund-page view changes, so saved views are worked out again
 
 

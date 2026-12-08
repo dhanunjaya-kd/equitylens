@@ -1,4 +1,3 @@
-import CommodityCards from '../components/CommodityCards'
 import { useEffect, useMemo, useState, Fragment } from 'react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, go, num, ok, pct, signed } from '../util'
@@ -75,6 +74,58 @@ function WatchButton({ code }) {
   return <button className={`btn small ${on ? '' : 'primary'}`} disabled={busy} onClick={flip}>{on ? '🔔 Watching · stop' : '🔔 Watch this fund'}</button>
 }
 
+const TOP_TABS = [
+  ['Flexi Cap', 'Equity Scheme - Flexi Cap Fund'], ['Large Cap', 'Equity Scheme - Large Cap Fund'], ['Mid Cap', 'Equity Scheme - Mid Cap Fund'],
+  ['Small Cap', 'Equity Scheme - Small Cap Fund'], ['Large & Mid', 'Equity Scheme - Large & Mid Cap Fund'], ['Multi Cap', 'Equity Scheme - Multi Cap Fund'],
+  ['ELSS (tax saver)', 'Equity Scheme - ELSS'], ['Focused', 'Equity Scheme - Focused Fund'], ['Value', 'Equity Scheme - Value Fund'],
+  ['Aggressive Hybrid', 'Hybrid Scheme - Aggressive Hybrid Fund'], ['Index Funds', 'Other Scheme - Index Funds'],
+]
+
+function TopFunds() {
+  const [tab, setTab] = useState(0), [d, setD] = useState(null), [err, setErr] = useState('')
+  const cat = TOP_TABS[tab][1]
+  useEffect(() => {
+    let alive = true, t = null
+    const load = () => api(`/api/funds/leaders?category=${encodeURIComponent(cat)}`).then((r) => {
+      if (!alive) return
+      setD(r); setErr('')
+      if (r.status === 'loading') t = setTimeout(load, 3000)
+    }).catch((e) => alive && setErr(e.message))
+    setD(null); load()
+    return () => { alive = false; clearTimeout(t) }
+  }, [cat])
+  const top = d?.status === 'ready'
+    ? d.funds.filter((f) => f.rank && !f.rank.short).sort((a, b) => b.rank.median_rank - a.rank.median_rank || (b.rank.top_q - a.rank.top_q)).slice(0, 5) : []
+  return (
+    <div className="card">
+      <h3 style={{ marginBottom: 2 }}>Top funds by category</h3>
+      <div className="small muted" style={{ marginBottom: 8 }}>The five steadiest Direct-Growth funds in each category over the last three years — ranked every week, not on one lucky date. Click a fund for its full page.</div>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+        {TOP_TABS.map(([label], i) => <button key={label} className={`btn small ${i === tab ? '' : 'ghost'}`} onClick={() => setTab(i)}>{label}</button>)}
+      </div>
+      {err && <div className="small t-bad">{err}</div>}
+      {!err && (!d || d.status === 'loading') && <div className="small muted">Ranking every {TOP_TABS[tab][0]} fund on its daily NAVs… {d?.total ? `${d.done} of ${d.total}` : ''} (first time about a minute; then kept for a day)</div>}
+      {d?.status === 'unavailable' && <div className="small muted">Not available: {d.reason}</div>}
+      {d?.status === 'ready' && (top.length ? (
+        <div className="tbl-wrap"><table className="tbl">
+          <thead><tr><th style={{ textAlign: 'left' }}>#</th><th style={{ textAlign: 'left' }}>Fund</th><th>Rank over 3 yrs</th><th>Weeks in top ¼</th><th>3 yrs, a yr</th><th>5 yrs, a yr</th><th>Worst fall, 5 yrs</th><th>Expense ratio</th></tr></thead>
+          <tbody>{top.map((f, i) => (
+            <tr key={f.code} onClick={() => go(`funds/${f.code}`)} style={{ cursor: 'pointer' }}>
+              <td style={{ textAlign: 'left' }}><b>{i + 1}</b></td>
+              <td style={{ textAlign: 'left' }}><a href={`#/funds/${f.code}`}>{f.name.split(' - ')[0]}</a><div className="small muted">{f.amc}</div></td>
+              <td><b>{f.rank.median_rank}</b></td><td>{f.rank.top_q}%</td>
+              <td className={tone(f.periods['3Y'])}>{ok(f.periods['3Y']) ? pct(f.periods['3Y']) : '—'}</td>
+              <td className={tone(f.periods['5Y'])}>{ok(f.periods['5Y']) ? pct(f.periods['5Y']) : '—'}</td>
+              <td>{ok(f.worst5) ? pct(f.worst5) : '—'}</td><td>{ok(f.ter) ? `${f.ter}%` : '—'}</td>
+            </tr>))}</tbody>
+        </table></div>
+      ) : <div className="small muted">No fund in this category has three years of history yet.</div>)}
+      {d?.status === 'ready' && <div className="small" style={{ marginTop: 6 }}><a href={`#/fundleaders/${encodeURIComponent(cat)}`}>See all {d.funds.length} {TOP_TABS[tab][0]} funds →</a> <span className="muted">· returns to {d.end}</span></div>}
+      <Why>Every week of the last three years each fund's 3-year return is ranked against the rest of its category (100 = best). The list sorts by the typical rank, so a fund that was near the top most weeks beats one that is only top today. A high rank is a strong past record, not a promise; check the fall it took and its cost too.</Why>
+    </div>
+  )
+}
+
 function Landing() {
   return (
     <div>
@@ -90,6 +141,7 @@ function Landing() {
           {STARTERS.map(([c, n]) => <button key={c} className="btn small" onClick={() => go(`funds/${c}`)}>{n}</button>)}
         </div>
       </div>
+      <TopFunds />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10, marginBottom: 12 }}>
         <a className="card" href="#/myfunds" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
           <b>💼 My Funds</b><div className="small muted">Load your CAMS / KFintech statement: your real return on every fund, what it costs you, and the companies you really own across all of them.</div></a>
@@ -100,7 +152,6 @@ function Landing() {
         <a className="card" href="#/bonds" style={{ margin: 0, textDecoration: 'none', color: 'inherit' }}>
           <b>🏛️ Bond Desk</b><div className="small muted">T-Bills, government, state and company bonds that trade on NSE, with exact T-Bill yields.</div></a>
       </div>
-      <CommodityCards />
       <FundAlerts />
       <p className="disclaimer">Research aid, not investment advice. Past returns do not guarantee future returns.</p>
     </div>
@@ -460,12 +511,12 @@ function Holdings({ h, err, d }) {
 function ChangeTable({ title, rows, kind }) {
   if (!rows?.length) return null
   return (
-    <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+    <div style={{ flex: '1 1 440px', minWidth: 0, overflowX: 'auto' }}>
       <div className="small" style={{ margin: '8px 0 4px' }}><b>{title}</b></div>
-      <table className="tbl"><tbody>{rows.slice(0, 8).map((r) => (
-        <tr key={r.isin}><td style={{ textAlign: 'left' }}>{r.name}</td>
-          <td className="small">{kind === 'new' ? `${sh(r.qty_now)} shares` : kind === 'exited' ? `sold all ${sh(r.qty_before)}` : `${sh(r.qty_before)} → ${sh(r.qty_now)}`}</td>
-          <td className={kind === 'new' || kind === 'added' ? 't-good' : 't-bad'}>{kind === 'new' ? `${r.pct_now.toFixed(2)}%` : kind === 'exited' ? `was ${r.pct_before.toFixed(2)}%` : `${r.change_pct > 0 ? '+' : ''}${r.change_pct}% shares`}</td></tr>
+      <table className="tbl" style={{ width: '100%' }}><tbody>{rows.slice(0, 8).map((r) => (
+        <tr key={r.isin}><td style={{ textAlign: 'left', whiteSpace: 'normal' }}>{r.name}</td>
+          <td className="small" style={{ whiteSpace: 'nowrap' }}>{kind === 'new' ? `${sh(r.qty_now)} shares` : kind === 'exited' ? `sold all ${sh(r.qty_before)}` : `${sh(r.qty_before)} → ${sh(r.qty_now)}`}</td>
+          <td className={kind === 'new' || kind === 'added' ? 't-good' : 't-bad'} style={{ whiteSpace: 'nowrap' }} title={kind === 'added' || kind === 'trimmed' ? 'change in the number of shares held' : undefined}>{kind === 'new' ? `${r.pct_now.toFixed(2)}%` : kind === 'exited' ? `was ${r.pct_before.toFixed(2)}%` : `${r.change_pct > 0 ? '+' : ''}${r.change_pct}%`}</td></tr>
       ))}</tbody></table>
     </div>
   )
@@ -482,8 +533,8 @@ function Changes({ h }) {
           <div className="row" style={{ gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
             <ChangeTable title="New stocks" rows={c.new} kind="new" />
             <ChangeTable title="Sold completely" rows={c.exited} kind="exited" />
-            <ChangeTable title="Bought more (biggest weight rise first)" rows={c.added} kind="added" />
-            <ChangeTable title="Cut (biggest weight fall first)" rows={c.trimmed} kind="trimmed" />
+            <ChangeTable title="Bought more (shares held: before → now, change)" rows={c.added} kind="added" />
+            <ChangeTable title="Cut (shares held: before → now, change)" rows={c.trimmed} kind="trimmed" />
           </div>
           <Why>Counted in shares held at the two month ends, so price moves do not count as buying or selling. A split or bonus issue also changes the share count; check the company's corporate actions if a change looks too large.</Why>
         </>

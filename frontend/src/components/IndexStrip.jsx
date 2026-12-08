@@ -9,6 +9,49 @@ function Spark({ data, up, w = 56, h = 22 }) {
 }
 
 // 🇮🇳 NIFTY 50 · BANK NIFTY · SENSEX · INDIA VIX   |   🇺🇸 S&P 500 · NASDAQ · DOW · RUSSELL 2000 · VIX
+// Gold · Silver · Brent · WTI: world futures prices, and the same price in rupees (× USD/INR, before Indian duty and GST)
+function CommodityRow() {
+  const [c, setC] = useState(null)
+  const [tip, setTip] = useState(null)
+  useEffect(() => {
+    let alive = true
+    const load = () => { if (document.visibilityState === 'visible') api('/api/funds/commodities').then((x) => alive && setC(x)).catch(() => {}) }
+    load()
+    const t = setInterval(load, 300000)
+    return () => { alive = false; clearInterval(t) }
+  }, [])
+  if (!c?.cards?.length) return null
+  return (
+    <div className="ix-strip" style={{ marginTop: 8 }}>
+      {c.cards.map((k) => {
+        const up = (k.day || 0) >= 0
+        return (
+          <div key={k.id} className="ix" onClick={() => setTip(tip === k.id ? null : k.id)} title={k.about || ''}>
+            <div className="ix-top"><span className="ix-name">{k.name}</span></div>
+            {k.error ? <div className="small muted">not available</div> : (
+              <div className="ix-row">
+                <div>
+                  <div className="ix-val">{ok(k.inr) ? `₹${num(k.inr)}` : `$${num(k.usd)}`} <span className="small muted" style={{ fontWeight: 400 }}>{ok(k.inr) ? k.inr_unit.replace('₹ ', '') : k.usd_unit}</span></div>
+                  <div className={`ix-chg ${up ? 't-good' : 't-bad'}`}>{up ? '▲' : '▼'} {signed(k.day, 2, '%')} <span className="muted">· ${num(k.usd)} {k.usd_unit}</span></div>
+                </div>
+                <Spark data={(k.spark || []).map((p) => p.v)} up={up} />
+              </div>
+            )}
+            {tip === k.id && !k.error && (
+              <div className="ix-tip small">
+                <div>1 month {signed(k.inr_chg?.['1M'] ?? k.chg?.['1M'], 1, '%')} · 1 year {signed(k.inr_chg?.['1Y'] ?? k.chg?.['1Y'], 1, '%')} · 5 years {signed(k.inr_chg?.['5Y'] ?? k.chg?.['5Y'], 1, '%')}{k.inr_chg ? ' (in rupees)' : ''}</div>
+                <div>1-year range ${num(k.low52)} – ${num(k.high52)} {k.usd_unit}</div>
+                <div className="muted">{k.about}</div>
+                <div className="muted">World futures price × USD/INR{c.fx ? ` ${c.fx.rate}` : ''}, before Indian import duty and GST · {k.date}</div>
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function IndexStrip({ market }) {
   const [d, setD] = useState(null)
   const [tip, setTip] = useState(null)
@@ -51,6 +94,7 @@ export default function IndexStrip({ market }) {
           )
         })}
       </div>
+      <CommodityRow />
       <div className="ix-foot small muted"><span className={`ix-dot ${live ? 'on' : ''}`} />{live ? 'Live · updates every minute' : 'Closed · last close'}<span className="src-note"> · Yahoo</span> · may be delayed · tap a card for ranges</div>
     </div>
   )
