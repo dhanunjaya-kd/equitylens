@@ -98,7 +98,7 @@ function Look({ L, total }) {
             <Pie data={L.sectors} dataKey="pct" nameKey="name" innerRadius={50} outerRadius={90} paddingAngle={1}>{L.sectors.map((s, i) => <Cell key={s.name} fill={PIE[i % PIE.length]} />)}</Pie>
             <Tooltip contentStyle={TIP} formatter={(v) => `${Number(v).toFixed(2)}%`} /></PieChart></ResponsiveContainer></div>
           <table className="tbl"><tbody>{L.sectors.map((s, i) => <tr key={s.name}><td style={{ textAlign: 'left' }}><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: PIE[i % PIE.length], marginRight: 6 }} />{s.name}</td><td>{s.pct.toFixed(2)}%</td></tr>)}</tbody></table>
-          <Why>Sector names are each fund house's own labels, so the same industry can appear under two close names. Percentages are of all your fund money; the rest is cash, bonds, gold and anything that is not a share.</Why>
+          <Why>Sector names follow AMFI's industry list; a fund house's own spelling of the same industry is merged into it, and a label that isn't plainly the same is kept as printed. Percentages are of all your fund money; the rest is cash, bonds, gold and anything that is not a share.</Why>
         </div>
         <div className="card" style={{ flex: '1 1 340px' }}>
           <h3>Company size mix</h3>

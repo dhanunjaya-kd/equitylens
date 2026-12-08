@@ -404,3 +404,12 @@ def test_my_tax_fifo_and_harvest():
     assert v["equity"]["room"] == round(125000 - (1200 - 400.02), 2) and v["rows"][0]["harvest"]["units"] == 110.0
     bad = T.scheme_tax(f, {**sc, "units": 99.0}, date(2026, 12, 8))
     assert "add up" in bad["skip"]
+
+
+def test_sector_names_merge_only_plain_matches():
+    from app.funds.sectors import normalize as n
+    assert n("IT-SOFTWARE") == n("It Software") == "IT - Software"
+    assert n("Banking") == n("BANKS") == "Banks"
+    assert n("Pharmaceuticals and Biotechnology") == "Pharmaceuticals & Biotechnology"
+    assert n("Non-Ferrous Metals") == "Non - Ferrous Metals"
+    assert n("Oil & Gas") == "Oil & Gas" and n("SOMETHING NEW") == "Something New" and n("") == ""

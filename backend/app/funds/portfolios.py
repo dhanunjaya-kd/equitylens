@@ -35,6 +35,7 @@ import requests
 
 from .. import calendars, config, store
 from . import holdings as H
+from . import sectors as SECT
 
 IST = calendars.IST
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
@@ -315,7 +316,7 @@ def _lock(k: str) -> threading.Lock:
 
 
 def _compact(b: dict) -> dict:
-    rows = [{"n": x["name"][:90], "i": x["isin"], "ind": x["industry"][:60], "q": x["qty"], "v": x["value"], "p": x["pct"],
+    rows = [{"n": x["name"][:90], "i": x["isin"], "ind": SECT.normalize(x["industry"])[:60], "q": x["qty"], "v": x["value"], "p": x["pct"],
              "s": (x["section"] or "")[:50]} for x in b["holdings"]]
     return {"scheme": b["scheme"][:120], "as_of": b["as_of"].isoformat() if b["as_of"] else None, "rows": rows}
 
@@ -653,7 +654,7 @@ def summarise(scheme: dict, cur: dict, prev: Optional[dict], cur_month: str, pre
 
 # ------------------------------------------------------------------ background loading (the page asks, then polls)
 _jobs: dict[str, dict] = {}
-VIEW_V = 3          # bump when the fund-page view changes, so saved views are worked out again
+VIEW_V = 4          # bump when the fund-page view changes, so saved views are worked out again
 
 
 def holdings_for(scheme: dict, deals: list[dict]) -> dict:
