@@ -1,9 +1,49 @@
+import { clearSaved, isOffline, load, markOffline, markOnline, reachable, save } from './offline'
+
+const SLOW = Symbol('slow')
+const NO_SAVE = /^\/api\/(stream|report)\//            // live streams and PDF downloads are never kept
+const OFFLINE_MSG = "Can't reach EquityLens right now, and this wasn't opened on this device before."
+
+// A read the server can't answer: the last saved copy, or an honest error.
+async function fallback(path) {
+  const hit = await load(path)
+  if (hit) { markOffline(hit.t); return hit }
+  markOffline(null)
+  return null
+}
+
 export async function api(path, opts = {}) {
-  const r = await fetch(path, opts)
-  let body = null
-  try { body = await r.json() } catch { /* not json */ }
+  const read = !opts.method || opts.method === 'GET'
+  const keep = read && !opts.body && !NO_SAVE.test(path)
+  let r
+  if (!keep) {
+    r = await fetch(path, opts)
+  } else {
+    const p = fetch(path, opts)
+    p.catch(() => {})
+    try {
+      // On another network the request just hangs: after a short wait, check whether the server is there at all.
+      r = await Promise.race([p, new Promise((res) => setTimeout(() => res(SLOW), isOffline() ? 1500 : 6000))])
+      if (r === SLOW) {
+        if (!(await reachable())) { const hit = await fallback(path); if (hit) return hit.body; throw new Error(OFFLINE_MSG) }
+        r = await p
+      }
+    } catch (e) {
+      if (e.message === OFFLINE_MSG) throw e
+      const hit = await fallback(path)                     // network error: no route to the PC
+      if (hit) return hit.body
+      throw new Error(OFFLINE_MSG)
+    }
+    if ([502, 503, 504].includes(r.status)) {
+      const hit = await fallback(path)
+      if (hit) return hit.body
+    }
+  }
+  let body = null, text = null
+  try { text = await r.text(); body = JSON.parse(text) } catch { /* not json */ }
   if (r.status === 401 && body && body.login) window.dispatchEvent(new Event('eql-login'))
   if (!r.ok) throw new Error((body && body.detail) || `Request failed (${r.status})`)
+  if (keep) { markOnline(); if (body !== null) save(path, text) }
   return body
 }
 
@@ -145,6 +185,7 @@ export const dropDeviceBackup = () => { localStorage.removeItem('eql_device_back
 export async function signOut() {
   try { await api('/api/auth/logout', { method: 'POST' }) } catch { /* already signed out */ }
   for (const k of Object.keys(SYNC)) localStorage.removeItem(k)         // the next person on this device sees none of it
+  await clearSaved()                                                     // nor the saved offline copies
   window.location.hash = '#/'
   window.location.reload()
 }

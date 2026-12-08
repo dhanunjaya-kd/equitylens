@@ -24,6 +24,7 @@ import BreakingBar from './components/BreakingBar'
 import { Gate } from './components/Access'
 import DesktopUpdate from './components/DesktopUpdate'
 import { ScanIndicator } from './components/Automation'
+import OfflineBar, { PageGuard } from './components/OfflineBar'
 
 const Home = lazy(() => import('./pages/Home'))
 const Stock = lazy(() => import('./pages/Stock'))
@@ -168,11 +169,12 @@ function App() {
         </div>
       </header>
       <main className={route.page === 'terminal' ? 'wrap wrap-wide' : 'wrap'} key={market}>
+        <OfflineBar />
         <BreakingBar market={route.page === 'stock' ? (isUS(route.symbol) ? 'US' : 'IN') : market} />
         {route.page !== 'settings' && <IndexStrip market={route.page === 'stock' ? (isUS(route.symbol) ? 'US' : 'IN') : market} />}
         {alive.map((p) => (
           <div key={p.key} className="page-slot" style={p.key === routeKey(route) ? undefined : { display: 'none' }}>
-            <Suspense fallback={<Loading text="Loading page…" />}>{renderPage(p.route)}</Suspense>
+            <PageGuard><Suspense fallback={<Loading text="Loading page…" />}>{renderPage(p.route)}</Suspense></PageGuard>
           </div>
         ))}
       </main>
@@ -181,5 +183,39 @@ function App() {
     </div>
   )
 }
+
+// Phones and tablets: fetch every page's code once while connected, so pages still open after the network changes.
+const warm = () => {
+  import('./pages/Home').catch(() => {})
+  import('./pages/Stock').catch(() => {})
+  import('./pages/Rankings').catch(() => {})
+  import('./pages/Watch').catch(() => {})
+  import('./pages/Compare').catch(() => {})
+  import('./pages/Screener').catch(() => {})
+  import('./pages/Movers').catch(() => {})
+  import('./pages/Heatmap').catch(() => {})
+  import('./pages/PreMarket').catch(() => {})
+  import('./pages/Account').catch(() => {})
+  import('./pages/Calendar').catch(() => {})
+  import('./pages/SmartMoney').catch(() => {})
+  import('./pages/FiiDii').catch(() => {})
+  import('./pages/News').catch(() => {})
+  import('./pages/IPO').catch(() => {})
+  import('./pages/Terminal').catch(() => {})
+  import('./pages/Scanners').catch(() => {})
+  import('./pages/Patterns').catch(() => {})
+  import('./pages/Dashboard').catch(() => {})
+  import('./pages/Guide').catch(() => {})
+  import('./pages/Portfolio').catch(() => {})
+  import('./pages/FundLens').catch(() => {})
+  import('./pages/MyFunds').catch(() => {})
+  import('./pages/BondDesk').catch(() => {})
+  import('./pages/EtfDesk').catch(() => {})
+  import('./pages/FundsGuide').catch(() => {})
+  import('./pages/FundCompare').catch(() => {})
+  import('./pages/FundLeaders').catch(() => {})
+  import('./pages/AI').catch(() => {})
+}
+if (!isDesktop()) setTimeout(() => (window.requestIdleCallback || setTimeout)(warm), 8000)
 
 createRoot(document.getElementById('root')).render(<Gate><App /></Gate>)

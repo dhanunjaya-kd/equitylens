@@ -1545,3 +1545,11 @@ svg g.cd line, svg g.cd rect { stroke: #ef4444; fill: #ef4444; }
 
 .pdf-btn { background: var(--accent); color: #06121a; border-color: var(--accent); font-weight: 700; white-space: nowrap; }
 .pdf-btn:disabled { opacity: .7; cursor: progress; }
+
+/* offline: last saved values instead of a blank screen */
+.offline-bar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 8px 0; padding: 9px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45;
+  background: color-mix(in srgb, #f59e0b 14%, var(--card, #fff)); border: 1px solid color-mix(in srgb, #f59e0b 45%, transparent); }
+.offline-bar > span:not(.dot) { flex: 1; min-width: 0; }
+.offline-bar .dot { width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; flex: none; }
+.offline-bar.ok { background: color-mix(in srgb, #10b981 14%, var(--card, #fff)); border-color: color-mix(in srgb, #10b981 45%, transparent); justify-content: space-between; }
