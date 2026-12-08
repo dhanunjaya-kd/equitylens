@@ -862,6 +862,18 @@ def bonds_desk(force: bool = False):
     return bonds.desk(force)
 
 
+@app.get("/api/funds/categories")
+def funds_categories():
+    from .funds import leaders
+    return {"categories": leaders.categories()}
+
+
+@app.get("/api/funds/leaders")
+def funds_leaders(category: str):
+    from .funds import leaders
+    return leaders.leaders(category)
+
+
 @app.get("/api/funds/compare")
 def funds_compare(codes: str):
     from .funds import compare, data

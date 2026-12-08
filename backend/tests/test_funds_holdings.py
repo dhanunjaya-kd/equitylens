@@ -436,3 +436,25 @@ def test_compare_funds_on_common_dates(monkeypatch):
     import pytest
     with pytest.raises(D.FundError):
         CP.compare(["1"])
+
+
+def test_category_leaders_rank_on_same_dates(monkeypatch):
+    from datetime import date, timedelta
+    from app.funds import data as D, leaders as L
+    def series(rate, years=7, start="2019-12-01"):
+        d0 = date.fromisoformat(start)
+        return [((d0 + timedelta(days=i)).isoformat(), 10 * (1 + rate) ** (i / 365.25)) for i in range(int(365.25 * years))]
+    navs = {"a": series(0.15), "b": series(0.10), "c": series(0.05), "d": series(0.20, 2, "2024-12-01")}
+    end = navs["a"][-1][0]
+    rows = [{"code": c, "name": f"{c.upper()} Fund - Direct Plan - Growth", "plan": "Direct", "option": "Growth", "amc": "X", "category": "Equity Scheme - Flexi Cap Fund", "date": end, "nav": 1} for c in navs]
+    monkeypatch.setattr(D, "master", lambda: {"rows": rows})
+    monkeypatch.setattr(D, "_today", lambda: date.fromisoformat(end))
+    monkeypatch.setattr(D, "nav_history", lambda c: navs[c])
+    monkeypatch.setattr(D, "benchmark_for", lambda r: None)
+    monkeypatch.setattr(D, "ter_for", lambda r: {"direct": 0.7})
+    assert L.categories() == [{"category": "Equity Scheme - Flexi Cap Fund", "funds": 4}]
+    out = L.build("Equity Scheme - Flexi Cap Fund", {})
+    by = {f["code"]: f for f in out["funds"]}
+    assert by["a"]["rank"]["median_rank"] == 100.0 and by["c"]["rank"]["median_rank"] == 0.0 and by["a"]["rank"]["top_q"] == 100.0
+    assert by["d"]["rank"] is None and by["d"]["periods"]["3Y"] is None and abs(by["b"]["periods"]["5Y"] - 10) < 0.1
+    assert by["a"]["worst5"] is None and by["a"]["ter"] == 0.7 and out["ranked"] == 3
