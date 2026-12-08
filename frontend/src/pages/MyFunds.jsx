@@ -127,6 +127,49 @@ function Look({ L, total }) {
   )
 }
 
+const CLS = { equity: 'Equity', debt: 'Debt', other: 'Gold / intl / FoF', check: 'Check' }
+function Tax({ t }) {
+  if (t.error) return <div className="card small muted">Tax view not available: {t.error}</div>
+  const e = t.equity, used = Math.max(0, e.lt_realised), done = t.rows.filter((r) => !r.skip), skipped = t.rows.filter((r) => r.skip)
+  return (
+    <div className="card">
+      <h3 style={{ marginBottom: 2 }}>Tax view — financial year {t.fy}</h3>
+      <div className="small muted">Worked out from your statement's own purchases and sales, oldest units first (first-in-first-out, as the tax rules require).</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, margin: '10px 0' }}>
+        <Fact k="Equity long-term gains booked" v={rs(e.lt_realised)} sub={`since ${day(t.fy_from)}`} />
+        <Fact k="Tax-free room left" v={<span className="t-good">{rs(e.room)}</span>} sub={`of ₹1,25,000 a year`} />
+        <Fact k="Equity short-term gains booked" v={rs(e.st_realised)} sub={e.tax_st_so_far ? `≈ ${rs(e.tax_st_so_far)} tax at 20%` : 'no tax due on these'} />
+        <Fact k="Unbooked equity gains" v={rs(e.unrealised_lt + e.unrealised_st)} sub={`long-term ${rs(e.unrealised_lt)} · short-term ${rs(e.unrealised_st)}`} />
+      </div>
+      <div style={{ height: 10, background: 'var(--card2)', borderRadius: 5, overflow: 'hidden', marginBottom: 4 }}>
+        <div style={{ width: `${Math.min(100, used / e.limit * 100)}%`, height: '100%', background: used > e.limit ? '#ef4444' : '#0f9d8a' }} /></div>
+      <div className="small muted" style={{ marginBottom: 8 }}>₹1.25 lakh yearly limit used: {rs(used)}{e.tax_lt_so_far ? ` · above the limit, ≈ ${rs(e.tax_lt_so_far)} tax at 12.5%` : ''}</div>
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <thead><tr><th style={{ textAlign: 'left' }}>Fund</th><th>Tax class</th><th>Booked this year</th><th>Unbooked: long-term</th><th>Unbooked: short-term</th><th style={{ textAlign: 'left' }}>Worth knowing</th></tr></thead>
+          <tbody>{done.map((r) => (
+            <tr key={r.name}>
+              <td style={{ textAlign: 'left' }}>{r.name.split(' - ')[0]}<div className="small muted">{r.n_lots} purchase lots{r.grandfathered ? ' · pre-2018 units use the 31 Jan 2018 NAV' : ''}</div></td>
+              <td title={r.class_why}><span className={r.class === 'check' ? 't-warn' : ''}>{CLS[r.class]}</span></td>
+              <td>{rs(r.realised.lt + r.realised.st)}<div className="small muted">LT {rs(r.realised.lt)} · ST {rs(r.realised.st)}</div></td>
+              <td className={tone(r.unrealised.lt)}>{r.class === 'debt' ? '—' : rs(r.unrealised.lt)}</td>
+              <td className={tone(r.unrealised.st)}>{rs(r.unrealised.st)}</td>
+              <td style={{ textAlign: 'left' }} className="small">
+                {r.harvest && <div className="t-good">Sell {num(r.harvest.units)} units (≈ {rs(r.harvest.amount)}) and buy back: books {rs(r.harvest.gain)} of gains tax-free this year.</div>}
+                {r.next_long && <div>{num(r.next_long.units)} units turn long-term on {day(r.next_long.date)} (gain now {rs(r.next_long.gain)}) — selling before that is taxed {r.class === 'equity' ? 'at 20%' : 'at your slab rate'}.</div>}
+                {r.locked_units > 0 && <div className="t-warn">{num(r.locked_units)} units still in the 3-year ELSS lock-in.</div>}
+                {r.class === 'debt' && <div className="muted">All gains taxed at your slab rate, however long you hold.</div>}
+                {r.class === 'check' && <div className="t-warn">{r.class_why}</div>}
+              </td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+      {skipped.length > 0 && <div className="small muted" style={{ marginTop: 6 }}>Not worked out: {skipped.map((r) => `${r.name.split(' - ')[0]} (${r.skip})`).join('; ')}.</div>}
+      <Why>Equity funds: long-term after 12 months, taxed 12.5% on the year's long-term gains above ₹1.25 lakh; short-term 20%. Gold, international and fund-of-funds: long-term after 24 months at 12.5%, otherwise your slab rate. Debt funds bought from April 2023: your slab rate always. Units bought before 1 Feb 2018 count their cost as at least the 31 Jan 2018 NAV. Cess and surcharge are not added. "Sell and buy back" uses this year's tax-free room by resetting the cost; exit loads (usually none after one year) and gains you booked in shares or other funds elsewhere are not counted here, so check them before acting. Not tax advice.</Why>
+    </div>
+  )
+}
+
 export default function MyFunds() {
   const [x, setX] = useState(null), [err, setErr] = useState('')
   useEffect(() => {
@@ -167,6 +210,7 @@ export default function MyFunds() {
           <Tooltip contentStyle={TIP} formatter={(v) => `${Number(v).toFixed(1)}%`} /><Bar dataKey="v" name="Share" fill="#0f9d8a" radius={[0, 4, 4, 0]} /></BarChart></ResponsiveContainer></div>
       </div>
       <Funds x={x} />
+      {x.tax && <Tax t={x.tax} />}
       {x.look && <Look L={x.look} total={x.total} />}
       <Upload onDone={setX} again />
       <div className="card small"><button className="btn ghost" onClick={forget}>Remove the saved statement</button></div>

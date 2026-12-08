@@ -377,3 +377,30 @@ def test_my_cas_depository_statement(monkeypatch):
     monkeypatch.setattr(D, "ter_for", lambda r: None)
     x = C.xray(want_lookthrough=False)
     assert x["depository"] and x["total"] == 210.0 and x["cost"] == 150.0 and x["funds"][0]["xirr"] is None
+
+
+def test_my_tax_fifo_and_harvest():
+    from datetime import date
+    from app.funds import mytax as T
+    assert T.add_months(date(2024, 1, 31), 1) == date(2024, 2, 29) and T.fy_start(date(2026, 12, 8)) == date(2026, 4, 1)
+    assert T.tax_class("Equity Scheme - Flexi Cap Fund", "x")[0] == "equity"
+    assert T.tax_class("Debt Scheme - Liquid Fund", "x")[0] == "debt"
+    assert T.tax_class("Other Scheme - FoF Domestic", "SBI Gold Fund")[0] == "other"
+    assert T.tax_class("Hybrid Scheme - Balanced Advantage", "x")[0] == "check"
+    tx = [{"d": "2024-01-10", "t": "PURCHASE_SIP", "u": 100.0, "a": 1000.0},
+          {"d": "2024-01-10", "t": "STAMP_DUTY_TAX", "u": None, "a": 0.05},
+          {"d": "2025-06-10", "t": "PURCHASE_SIP", "u": 50.0, "a": 1000.0},
+          {"d": "2026-05-01", "t": "REDEMPTION", "u": -40.0, "a": -1200.0}]
+    lots, sales, prob = T.build_lots(tx)
+    assert prob is None and [round(x["u"], 3) for x in lots] == [60.0, 50.0] and abs(lots[0]["cost"] - 600.03) < 0.01
+    f = {"name": "F", "cas_name": "F", "code": None, "category": "Equity Scheme - Flexi Cap Fund", "nav": 40.0}
+    sc = {"name": "F", "tx": tx, "open": 0, "units": 110.0}
+    r = T.scheme_tax(f, sc, date(2026, 12, 8))
+    assert abs(r["realised"]["lt"] - (1200 - 400.02)) < 0.05 and r["realised"]["st"] == 0
+    assert abs(r["unrealised"]["lt"] - (2400 - 600.03 + 2000 - 1000)) < 0.05 and r["unrealised"]["st"] == 0 and r["next_long"] is None
+    r2 = T.scheme_tax(f, sc, date(2026, 6, 1))                     # second lot still short-term on this day
+    assert r2["next_long"]["date"] == "2026-06-10" and r2["next_long"]["units"] == 50.0
+    v = T.tax_view([f], [sc], date(2026, 12, 8))
+    assert v["equity"]["room"] == round(125000 - (1200 - 400.02), 2) and v["rows"][0]["harvest"]["units"] == 110.0
+    bad = T.scheme_tax(f, {**sc, "units": 99.0}, date(2026, 12, 8))
+    assert "add up" in bad["skip"]

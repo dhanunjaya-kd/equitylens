@@ -128,13 +128,15 @@ def xray(want_lookthrough: bool = True) -> dict:
     by_isin = {r["isin"]: r for r in master if r.get("isin")}
     by_code = {r["code"]: r for r in master}
     today = datetime.now(IST).date().isoformat()
-    funds, all_flows, missing = [], [], []
+    funds, all_flows, missing, sold = [], [], [], []
     for sc in cas["schemes"]:
         units = sc.get("units") or 0
         fl = flows_of(sc["tx"])
         row = _scheme_row(sc, by_isin, by_code)
         if units <= 0.001:
             all_flows += fl                                   # fully sold: its cash still counts in the overall return
+            sold.append({"name": row["name"] if row else sc["name"], "cas_name": sc["name"], "code": row["code"] if row else None,
+                         "category": row.get("category") if row else sc.get("type"), "nav": row["nav"] if row else 0})
             continue
         if row:
             value, nav, nav_date = units * row["nav"], row["nav"], row["date"]
@@ -183,6 +185,11 @@ def xray(want_lookthrough: bool = True) -> dict:
         w = sum(a for a, _ in ter)
         out["ter"] = {"weighted": round(sum(a * v for a, v in ter) / w, 3), "covered_pct": round(w / total * 100, 1) if total else 0,
                       "yearly_rupees": round(sum(a * v / 100 for a, v in ter), 0)}
+    try:
+        from . import mytax
+        out["tax"] = mytax.tax_view(funds + sold, cas["schemes"], datetime.now(IST).date())
+    except Exception as e:  # noqa: BLE001
+        out["tax"] = {"error": f"{type(e).__name__}: {str(e)[:160]}"}
     if want_lookthrough:
         out["look"] = lookthrough(funds, by_code)
     return out
