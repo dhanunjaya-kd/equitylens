@@ -13,7 +13,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 BE="$ROOT/backend"
 PORT="$(grep -E '^[[:space:]]*EQL_PORT=' "$BE/.env" 2>/dev/null | tail -n 1 | cut -d= -f2 | tr -d ' "\r')"
-PORT="${PORT:-8600}"
+PORT="${EQL_PORT:-${PORT:-8600}}"
 URL="http://localhost:$PORT"
 LOG="$BE/data/logs/equitylens.log"
 
