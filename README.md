@@ -915,11 +915,25 @@ With no window there is nowhere for messages to appear, so everything goes to **
 <details>
 <summary><b>Manual setup (step by step)</b></summary>
 
+From the repository root, use the commands for your shell.
+
+**Windows PowerShell** (with Python 3.11 or newer on PATH)
+
+```powershell
+cd backend
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe selftest.py
+.\venv\Scripts\python.exe run.py
+```
+
+**macOS or Linux**
+
 ```bash
 cd backend
 python3 -m venv venv
-source venv/bin/activate            # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+source venv/bin/activate
+python -m pip install -r requirements.txt
 python selftest.py
 python run.py
 ```
