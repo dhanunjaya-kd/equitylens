@@ -42,7 +42,7 @@ stop_app() {
 
 case "${1:-start}" in
   stop) stop_app; exit 0 ;;
-  log)  mkdir -p "$(dirname "$LOG")"; touch "$LOG"; exec tail -n 50 -f "$LOG" ;;
+  log)  mkdir -p "$(dirname "$LOG")"; touch "$LOG"; exec tail -n 50 -F "$LOG" ;;
   start|fg) ;;
   setup) ;;
   *) echo "Use: ./start.sh [stop|log|fg]"; exit 1 ;;
