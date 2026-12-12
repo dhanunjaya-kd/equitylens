@@ -7,7 +7,8 @@ from pathlib import Path
 root = Path(__file__).parent
 tests_dir = root / "tests"
 files = sorted(p.name for p in tests_dir.glob("test_*.py"))
-env = {**os.environ, "PYTHONPATH": str(root)}
+# offline tests: the AI provider set in a personal backend/.env (e.g. claude) must not reach them
+env = {**os.environ, "PYTHONPATH": str(root), "EQL_AI_PROVIDER": "demo"}
 total = failed = 0
 for f in files:
     r = subprocess.run([sys.executable, str(tests_dir / f)], capture_output=True, text=True, env=env)

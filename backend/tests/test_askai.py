@@ -7,6 +7,7 @@ from pathlib import Path
 
 os.environ.setdefault("EQL_DATA_DIR", tempfile.mkdtemp())
 os.environ["EQL_DEMO"] = "1"
+os.environ["EQL_AI_PROVIDER"] = "demo"        # a personal backend/.env (provider=claude) must not reach the tests
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import ai, askai, store  # noqa: E402
 
