@@ -1670,6 +1670,11 @@ def scan_status(market: str = ""):
     return service.scan_status(market or None)
 
 
+# ------------------------------------------------------------ Ask AI (the ✦ assistant on every page)
+from . import askai  # noqa: E402
+app.include_router(askai.router)
+
+
 # ------------------------------------------------------------ web app
 if (config.STATIC_DIR / "index.html").exists():
     class _Assets(StaticFiles):
