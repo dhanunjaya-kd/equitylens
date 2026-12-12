@@ -80,6 +80,30 @@ def test_plan_picks_the_right_data():
     assert "portfolio" in p["kinds"] and not askai.wants_web("How is my portfolio doing?", p)
 
 
+def test_equitylens_features_are_routed_to_their_own_pages():
+    p = askai.plan("Show me the top picks")
+    assert p["kinds"] == ["rankings"] and askai.links(p)[0]["route"] == "rankings"
+    p = askai.plan("TESTCO vs TESTBANK — which is better?")
+    assert p["compare"] and p["symbols"] == ["TESTCO", "TESTBANK"] and askai.links(p)[0]["route"] == "compare?s=TESTCO,TESTBANK"
+    p = askai.plan("TESTCO price map levels")
+    assert p["stock_kinds"] == ["pricemap"] and "stock/TESTCO/pricemap" in [l["route"] for l in askai.links(p)]
+    p = askai.plan("TESTCO insider deals")
+    assert p["stock_kinds"] == ["stockmoney"] and "smartmoney" not in p["kinds"]
+    assert askai.plan("Results calendar this week")["kinds"] == ["calendar"]           # not the whole Dashboard
+    assert askai.plan("Bulk and block deals today")["kinds"] == ["smartmoney"]
+    assert askai.plan("Best flexi cap mutual fund")["kinds"] == ["funds"]
+    p = askai.plan("Explain TESTCO forensic scores simply")
+    assert p["full_report"] and "stock/TESTCO/forensics" in [l["route"] for l in askai.links(p, "Explain TESTCO forensic scores simply")]
+
+
+def test_report_summary_uses_equitylens_names():
+    from app import service
+    s = askai.report_summary(service.build_report("TESTCO"))
+    for k in ("verdict", "scores_0_100", "metrics", "fair_value", "forensics", "entry_decision", "outlook_by_years", "red_flags"):
+        assert k in s
+    assert s["company"] == "Test Industries Ltd"
+
+
 def test_charts_only_from_price_data():
     item = {"title": "X", "source": "s", "unit": "₹", "series": [["2024-01-01", 100], ["2024-06-01", 90], ["2024-12-31", 110]],
             "data": {"name": "X", "period": "2024", "return_pct": 10, "max_drawdown_pct": -10, "drawdown_peak_date": "2024-01-01",
@@ -105,6 +129,7 @@ def test_demo_stream_end_to_end():
     assert evs[-1]["type"] == "done" and "Evidence:" in res["text"]
     assert [c["type"] for c in res["charts"]][:2] == ["line", "bars"]
     assert any("price history" in e["title"] for e in res["evidence"])
+    assert res["links"][0]["route"] == "stock/TESTCO"
 
 
 def test_no_question_is_an_error():
@@ -147,6 +172,12 @@ def test_web_failure_falls_back_to_equitylens_data():
     res = evs[-1]["result"]
     assert res["text"].startswith("TESTCO rose") and res["web"] is False
     assert any(w.startswith("web search") for w in res["warnings"])
+
+
+def test_page_script_and_styles_are_served():
+    js, css = askai.ui_js(), askai.ui_css()                  # the routes index.html loads (/askai.js, /askai.css)
+    assert js.media_type == "application/javascript" and "EQLAskAI" in Path(js.path).read_text(encoding="utf-8")
+    assert css.media_type == "text/css" and "#eql-askai" in Path(css.path).read_text(encoding="utf-8")
 
 
 if __name__ == "__main__":
