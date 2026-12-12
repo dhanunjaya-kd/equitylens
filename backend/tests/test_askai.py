@@ -1,0 +1,156 @@
+"""Ask AI (the assistant on every page), network-free:  python tests/test_askai.py"""
+import datetime as dt
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("EQL_DATA_DIR", tempfile.mkdtemp())
+os.environ["EQL_DEMO"] = "1"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app import ai, askai, store  # noqa: E402
+
+store.init()
+TODAY = dt.date(2026, 12, 12)
+
+
+def bars(closes, start=dt.date(2024, 1, 1)):
+    out, d = [], start
+    for c in closes:
+        while d.weekday() >= 5:
+            d += dt.timedelta(days=1)
+        out.append({"t": d.isoformat(), "o": c, "h": c * 1.01, "l": c * 0.99, "c": c, "v": 1})
+        d += dt.timedelta(days=1)
+    return out
+
+
+class Resp:
+    def __init__(self, data, status=200):
+        self._d, self.status_code, self.text = data, status, str(data)
+
+    def json(self):
+        return self._d
+
+
+class Http:
+    def __init__(self, data):
+        self.data, self.calls = data, []
+
+    def post(self, url, **kw):
+        self.calls.append((url, kw))
+        return Resp(self.data)
+
+
+def test_periods():
+    p = lambda t: askai.period(t, TODAY)
+    assert p("TCS in 2024")[:2] == (dt.date(2024, 1, 1), dt.date(2024, 12, 31))
+    assert p("RELIANCE 2020 to 2024")[2] == "2020 to 2024"
+    assert p("INFY 2010 to 2026")[0] == dt.date(2017, 1, 1)                 # at most 10 years
+    assert p("NIFTY this year")[:2] == (dt.date(2026, 1, 1), TODAY)
+    assert p("last year")[:2] == (dt.date(2025, 1, 1), dt.date(2025, 12, 31))
+    assert p("last 3 years")[2] == "last 3 years"
+    assert p("last month")[2] == "November 2026"
+    assert p("why did it fall")[2] == "last 12 months"
+
+
+def test_stats_return_drawdown_recovery():
+    s = askai.stats(bars([100, 110, 120, 105, 90, 100, 121, 130, 125]))
+    assert s["return_pct"] == 25.0 and s["max_drawdown_pct"] == -25.0
+    assert s["drawdown_peak_close"] == 120 and s["drawdown_trough_close"] == 90 and s["drawdown_recovered_on"]
+    assert s["biggest_up_days"][0]["change_pct"] == 21.0 and s["biggest_down_days"][0]["change_pct"] == -14.29
+    try:
+        askai.stats(bars([100]))
+        raise AssertionError("one day is not a history")
+    except ValueError:
+        pass
+
+
+def test_plan_picks_the_right_data():
+    p = askai.plan("How much did TESTCO return in 2024 and why?")
+    assert p["symbol"] == "TESTCO" and p["history"] and p["report"] and askai.wants_web("How much did TESTCO return in 2024 and why?", p)
+    p = askai.plan("Why did nifty fall last month?")
+    assert p["index"][0] == "^NSEI" and p["history"] and p["market"] == "IN"
+    p = askai.plan("S&P 500 yearly returns, last 5 years")
+    assert p["index"][0] == "^GSPC" and p["market"] == "US"
+    assert askai.plan("Top gainers and losers today and why")["kinds"][0] == "movers"
+    assert "fiidii" in askai.plan("FII DII flows this week")["kinds"]
+    assert askai.plan("Is it cheap vs history?", "IN", "stock", "TESTBANK")["symbol"] == "TESTBANK"
+    assert askai.plan("Explain P/E simply")["kinds"] == [] and not askai.plan("Explain P/E simply")["symbol"]
+    p = askai.plan("How is my portfolio doing?")
+    assert "portfolio" in p["kinds"] and not askai.wants_web("How is my portfolio doing?", p)
+
+
+def test_charts_only_from_price_data():
+    item = {"title": "X", "source": "s", "unit": "₹", "series": [["2024-01-01", 100], ["2024-06-01", 90], ["2024-12-31", 110]],
+            "data": {"name": "X", "period": "2024", "return_pct": 10, "max_drawdown_pct": -10, "drawdown_peak_date": "2024-01-01",
+                     "drawdown_trough_date": "2024-06-01", "monthly_returns": [{"month": f"2024-{m:02d}", "return_pct": m - 6} for m in range(1, 13)],
+                     "best_month": {"month": "2024-12", "return_pct": 6}, "worst_month": {"month": "2024-01", "return_pct": -5},
+                     "yearly_returns": []}}
+    out = askai.charts([item])
+    assert [c["type"] for c in out] == ["line", "bars"] and out[0]["markers"][1]["label"] == "Trough -10%"
+    assert askai.charts([{"title": "News", "source": "s", "data": {"items": []}}]) == []
+
+
+def test_shrink_keeps_it_small():
+    big = {"rows": [{"n": i, "spark": list(range(100)), "note": "x" * 1000} for i in range(200)]}
+    out = askai.shrink(big)
+    assert len(out["rows"]) == 12 and "spark" not in out["rows"][0] and len(out["rows"][0]["note"]) == 400
+
+
+def test_demo_stream_end_to_end():
+    evs = list(askai.stream_ask({"messages": [{"role": "user", "content": "How much did TESTCO return in 2024 and why?"}],
+                                 "market": "IN", "page": "home"}))
+    assert evs[0]["type"] == "status" and any(e["type"] == "delta" for e in evs)
+    res = evs[-1]["result"]
+    assert evs[-1]["type"] == "done" and "Evidence:" in res["text"]
+    assert [c["type"] for c in res["charts"]][:2] == ["line", "bars"]
+    assert any("price history" in e["title"] for e in res["evidence"])
+
+
+def test_no_question_is_an_error():
+    try:
+        list(askai.stream_ask({"messages": []}))
+        raise AssertionError("should fail")
+    except ai.AIError:
+        pass
+
+
+def test_web_search_claude_gemini_openai():
+    s = ai.load_settings() | {"anthropic_api_key": "k", "gemini_api_key": "k", "openai_api_key": "k"}
+    msgs = [{"role": "user", "content": "why"}]
+    h = Http({"content": [{"type": "web_search_tool_result", "content": [{"type": "web_search_result", "url": "https://a.example/x", "title": "A"}]},
+                          {"type": "text", "text": "Fell on results."}]})
+    r = askai.web_answer("sys", msgs, s | {"provider": "claude"}, h)
+    assert r["text"] == "Fell on results." and r["sources"] == [{"title": "A", "url": "https://a.example/x"}]
+    assert h.calls[0][1]["json"]["tools"][0]["type"].startswith("web_search")
+    h = Http({"candidates": [{"content": {"parts": [{"text": "G"}]}, "groundingMetadata": {"groundingChunks": [{"web": {"uri": "https://g.example", "title": "G"}}]}}]})
+    assert askai.web_answer("sys", msgs, s | {"provider": "gemini"}, h)["sources"][0]["url"] == "https://g.example"
+    assert h.calls[0][1]["json"]["tools"] == [{"google_search": {}}]
+    h = Http({"output": [{"type": "message", "content": [{"type": "output_text", "text": "O", "annotations": [{"type": "url_citation", "url": "https://o.example", "title": "O"}]}]}]})
+    assert askai.web_answer("sys", msgs, s | {"provider": "openai"}, h)["text"] == "O"
+    try:                                                     # an answer that read no pages is not a web answer
+        askai.web_answer("sys", msgs, s | {"provider": "claude"}, Http({"content": [{"type": "text", "text": "made up"}]}))
+        raise AssertionError("should fail")
+    except ai.AIError:
+        pass
+
+
+def test_web_failure_falls_back_to_equitylens_data():
+    saved = (askai.web_answer, ai.stream_complete, ai.load_settings)
+    askai.web_answer = lambda *a, **k: (_ for _ in ()).throw(ai.AIError("no pages"))
+    ai.stream_complete = lambda system, msgs, **k: iter(["TESTCO ", "rose. ", "Evidence: EquityLens daily prices"])
+    ai.load_settings = lambda: dict(saved[2](), provider="claude", anthropic_api_key="k")
+    try:
+        evs = list(askai.stream_ask({"messages": [{"role": "user", "content": "Why did TESTCO rise in 2024?"}]}))
+    finally:
+        askai.web_answer, ai.stream_complete, ai.load_settings = saved
+    res = evs[-1]["result"]
+    assert res["text"].startswith("TESTCO rose") and res["web"] is False
+    assert any(w.startswith("web search") for w in res["warnings"])
+
+
+if __name__ == "__main__":
+    for k, f in list(globals().items()):
+        if k.startswith("test_"):
+            f()
+            print("PASS", k)
