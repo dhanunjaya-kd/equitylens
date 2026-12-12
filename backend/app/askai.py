@@ -6,9 +6,14 @@ how an EquityLens page works. For every question:
   1. A small router reads the question (no AI needed) and picks EquityLens's own tools:
        price history  -> daily candles (Yahoo, as on the Chart tab), with return %, high/low, max drawdown
                          (peak / trough / recovery), best / worst month, biggest up / down days, yearly returns
-       stock report   -> the same research report the Stock page shows (scores, metrics, valuation, flags)
-       market today   -> Dashboard pulse / breadth / indices, Movers, News, FII/DII, Pre-Market
+       stock report   -> the Stock page's own report: verdict, overall / business / valuation scores, scorecard,
+                         fair value, Piotroski / Altman / Beneish, entry decision, 3·5·10-year stance, red flags
+       stock pages    -> Price map, the stock's Smart money (deals, insiders, delivery), next results date, Compare
+       research       -> Top Picks (Rankings scan, by sector / quality / valuation), Patterns + Scanners, Heatmap,
+                         Smart Money (bulk / block deals, insiders, surveillance), Calendar, FundLens, IPO
+       market today   -> Dashboard pulse / breadth / indices, Movers, News, FII/DII, Pre-Market, Money flow
        yours          -> My Portfolio x-ray and the watchlist on this device
+     Every answer comes with "Open in EquityLens" links to the pages that show more.
   2. The AI (the provider chosen in Settings -> AI) writes one answer from that data. For "why" questions about
      news, a month or a year it may search the web first (Claude web search, Gemini Google Search, OpenAI web
      search); the pages it read are shown as sources. Ollama / Demo answer from EquityLens data only.
@@ -25,11 +30,12 @@ import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
+from pathlib import Path
 from typing import Optional
 
 import requests
 from fastapi import APIRouter, Body
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from . import ai, config
 
@@ -141,26 +147,62 @@ def find_stock(text: str, market: str = "IN", page_symbol: str = "") -> str:
     return ""
 
 
+def find_stocks(text: str, market: str = "IN", limit: int = 3) -> list:
+    """Every stock named in the question, in order (for 'TCS vs INFY')."""
+    out, rest = [], text
+    for _ in range(limit):
+        sym = find_stock(rest, market)
+        if not sym or sym in out:
+            break
+        out.append(sym)
+        t = sym.replace("US:", "")
+        rest = re.sub(r"(?i)(?<![A-Za-z0-9])" + re.escape(t) + r"(?![A-Za-z0-9])", " ", rest)
+        name = (_us_symbols().get(t, ("",))[0] if sym.startswith("US:") else _in_symbols().get(t, "")) or ""
+        core = re.sub(r"\s+", " ", _NAME_TAIL.sub(" ", re.sub(r"[^a-z0-9& ]+", " ", name.lower()))).strip()
+        if len(core) >= 4:
+            rest = re.sub(re.escape(core), " ", rest, flags=re.I)
+    return out
+
+
 # ------------------------------------------------------------------ question types
 HISTORY_Q = re.compile(r"\b(returns?|gave|performance|performed|cagr|drawdowns?|draw down|fell|fall|falls|crash(?:ed)?|"
                        r"rall(?:y|ied)|rose|rise|gain(?:ed|s)?|los[st]|history|historical|year|years|yearly|annual|ytd|"
                        r"months?|monthly|52[- ]week|all[- ]time|multibagger|why did|this week|last week)\b|\b(?:19|20)\d{2}\b",
                        re.I)
-KINDS = [
+KINDS = [   # EquityLens features first: the first 3 that match are fetched
+    ("rankings", r"\b(top picks?|best (?:stocks?|companies|shares)|rankings?|ranked|highest (?:score|rated)|top rated|quality stocks|"
+                 r"undervalued(?: stocks)?|cheap stocks|which stocks|stocks? to (?:research|study|watch)|screen(?:er)?|stock ideas?|"
+                 r"high roce|low debt|compounders?|multibaggers?)\b"),
+    ("smartmoney", r"\b(bulk deals?|block deals?|deals?|insiders?|insider (?:buying|selling)|promoter (?:buying|selling|pledge)|"
+                   r"delivery|surveillance|asm|gsm|smart money)\b"),
+    ("calendar", r"\b(results? (?:date|calendar|this week|next week|coming|season)|earnings (?:date|calendar|this week|next week)|"
+                 r"calendar|economic (?:events?|calendar|data)|when (?:are|is) .{0,30}results)\b"),
+    ("patterns", r"\b(chart patterns?|patterns?|breakouts?|breakdowns?|candlesticks?|scanners?|setups?|golden cross|death cross)\b"),
+    ("funds", r"\b(mutual funds?|funds?|sip|nav|etfs?|index funds?|elss|flexi ?cap|small ?cap fund|mid ?cap fund|bonds?|gilt)\b"),
+    ("sectors", r"\b(sectors?|sector rotation|heatmap|industr(?:y|ies)|which sector)\b"),
+    ("moneyflow", r"\b(money ?flow|where is money (?:going|flowing))\b"),
     ("movers", r"\b(gainers?|losers?|movers?|top stocks|biggest (?:moves?|movers)|moving most|stocks? moving|52[- ]week)\b"),
     ("news", r"\b(news|headlines?|announcements?|why is|why are|what happened|events?|results today)\b"),
     ("fiidii", r"\b(fii|dii|fpi|fpis|institutional|foreign (?:investors?|flows?)|flows?)\b"),
     ("premarket", r"\b(pre-?market|gift ?nifty|opening|open tomorrow|tomorrow)\b"),
     ("portfolio", r"\b(my portfolio|my holdings|holdings|my stocks|portfolio)\b"),
     ("watchlist", r"\b(watchlist|watch list|my list)\b"),
-    ("market", r"\b(market|markets|nifty|sensex|s&p|nasdaq|dow|index|indices|breadth|sectors?|today|this week|this month|"
+    ("market", r"\b(market|markets|nifty|sensex|s&p|nasdaq|dow|index|indices|breadth|today|this week|this month|"
                r"mood|sentiment|advance|decline)\b"),
     ("ipo", r"\b(ipos?|listing|listed recently|sme)\b"),
 ]
 FUNDAMENTAL = re.compile(r"\b(fundamental|valuation|cheap|expensive|fair value|p/?e|pe ratio|peg|roce|roe|debt|margins?|"
                          r"revenue|sales|profit|earnings|eps|cash ?flow|balance sheet|forensic|piotroski|altman|beneish|"
                          r"moat|business|management|dividend|peers?|risks?|red flags?|strengths?|quality|scores?|verdict|"
-                         r"guidance|buy|sell|hold|invest|worth|good stock|long term)\b", re.I)
+                         r"guidance|buy|sell|hold|invest|worth|good stock|long term|entry|enter|fundamentally|future|"
+                         r"3 years?|5 years?|10 years?|outlook|scenario|reverse dcf|promoters?|ownership|shareholding)\b", re.I)
+# Stock-page features a question can ask for (needs a named stock or the stock page you are on)
+STOCK_KINDS = [
+    ("pricemap", r"\b(price ?map|levels?|support|resistance|entry zone|buy zone|stop ?loss|targets?)\b"),
+    ("stockmoney", r"\b(deals?|insiders?|promoter (?:buying|selling|pledge)|delivery|surveillance|smart money|bulk|block)\b"),
+    ("nextresults", r"\b(results? date|next results|when .{0,20}results|earnings date|results? (?:coming|due))\b"),
+]
+COMPARE = re.compile(r"\b(vs\.?|versus|compare|comparison|better|or)\b", re.I)
 WEB_Q = re.compile(r"\b(why|news|latest|today|yesterday|this week|last week|next week|what happened|reasons?|events?|"
                    r"fed|rbi|inflation|cpi|gdp|crude|oil|gold|dollar|rupee|yields?|budget|election|results?|earnings|"
                    r"guidance|tariffs?|war|geopolitic\w*|sebi|ipo|merger|acquisition|order win|downgrade|upgrade)\b|"
@@ -186,9 +228,22 @@ def plan(question: str, market: str = "IN", page: str = "", page_symbol: str = "
                                                       "heatmap", "terminal", "ipo", "portfolio", "watch"):
         kinds = [{"dashboard": "market", "home": "market", "heatmap": "market", "terminal": "market",
                   "watch": "watchlist"}.get(page, page)]
-    return {"symbol": sym, "index": idx, "market": mk, "kinds": kinds[:3], "history": history,
-            "report": bool(sym) and (bool(FUNDAMENTAL.search(q)) or not history or len(kinds) == 0),
-            "full_report": bool(sym) and bool(FUNDAMENTAL.search(q))}
+    own = {"rankings", "smartmoney", "calendar", "patterns", "funds", "sectors", "moneyflow", "portfolio", "watchlist", "ipo"}
+    if "market" in kinds and own & set(kinds) and not re.search(r"\b(market|markets|nifty|sensex|s&p|nasdaq|dow|index|indices)\b", q, re.I):
+        kinds = [k for k in kinds if k != "market"]       # "results calendar this week": the calendar, not the Dashboard
+    many = find_stocks(q, market) if sym else []
+    compare = len(many) >= 2 and bool(COMPARE.search(q))
+    stock_kinds = [k for k, rx in STOCK_KINDS if sym and re.search(rx, q, re.I)]
+    if stock_kinds:                          # "TCS insider deals": the stock's own Smart money, not the market list
+        kinds = [k for k in kinds if not (k == "smartmoney" and "stockmoney" in stock_kinds)
+                 and not (k == "calendar" and "nextresults" in stock_kinds)]
+    if compare:
+        kinds = [k for k in kinds if k not in ("market", "rankings")]
+        history = history and bool(re.search(r"\b(returns?|performance|performed|chart|price|20\d\d)\b", q, re.I))
+    return {"symbol": sym, "symbols": many if compare else ([sym] if sym else []), "compare": compare,
+            "index": idx, "market": mk, "kinds": kinds[:3], "stock_kinds": stock_kinds, "history": history and not compare,
+            "report": bool(sym) and not compare and (bool(FUNDAMENTAL.search(q)) or not history or len(kinds) == 0),
+            "full_report": bool(sym) and not compare and bool(FUNDAMENTAL.search(q))}
 
 
 def wants_web(question: str, p: dict) -> bool:
@@ -350,16 +405,74 @@ def stock_report(sym: str, full: bool) -> dict:
     if full:
         return {"title": f"{rep['company'].get('name') or sym} research report", "source": "EquityLens stock report",
                 "data": json.loads(ai.build_context(rep))}
-    c, a = rep["company"], rep["analysis"]
-    m = {k: v for k, v in (a.get("metrics") or {}).items() if v is not None and isinstance(v, (int, float, str))}
-    data = {"company": c.get("name"), "sector": c.get("sector_path"), "about": (c.get("about") or "")[:600],
-            "verdict": a.get("verdict"), "scores_0_100": a.get("scores"), "metrics": m,
-            "strengths": (a.get("strengths") or [])[:6], "red_flags": (a.get("flags") or [])[:6],
-            "fair_value": (a.get("valuation") or {}).get("fair_value")}
-    return {"title": f"{c.get('name') or sym} summary", "source": "EquityLens stock report", "data": shrink(data)}
+    return {"title": f"{rep['company'].get('name') or sym} summary", "source": "EquityLens stock report",
+            "data": shrink(report_summary(rep)), "symbol": rep.get("symbol") or sym}
 
 
-def market_tool(kind: str, mk: str, watch: list) -> dict:
+KEY_METRICS = ("price", "market_cap", "pe", "peg", "pb", "dividend_yield", "high_52w", "low_52w", "off_high_pct",
+               "sales_cagr_5", "profit_cagr_5", "roce_avg_5", "roe_avg_5", "roce_latest", "roe_latest", "opm_latest",
+               "opm_avg_5", "debt_to_equity", "interest_coverage", "cfo_to_pat_5", "promoter_latest",
+               "promoter_change_8q", "fii_latest", "dii_latest", "price_cagr_5", "price_cagr_10", "is_financial")
+
+
+def report_summary(rep: dict) -> dict:
+    """The parts of an EquityLens stock report a person sees first (Overview + Quick checks), with its own names."""
+    c, a = rep.get("company") or {}, rep.get("analysis") or {}
+    m = a.get("metrics") or {}
+    fx, val = a.get("forensics") or {}, a.get("valuation") or {}
+    fv = val.get("fair_value") or {}
+    pick = lambda d, *ks: {k: d.get(k) for k in ks if isinstance(d, dict) and d.get(k) is not None}
+    hz = a.get("horizons") or {}
+    proj = a.get("projection") or {}
+    return {
+        "symbol": rep.get("symbol"), "company": c.get("name"), "sector": c.get("sector_path"),
+        "about": (c.get("about") or "")[:500],
+        "verdict": pick(a.get("verdict") or {}, "label", "summary"),
+        "scores_0_100": a.get("scores"),                       # overall, business, valuation, growth, quality, strength...
+        "metrics": {k: m.get(k) for k in KEY_METRICS if m.get(k) is not None},
+        "median_pe": a.get("median_pe"),
+        "fair_value": pick(fv, "low", "mid", "high", "upside", "method"),
+        "forensics": {k: pick(fx.get(k) or {}, "available", "score_9", "z", "m", "zone") for k in ("piotroski", "altman", "beneish")},
+        "entry_decision": shrink(a.get("entry"), items=6, text=300),
+        "outlook_by_years": {n: pick(hz.get(n) or {}, "stance") for n in ("3", "5", "10")},
+        "reverse_dcf": pick(proj.get("reverse_dcf") or {}, "required_return", "implied_growth", "delivered_growth_5y", "delivered_growth_10y"),
+        "strengths": (a.get("strengths") or [])[:6],
+        "red_flags": [pick(f, "severity", "text") if isinstance(f, dict) else f for f in (a.get("flags") or [])[:6]],
+        "narrative": (a.get("narrative") or [])[:5],
+    }
+
+
+def compare_tool(symbols: list) -> dict:
+    from . import service
+    out = []
+    for sym in symbols[:3]:
+        try:
+            out.append(report_summary(service.build_report(sym)))
+        except Exception as e:  # noqa: BLE001
+            out.append({"symbol": sym, "error": str(e)[:160]})
+    return {"title": "Compare: " + " vs ".join(s.replace("US:", "") for s in symbols[:3]), "source": "EquityLens stock reports",
+            "data": shrink({"stocks": out}, items=8)}
+
+
+def stock_tool(kind: str, sym: str) -> dict:
+    """EquityLens's own per-stock pages: Price map, Smart money, next results date."""
+    t = sym.replace("US:", "")
+    if kind == "pricemap":
+        from . import pricemap, service, technicals
+        rep = service.build_report(sym)
+        bars, src, ohlc = technicals.get_bars(rep["symbol"])
+        return {"title": f"{t} price map", "source": "EquityLens Price map", "data": shrink(pricemap.build(rep, bars, False), items=10)}
+    if kind == "stockmoney":
+        from . import flows
+        return {"title": f"{t} smart money", "source": "EquityLens Smart money (deals, insiders, delivery, surveillance)",
+                "data": shrink(flows.for_stock(sym), items=12)}
+    if kind == "nextresults":
+        from . import calendars
+        return {"title": f"{t} next results", "source": "EquityLens Calendar", "data": {"next_results": calendars.next_results(sym)}}
+    raise ValueError(f"unknown stock tool {kind}")
+
+
+def market_tool(kind: str, mk: str, watch: list, question: str = "") -> dict:
     if kind == "market":
         from . import dashboard
         out = {"market": mk}
@@ -399,10 +512,125 @@ def market_tool(kind: str, mk: str, watch: list) -> dict:
         from . import today
         return {"title": "My watchlist today", "source": "EquityLens watchlist",
                 "data": shrink(today.get(mk, ",".join(watch[:30])), items=30)}
+    if kind == "rankings":
+        from . import store
+        rows = [r for r in store.all_rankings() if r.get("market", "IN") == mk]
+        if not rows:
+            raise ValueError("No Top Picks scan saved yet for this market: run one in Settings → Scans and data.")
+        q = (question or "").lower()
+        sectors = {str(r.get("sector") or "") for r in rows}
+        hit = [sct for sct in sectors if sct and sct.lower() in q]
+        if hit:
+            rows = [r for r in rows if r.get("sector") in hit]
+        key = "valuation" if re.search(r"\b(cheap|undervalued|value|valuation)\b", q) else \
+            "business" if re.search(r"\b(quality|compounders?|business|moat)\b", q) else "overall"
+        rows.sort(key=lambda r: (r.get(key) is None, -(r.get(key) or 0)))
+        keep = [{k: v for k, v in r.items() if isinstance(v, (int, float, str)) or v is None} for r in rows[:20]]
+        return {"title": f"Top Picks ({'sector ' + ', '.join(hit) + ', ' if hit else ''}sorted by {key} score)",
+                "source": "EquityLens Rankings (Top Picks scan)", "data": shrink({"stocks": keep, "count_in_scan": len(rows)}, items=20)}
+    if kind == "smartmoney":
+        from . import flows
+        out = {}
+        for name, fn in (("deals", flows.deals), ("insiders", lambda: flows.insiders_in(30)), ("surveillance", flows.surveillance)):
+            if mk == "US" and name != "insiders":
+                continue
+            try:
+                out[name] = fn() if name != "insiders" or mk == "IN" else None
+            except Exception as e:  # noqa: BLE001
+                out[name] = {"error": str(e)[:160]}
+        return {"title": "Smart money (deals, insiders, surveillance)", "source": "EquityLens Smart Money", "data": shrink(out, items=12)}
+    if kind == "calendar":
+        from . import calendars
+        start = dt.datetime.now(IST).date()
+        out = {}
+        for name, fn in (("results", calendars.earnings), ("economy", calendars.economy)):
+            try:
+                out[name] = fn(mk, start, 7)
+            except Exception as e:  # noqa: BLE001
+                out[name] = {"error": str(e)[:160]}
+        return {"title": "Calendar: next 7 days", "source": "EquityLens Calendar", "data": shrink(out, items=20)}
+    if kind == "patterns":
+        from . import movers, store
+        hit = store.get_company(f"PATTERNS::{mk}")
+        scans = [{k: r.get(k) for k in ("symbol", "name", "sector", "price", "scan")} for r in movers.get(mk, "1D", "").get("rows", [])
+                 if r.get("scan")][:25]
+        return {"title": "Chart patterns and scanners today", "source": "EquityLens Patterns + Scanners",
+                "data": shrink({"patterns": (hit[1] if hit else {}).get("rows", []), "scanner_hits": scans}, items=20)}
+    if kind == "funds":
+        from .funds import data as fdata
+        words = re.sub(r"\b(mutual|funds?|sip|nav|what|which|is|the|best|good|top|how|did|do|does|a|an|of|for|in|my|returns?|"
+                       r"vs|compare|explain|about|tell|me|scheme|plan|direct|growth|regular|this|year|years|last)\b", " ",
+                       (question or "").lower())
+        term = re.sub(r"[^a-z0-9& ]+", " ", words).strip()
+        out = {}
+        if len(term) >= 3:
+            rows = fdata.search(term)[:5]
+            out["matches"] = rows
+            if rows and (rows[0].get("code") or rows[0].get("scheme_code")):
+                try:
+                    out["fund"] = fdata.fund_page(str(rows[0].get("code") or rows[0].get("scheme_code")))
+                except Exception as e:  # noqa: BLE001
+                    out["fund_error"] = str(e)[:160]
+        if not out.get("matches"):
+            out["note"] = "No fund named: open FundLens / Fund leaders to browse categories."
+        return {"title": "FundLens", "source": "EquityLens FundLens (AMFI data)", "data": shrink(out, items=8)}
+    if kind == "sectors":
+        from . import dashboard, heatmap
+        out = {}
+        for name, fn in (("heatmap", lambda: heatmap.get(mk, "1D", "")), ("rotation", lambda: dashboard.rotation(mk, "daily"))):
+            try:
+                out[name] = fn()
+            except Exception as e:  # noqa: BLE001
+                out[name] = {"error": str(e)[:160]}
+        return {"title": "Sectors today (Heatmap + rotation)", "source": "EquityLens Heatmap / Dashboard", "data": shrink(out, items=14)}
+    if kind == "moneyflow":
+        from . import moneyflow
+        return {"title": "Money flow", "source": "EquityLens Money flow", "data": shrink(moneyflow.get(mk, ""), items=14)}
     if kind == "ipo":
         from . import ipo
         return {"title": "IPOs", "source": "EquityLens IPO", "data": shrink(ipo.us(False) if mk == "US" else ipo.india(False), items=12)}
     raise ValueError(f"unknown tool {kind}")
+
+
+# ------------------------------------------------------------------ open in EquityLens (page links under the answer)
+PAGE = {"market": ("dashboard", "Dashboard"), "movers": ("movers", "Movers"), "news": ("news", "News"),
+        "fiidii": ("fiidii", "FII / DII"), "premarket": ("premarket", "Pre-Market"), "portfolio": ("portfolio", "My Portfolio"),
+        "watchlist": ("watch", "Watchlists"), "ipo": ("ipo", "IPO"), "rankings": ("rankings", "Top Picks"),
+        "smartmoney": ("money", "Smart Money"), "calendar": ("calendar", "Calendar"), "patterns": ("patterns", "Patterns"),
+        "funds": ("funds", "FundLens"), "sectors": ("heatmap", "Heatmap"), "moneyflow": ("money", "Smart Money")}
+STOCK_TAB = {"pricemap": ("pricemap", "Price map"), "stockmoney": ("money", "Smart money"), "nextresults": ("overview", "Results date")}
+
+
+def links(p: dict, q: str = "") -> list:
+    out = []
+    sym = p.get("symbol")
+    if p.get("compare"):
+        out.append({"label": "Compare " + " · ".join(s.replace("US:", "") for s in p["symbols"]), "route": "compare?s=" + ",".join(p["symbols"])})
+    elif sym:
+        t = sym.replace("US:", "")
+        out.append({"label": f"{t} report", "route": f"stock/{sym}"})
+        if re.search(r"\b(forensic|piotroski|altman|beneish|fraud|accounting)\b", q, re.I):
+            out.append({"label": f"{t} forensics", "route": f"stock/{sym}/forensics"})
+        if re.search(r"\b(valuation|fair value|cheap|expensive|dcf)\b", q, re.I):
+            out.append({"label": f"{t} Valuation Lab", "route": f"stock/{sym}/valuation"})
+        if re.search(r"\b(future|3 years?|5 years?|10 years?|outlook|scenario)\b", q, re.I):
+            out.append({"label": f"{t} 3·5·10y", "route": f"stock/{sym}/future"})
+        for k in p.get("stock_kinds", []):
+            tab, lab = STOCK_TAB[k]
+            out.append({"label": f"{t} {lab}", "route": f"stock/{sym}/{tab}"})
+        if p.get("history"):
+            out.append({"label": f"{t} chart", "route": f"stock/{sym}/chart"})
+        out.append({"label": f"{t} AI tab (note, debate)", "route": f"stock/{sym}/ai"})
+    for k in p.get("kinds", []):
+        if k in PAGE:
+            route, lab = PAGE[k]
+            out.append({"label": lab, "route": route})
+    seen, uniq = set(), []
+    for l in out:
+        if l["route"] not in seen:
+            seen.add(l["route"])
+            uniq.append(l)
+    return uniq[:6]
 
 
 # ------------------------------------------------------------------ charts (from tool data only)
@@ -443,7 +671,10 @@ GUIDE = (
     "feature, say so instead of guessing.")
 
 SYSTEM = (
-    "You are EquityLens AI, a market and equity research analyst inside the EquityLens app (India and US markets). "
+    "You are EquityLens AI, the research assistant inside EquityLens: a fundamental equity research app for India and "
+    "the US (stock reports with a verdict and 0-100 scores, forensics, fair value, an entry decision, 3/5/10-year "
+    "scenarios, price map, Top Picks rankings, screener, Smart Money, funds, IPOs, portfolio x-ray). Think like "
+    "EquityLens: start from its own verdict and scores, then explain them with the numbers behind them. "
     "Answer ANY question about markets, stocks, indices, sectors, mutual funds / ETFs / bonds, IPOs, FII/DII flows, "
     "the economy as it affects markets, investing concepts, the user's portfolio or watchlist, or EquityLens itself. "
     "If a question has nothing to do with these, say in one line that you only handle market and EquityLens questions.\n"
@@ -461,6 +692,11 @@ SYSTEM = (
     "without evidence as 'likely' and say why.\n"
     "4. Concepts (ratios, valuation, indicators, how funds/IPOs work): answer from knowledge, simply, with a short "
     "example in ₹ or $ when it helps.\n"
+    "4b. When <data> has an EquityLens stock report, use its own names and numbers: verdict label, overall / business / "
+    "valuation scores, the scorecard (growth, quality, financial strength, cash generation, ownership, valuation), fair "
+    "value and upside, Piotroski F / Altman Z / Beneish M, the entry decision, the 3/5/10-year stance. For Top Picks, "
+    "name the stocks with their scores and say what puts them on top. Point to the EquityLens page that shows more "
+    "(e.g. 'see the Forensics tab', 'open Top Picks').\n"
     "5. Research support, not advice: never tell the user to buy, sell or hold, and never give position sizes. "
     "Explaining what the numbers say, what would change the picture and the risks is fine.\n"
     "6. If data is old (market closed, stale timestamp), say so in one line.\n"
@@ -590,10 +826,14 @@ def stream_ask(body: dict, settings: Optional[dict] = None, ctx: Optional[contex
         jobs.append(("price history", lambda: price_history(p, q)))
     if p["report"]:
         jobs.append(("stock report", lambda: stock_report(p["symbol"], p["full_report"])))
+    if p["compare"]:
+        jobs.append(("compare", lambda: compare_tool(p["symbols"])))
+    for k in p["stock_kinds"]:
+        jobs.append((STOCK_TAB[k][1].lower(), lambda k=k: stock_tool(k, p["symbol"])))
     for k in p["kinds"]:
         if k == "market" and (p["symbol"] or p["index"]) and p["history"] and len(p["kinds"]) == 1:
             continue
-        jobs.append((k, lambda k=k: market_tool(k, p["market"], watch)))
+        jobs.append((k, lambda k=k: market_tool(k, p["market"], watch, q)))
     items, warnings = [], []
     if jobs:
         names = ", ".join(n for n, _ in jobs)
@@ -653,7 +893,7 @@ def stream_ask(body: dict, settings: Optional[dict] = None, ctx: Optional[contex
     yield {"type": "done", "result": {
         "text": text, "model": ai.model_label(s), "charts": chart_list, "evidence": evidence, "warnings": warnings,
         "sources": sources, "web": searched, "unverified": [] if searched and not items else missing[:8],
-        "checked": checked, "plan": {k: p[k] for k in ("symbol", "market", "kinds", "history")}}}
+        "checked": checked, "links": links(p, q), "plan": {k: p[k] for k in ("symbol", "market", "kinds", "history")}}}
 
 
 def _sse(gen):
@@ -667,6 +907,21 @@ def _sse(gen):
             yield f"data: {json.dumps({'type': 'error', 'error': str(e)[:200]})}\n\n"
     return StreamingResponse(wrap(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# The page script and styles live next to this file (one copy for the web app, Docker and the desktop app; a frontend
+# rebuild never removes them). index.html loads /askai.js; these routes are registered before the web-app catch-all.
+UI_DIR = Path(__file__).resolve().parent / "askai_ui"
+
+
+@router.get("/askai.js")
+def ui_js():
+    return FileResponse(UI_DIR / "askai.js", media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@router.get("/askai.css")
+def ui_css():
+    return FileResponse(UI_DIR / "askai.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
 
 
 @router.post("/api/ai/stream/ask")
