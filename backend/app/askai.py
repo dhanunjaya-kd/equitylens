@@ -108,6 +108,41 @@ def _us_symbols() -> dict:
 _NAME_TAIL = re.compile(r"\b(ltd|limited|inc|corp|corporation|co|company|plc|holdings?|group|the)\b\.?", re.I)
 
 
+# Ordinary words that are also the first word of some company's name: never read as a stock on their own.
+NOT_NAMES = {"what", "about", "which", "tell", "show", "give", "stock", "stocks", "share", "shares", "price", "prices",
+             "today", "week", "month", "year", "years", "results", "return", "returns", "history", "explain", "compare",
+             "better", "cheap", "value", "quality", "growth", "safe", "strong", "good", "best", "risk", "risks", "deals",
+             "fund", "funds", "bank", "banks", "power", "energy", "steel", "auto", "finance", "capital", "national", "future",
+             "sector", "sectors", "market", "markets", "news", "gold", "silver", "metal", "metals", "pharma", "chemicals",
+             "infra", "realty", "media", "life", "first", "general", "united", "standard", "super", "prime", "alpha",
+             "smart", "money", "flow", "flows", "insider", "insiders", "bulk", "block", "pattern", "patterns", "chart",
+             "charts", "level", "levels", "support", "target", "entry", "exit", "scan", "scanner", "screen", "screener",
+             "india", "indian", "global", "world", "asian", "south", "north", "east", "west", "central", "eastern",
+             "western", "northern", "southern", "orient", "oriental", "home", "house", "star", "sun", "jupiter", "apollo",
+             "page", "this", "that", "with", "from", "into", "over", "under", "after", "before", "since", "doing", "look",
+             "looks", "looking", "think", "should", "would", "could", "will", "buy", "sell", "hold", "invest", "worth",
+             "long", "short", "term", "state", "nifty", "sensex", "index", "indices", "ipo", "ipos", "dividend", "split", "bonus"}
+
+
+def _first_words(mk: str) -> dict:
+    """{first word of a company name: [symbols]} (US: companies above $20B only)."""
+    key = "fw_" + mk
+    hit = _mem.get(key)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    out: dict = {}
+    table = _us_symbols() if mk == "US" else _in_symbols()
+    for sym, val in table.items():
+        name = val[0] if isinstance(val, tuple) else val
+        if mk == "US" and isinstance(val, tuple) and (val[1] or 0) < 20000:
+            continue
+        words = re.sub(r"[^a-z0-9& ]+", " ", (name or "").lower()).split()
+        if words:
+            out.setdefault(words[0], []).append(sym)
+    _mem[key] = (time.time(), out)
+    return out
+
+
 def find_index(text: str) -> Optional[tuple]:
     q = " " + re.sub(r"\s+", " ", text.lower()) + " "
     for words in sorted(INDICES, key=len, reverse=True):
@@ -142,6 +177,14 @@ def find_stock(text: str, market: str = "IN", page_symbol: str = "") -> str:
                 best = (sym, len(core))
         if best:
             return f"US:{best[0]}" if mk == "US" else best[0]
+    # the first word of a company's name, when only one company starts with it: "KPIT" -> KPITTECH, "zomato" -> ...
+    for mk in order:
+        firsts = _first_words(mk)
+        for raw in tokens:
+            w = raw.lower().rstrip(".")
+            if len(w) >= 4 and w not in COMMON and w not in NOT_NAMES and w.upper() not in STOP and len(firsts.get(w, ())) == 1:
+                sym = firsts[w][0]
+                return f"US:{sym}" if mk == "US" else sym
     if page_symbol and re.search(r"\b(this|it|its|the stock|the company|here)\b", text, re.I):
         return page_symbol
     return ""
