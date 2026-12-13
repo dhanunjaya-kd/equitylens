@@ -81,6 +81,24 @@ def test_plan_picks_the_right_data():
     assert "portfolio" in p["kinds"] and not askai.wants_web("How is my portfolio doing?", p)
 
 
+def test_stock_found_by_the_first_word_of_its_name():
+    import time
+    saved = dict(askai._mem)
+    askai._mem.clear()
+    askai._mem["in"] = (time.time(), {"KPITTECH": "KPIT Technologies Ltd", "TATAMOTORS": "Tata Motors Ltd",
+                                      "TATASTEEL": "Tata Steel Ltd", "SBIN": "State Bank of India"})
+    askai._mem["us"] = (time.time(), {})
+    try:
+        assert askai.find_stock("what about KPIT") == "KPITTECH"
+        assert askai.find_stock("whjat about kpit?") == "KPITTECH"
+        assert askai.find_stock("how is tata doing") == ""             # two Tata companies: ask, don't guess
+        assert askai.find_stock("tata motors results") == "TATAMOTORS"
+        assert askai.find_stock("what about the state of the market") == ""
+    finally:
+        askai._mem.clear()
+        askai._mem.update(saved)
+
+
 def test_equitylens_features_are_routed_to_their_own_pages():
     p = askai.plan("Show me the top picks")
     assert p["kinds"] == ["rankings"] and askai.links(p)[0]["route"] == "rankings"

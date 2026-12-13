@@ -924,6 +924,7 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
                 "x-api-key": s["anthropic_api_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"},
                 json={"model": s["claude_model"], "max_tokens": mt, "system": system, "messages": messages, "stream": True}) as r:
                 _raise(r, "Claude")
+                r.encoding = "utf-8"            # no charset in the reply: requests would decode it as Latin-1 and garble dashes and ₹
                 for line in r.iter_lines(decode_unicode=True):
                     if line and line.startswith("data:"):
                         try:
@@ -941,6 +942,7 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
                 json={"model": s["openai_model"], "max_completion_tokens": mt, "stream": True,
                       "messages": [{"role": "system", "content": system}] + messages}) as r:
                 _raise(r, "OpenAI")
+                r.encoding = "utf-8"            # no charset in the reply: requests would decode it as Latin-1 and garble dashes and ₹
                 for line in r.iter_lines(decode_unicode=True):
                     if line and line.startswith("data:"):
                         raw = line[5:].strip()
@@ -969,6 +971,7 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
                 r0 = requests.post(url, timeout=180, stream=True, headers=hdr, json=body)
             with r0 as r:
                 _raise(r, "Gemini")
+                r.encoding = "utf-8"            # no charset in the reply: requests would decode it as Latin-1 and garble dashes and ₹
                 for line in r.iter_lines(decode_unicode=True):
                     if line and line.startswith("data:"):
                         try:
@@ -985,6 +988,7 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
                                json={"model": s["ollama_model"], "stream": True, "options": {"num_predict": mt},
                                      "messages": [{"role": "system", "content": system}] + messages}) as r:
                 _raise(r, "Ollama")
+                r.encoding = "utf-8"            # no charset in the reply: requests would decode it as Latin-1 and garble dashes and ₹
                 for line in r.iter_lines(decode_unicode=True):
                     if line:
                         try:
