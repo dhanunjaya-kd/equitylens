@@ -16,6 +16,7 @@
 .sd .sd-banner{padding:12px 14px;font-size:14px;background:#22cab811;border-left:3px solid var(--sd-ink);border-radius:5px;margin-top:14px}
 .sd .sd-fact,.sd details{border-top:1px solid var(--sd-line);padding-top:15px;margin-top:15px}.sd .sd-fact p{margin:5px 0;color:inherit}
 .sd em,.sd summary{color:var(--sd-ink);font-style:normal}.sd summary{cursor:pointer}
+.sd a{color:var(--sd-ink);text-underline-offset:3px}
 .sd-driver,.sd-slider{display:grid;align-items:center;gap:12px;margin:15px 0;grid-template-columns:1.6fr 76px 1fr 55px;font-size:14px}
 .sd-driver b{text-align:right}.sd-track{position:relative;height:7px;border-radius:6px;background:#8190a52b}.sd-track i{position:absolute;height:100%;border-radius:4px}
 .sd-slider{grid-template-columns:auto minmax(45px,1fr) auto}.sd input{accent-color:var(--sd-ink);width:100%}

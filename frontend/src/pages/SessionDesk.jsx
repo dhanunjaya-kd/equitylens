@@ -48,24 +48,37 @@ function Exposure({load}) {
   const x=d&&exposure(d)
   return <section><h3>Direct shares and mutual funds</h3>
     <p>Match Indian shares by ISIN. Holdings stay outside the agent and the replay archive. Check for duplicate accounts before using this estimate.</p>
-    {!d?<button disabled={busy} onClick={fetchPositions}>{busy?'Reading holdings…':'Calculate exposure'}</button>:<>
-      <div className="sd-row"><b>Included value ₹{num(x.base)}</b><button onClick={()=>set(null)}>Hide values</button></div>
-      <p>{x.skipped} broker rows excluded (fund, missing share ISIN or missing value). Fund statement through {d.period||'—'} · holdings {d.months.join(', ')||'—'} · {d.coverage??'—'}% fund coverage · {d.missing} missing valuations.</p>
+    <div className="sd-row">
+      <button disabled={busy} onClick={fetchPositions}>{busy?'Reading holdings…':d?'Reload holdings':'Calculate exposure'}</button>
+      {d&&<button disabled={busy} onClick={()=>set(null)}>Hide values</button>}
+    </div>
+    {d&&<>
+      {d.unavailable?.length>0&&<p role="alert">Could not load {d.unavailable.join(' and ')}. Retry to check for missing positions.</p>}
+      {x.base>0?<h3>Included value ₹{num(x.base)}</h3>:<div className="sd-banner">No valued holdings available. Add a source below, then reload holdings.</div>}
+      <div className="sd-row">
+        <p>Direct shares · {d.rows.length} broker rows · {x.skipped} excluded<br/><a href="#/portfolio">Open Portfolio to connect or sync a broker →</a></p>
+        <p>Mutual funds · {d.period?'Statement through '+d.period:d.fund_status==='empty'?'No statement imported':'Statement unavailable'}<br/><a href="#/myfunds">Open My Funds to import a CAS →</a></p>
+      </div>
+      {x.skipped>0&&<p>Exclusions include fund rows, missing share ISINs and missing valuations.</p>}
+      {(d.period||d.total>0)&&<p>Holdings {d.months.join(', ')||'unavailable'} · {d.coverage==null?'Coverage unavailable':d.coverage+'% fund coverage'} · {d.missing} missing valuations · {d.skipped||0} unmatched funds.</p>}
+      {d.loading>0&&<p>{d.loading} fund disclosures are loading. Reload holdings in a moment.</p>}
+      {x.list.length>0?<><p>Only the top 25 disclosed fund positions are available. Other exposures may be missing. A dash means unavailable.</p>
       <div className="sd-scroll"><table><thead><tr><th>Share</th><th>Direct ₹</th><th>Via funds ₹</th><th>Known weight</th></tr></thead>
         <tbody>{x.list.map(r=><tr key={r.id}><td>{r.name}<small>{r.id}</small></td><td>{num(r.direct)}</td><td>{r.via?num(r.via):'—'}</td><td>{num(r.weight)}%</td></tr>)}</tbody></table></div>
-      <p>{!x.list.length?'No matched shares. ':''}Includes the full valued CAS and eligible direct holdings. Only the top 25 disclosed fund positions are available here. Other exposures may be missing. A dash means unavailable.</p>
+      </>:x.base>0&&<p>No matched Indian share disclosures are available yet.</p>}
     </>}{err&&<p role="alert">{err}</p>}</section>
 }
 
-function Score({model}){
+function Score({model,rebuilt}){
   const rows=model?.factors||[], initial=rows.map(f=>f.w)
   const [weights,set]=useState(initial)
-  if(!rows.length)return <p>No archived factors for this session.</p>
+  if(!rows.length)return <section><h3>Overnight inputs unavailable</h3><p>This snapshot has no usable prior closes. Choose another saved time or refresh Latest capture. Score lab needs a return history for the S&amp;P 500, US VIX, Brent crude and USD/INR.</p></section>
   const score=scenario(rows,weights)
   return <section><div className="sd-row"><h3>Overnight score experiment</h3><button onClick={()=>set(initial)}>Reset</button></div>
     <p>Adjust the influence of each overnight input. Negative weights reverse its sign. Your changes apply to this view only.</p>
-    {rows.map((f,i)=><label key={i} className="sd-slider">{f.name}<input type="range" min="-5" max="5" value={weights[i]} onChange={e=>set(weights.map((w,j)=>i===j?Number(e.target.value):w))}/><b>{weights[i]}</b></label>)}
-    <div className="sd-banner">Saved overnight score <b>{num(model.base)}</b>　 Scenario <b>{num(score)}</b></div>
+    <p>{rebuilt?'Reconstructed from prior closes after the open. Excluded from the forecast record.':(model.archive||'Session desk')+' · '+model.built+' IST'}</p>
+    {rows.map((f,i)=><label key={i} className="sd-slider"><span>{f.name}<small>{f.date||'No close'} · {pct(f.ret)}</small></span><input type="range" min="-5" max="5" value={weights[i]} onChange={e=>set(weights.map((w,j)=>i===j?Number(e.target.value):w))}/><b>{weights[i]}</b></label>)}
+    <div className="sd-banner">{rebuilt?'Reconstructed score':'Saved overnight score'} <b>{num(model.base)}</b>　 Scenario <b>{num(score)}</b></div>
     <p>100 × weighted sum of rounded z-scores divided by total absolute weight, capped at ±100. Rounding can change the result slightly. A missing active factor or zero total weight yields no score. No accuracy claim applies to this experiment.</p>
   </section>
 }
@@ -103,24 +116,25 @@ function Scenarios({map}){
 
 function Overview({d,load}){
   const [focus,setFocus]=useState('drivers'),[answer,set]=useState(null),[busy,wait]=useState(false)
-  const {forecast:m,opening:o,map, facts}=d.snapshot
+  const {forecast:m,reconstructed,opening:o,map, facts}=d.snapshot
   const prev=map.levels?.prev_close
-  const ordered=answer?answer.ids.map(id=>facts.find(r=>r.id===id)).filter(Boolean):facts.filter(f=>['R1','G1','T1'].includes(f.id))
-  const ranked=[...(m?.factors||[]),...(m?.model==='Morning model'?m.extras:[])].sort((a,b)=>Math.abs(b.contrib)-Math.abs(a.contrib))
+  const current=answer?.capture===d.id?answer:null
+  const ordered=current?current.ids.map(id=>facts.find(r=>r.id===id)).filter(Boolean):facts.filter(f=>['R1','G1','T1'].includes(f.id))
+  const ranked=[...(reconstructed?.factors||m?.factors||[]),...(m?.model==='Morning model'?m.extras:[])].sort((a,b)=>Math.abs(b.contrib)-Math.abs(a.contrib))
   async function research(){
     wait(true)
-    try{set(await load('/api/ai/session-evidence',{id:d.id,focus}))}
-    catch{set({ids:focus==='intraday'?['D1','D2','D3']:['M1','R1'],mode:'Offline · local selection'})}finally{wait(false)}
+    try{set({...await load('/api/ai/session-evidence',{id:d.id,focus}),capture:d.id})}
+    catch{set({capture:d.id,ids:focus==='intraday'?['D1','D2','D3']:['M1','R1'],mode:'Offline · local selection'})}finally{wait(false)}
   }
   const reversal=Number.isFinite(o.gap)&&o.gap*o.move<0
   const agenda=facts.filter(f=>f.id.startsWith('C'))
   const waiting=!o.bars.length && d.snapshot.stage!=='After open'
   return <>
     <div className="sd-metrics">
-      {[[m?.model||'Morning estimate',m?.label||'No saved call',m?'Score '+(m.score??'—')+' · '+m.built.slice(11)+' IST':'Archive missing',m?.score],
+      {[[m?.model||'Overnight inputs',m?.label||(reconstructed?'Rebuilt · '+num(reconstructed.base):'Unavailable'),m?'Score '+(m.score??'—')+' · '+m.built.slice(11)+' IST'+(m.archive?' · '+m.archive:''):'No pre-open forecast recorded',m?.score],
         waiting?['Day map · lower',num(map.range_low),'VIX-based estimate']:['Observed gap',pct(o.gap),o.open?'Open '+num(o.open):'Awaiting confirmed open',o.gap],
         waiting?['Day map · upper',num(map.range_high),'VIX-based estimate']:['Since open',pct(o.move),o.end?'Through '+o.end+' IST':'No completed bars',o.move],
-        ['India VIX',num(map.vix),'Previous close '+num(prev)]].map(([label,v,sub,t])=><section key={label}><small>{label}</small><strong className={tone(t)}>{v}</strong><small>{sub}</small></section>)}
+        ['India VIX · previous close',num(map.vix),'NIFTY previous close '+num(prev)]].map(([label,v,sub,t])=><section key={label}><small>{label}</small><strong className={tone(t)}>{v}</strong><small>{sub}</small></section>)}
     </div>
     <div className="sd-grid"><div>
       <section><div className="sd-row"><h3>{o.state}</h3><small>NIFTY 50 · 5 min</small></div>
@@ -132,11 +146,12 @@ function Overview({d,load}){
           <div className="sd-banner">Check the 09:15–09:30 IST range once three completed bars are confirmed. GIFT Nifty is unavailable. Session dates follow the existing weekday schedule and may include holidays.</div></>}
       </section>
       {waiting&&<Scenarios map={map}/>}
-      <section><h3>Opening drivers</h3>
-        {ranked.length===0&&<p>No saved morning inputs.</p>}
+      <section><h3>{reconstructed?'Reconstructed overnight inputs':'Opening drivers'}</h3>
+        {reconstructed&&<p>Based on earlier closes available at capture time. Excluded from live forecast results.</p>}
+        {ranked.length===0&&<p>No usable inputs at this time. Select a different capture or refresh the latest view.</p>}
         {ranked.map(f=><div className="sd-driver" key={f.name}><span>{f.name}</span><span className={tone(f.ret)}>{pct(f.ret)}</span>
           <div className="sd-track"><i style={{width:Math.min(50,Math.abs(f.contrib)*8)+'%',background:f.contrib>=0?'var(--sd-pos)':'var(--sd-neg)',[f.contrib>=0?'left':'right']:'50%'}}/></div><b>{Number.isFinite(f.z)?num(f.contrib):'—'}</b></div>)}
-        <small>Market change · signed contribution before scaling</small>
+        {ranked.length>0&&<small>Market change · signed contribution before scaling</small>}
       </section>
     </div>
     <section><div className="sd-row"><h3>Research agent</h3><small>{facts.length} facts</small></div>
@@ -146,7 +161,7 @@ function Overview({d,load}){
         {d.snapshot.intraday&&<option value="intraday">What supports the intraday check?</option>}
         <option value="range">What happened after the open?</option><option value="risk">What limits confidence today?</option></select>
       <button className="sd-primary" disabled={busy} onClick={research}>{busy?'Checking references…':'Review evidence →'}</button>
-      <small>{answer?.mode||'Local summary · AI runs only on request'}</small>
+      <small>{current?.mode||(answer?'Capture changed. Review evidence again for this snapshot.':'Local summary · AI runs only on request')}</small>
       {ordered.map(r=><div key={r.id} className="sd-fact"><b><em>[{r.id}]</em> {r.title}</b><p>{r.fact}</p><small>{r.source}</small></div>)}
       <details><summary>All evidence and sources</summary>{facts.map(f=><p key={f.id}><em>[{f.id}]</em> {f.title} · {f.fact}<small>{f.source}</small></p>)}</details>
       {agenda.length>0&&<div className="sd-fact"><b>Session calendar</b>{agenda.map(f=><p key={f.id}><em>{f.title}</em>　{f.fact}</p>)}</div>}
@@ -157,9 +172,18 @@ export default function SessionDesk({load=request}){
   const [sid,pick]=useState(''),[tick,refresh]=useState(0),[data,set]=useState(null),[err,error]=useState(''),[tab,open]=useState('Outlook')
   useEffect(()=>{
     let active=true
+    let timer
     set(null);error('')
-    load('/api/premarket/desk'+(sid?'?sid='+sid:'')).then(x=>{if(active)set(x)}).catch(e=>{if(active)error(e.message)})
-    return ()=>{active=false}
+    async function update(automatic=false){
+      if(automatic&&document.hidden){timer=setTimeout(()=>update(true),60000);return}
+      try{
+        const x=await load('/api/premarket/desk'+(sid?'?sid='+sid:''))
+        if(active){set(x);error('')}
+      }catch(e){if(active)error(e.message)}
+      if(active&&!sid)timer=setTimeout(()=>update(true),60000)
+    }
+    update()
+    return ()=>{active=false;clearTimeout(timer)}
   },[sid,tick,load])
   const s=data?.snapshot
   return <div className="sd">
@@ -169,11 +193,12 @@ export default function SessionDesk({load=request}){
         <option value="">Latest capture</option>{data.history.map(id=><option key={id} value={id}>{tag(id)} IST</option>)}</select>}
       {sid?<button onClick={()=>pick('')}>Exit replay</button>:<button onClick={()=>refresh(tick+1)}>Refresh</button>}
     </div></div>
-    {err?<p role="alert">{err}</p>:!s?<p>Reading market snapshot…</p>:<>
+    {err&&<p role="alert">{err} {s?'Showing the last capture.':''}</p>}
+    {!s?(!err&&<p>Reading market snapshot…</p>):<>
       <div className="sd-row sd-tabs"><div className="sd-row">{['Outlook','Intraday','Score lab',...(!sid?['Exposure']:[])].map(k=><button aria-pressed={tab===k} key={k} onClick={()=>open(k)}>{k}</button>)}</div>
         <small>{s.demo?'SAMPLE DATA　·　':''}{sid?'REPLAY':'Captured'}　{stamp(s.asof)}</small></div>
-      {tab==='Outlook'?<Overview d={data} load={load}/>:tab==='Intraday'?<Intraday data={data} replay={!!sid}/>:tab==='Exposure'?<Exposure load={load}/>:<Score model={s.forecast}/>}
-      <p>Research only · {s.version} · {s.demo?'Illustrative values. No live feeds or real portfolio.':'Refresh for a new capture. One snapshot per minute. Estimates are provisional.'}</p>
+      {tab==='Outlook'?<Overview key={s.day} d={data} load={load}/>:tab==='Intraday'?<Intraday data={data} replay={!!sid}/>:tab==='Exposure'?<Exposure load={load}/>:<Score key={s.day+JSON.stringify((s.reconstructed||s.forecast)?.factors?.map(f=>[f.name,f.w]))} model={s.reconstructed||s.forecast} rebuilt={!!s.reconstructed}/>}
+      <p>Research only · {s.version} · {s.demo?'Illustrative values. No live feeds or real portfolio.':sid?'Replay is fixed at the selected capture.':'Latest view refreshes every minute. Estimates are provisional.'}</p>
     </>}
   </div>
 }

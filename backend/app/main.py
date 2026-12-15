@@ -564,6 +564,7 @@ def research_desk(sid: str = ""):
     from . import intraday
     day = None if replay else intraday.latest_day()
     return {"id": sid, "snapshot": snapshot, "history": desk.recent(),
+            "reconstructed_checks": intraday.replay(snapshot),
             "ledger_day": day, "ledger": intraday.ledger(day) if day else []}
 
 
@@ -572,10 +573,21 @@ def session_exposure(response: Response):
     # Owner-only portfolio namespace. No holding data in the snapshot, model or offline GET cache.
     from .funds import mycas
     response.headers["Cache-Control"] = "no-store"
-    x = portfolio.xray("IN")
-    funds = mycas.xray()
+    unavailable = []
+    try:
+        x = portfolio.xray("IN")
+    except Exception:
+        x = {"rows": []}
+        unavailable.append("Broker holdings")
+    try:
+        funds = mycas.xray()
+    except Exception:
+        funds = {}
+        unavailable.append("Mutual funds")
     look = funds.get("look") or {}
     return {"rows": [{k: r.get(k) for k in ("symbol", "isin", "value", "fund", "synced")} for r in x["rows"]],
+            "unavailable": unavailable, "fund_status": funds.get("status"),
+            "loading": len(look.get("loading") or []), "skipped": len(look.get("skipped") or []),
             "total": funds.get("total", 0), "stocks": [{k: r.get(k) for k in ("isin", "name", "pct")}
                                                        for r in look.get("stocks", [])],
             "period": (funds.get("period") or {}).get("to"), "coverage": look.get("covered_pct"),

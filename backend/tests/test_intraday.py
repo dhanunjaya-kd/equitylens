@@ -15,6 +15,21 @@ def frame():
 
 
 class Intraday(unittest.TestCase):
+    def test_late_launch_replay(self):
+        view = frame()
+        view["bars"] += list(range(106, 119))
+        s = dict(stage="After open", opening=view, day="2026-12-14", asof=now(98).isoformat())
+        with patch.object(m, "_insert", side_effect=AssertionError):
+            results = m.replay(s)
+        self.assertEqual([c["at"] for c in results], ["09:45","10:00","10:15","10:30","10:45"])
+        self.assertEqual(results[0]["price"], 105)
+        self.assertEqual(results[-1]["status"], "Pending")
+        self.assertEqual(results[-2]["status"], "Correct")
+        early = m.replay(dict(s, asof=now(31).isoformat()))
+        self.assertEqual(len(early), 1)
+        self.assertEqual(early[0]["status"], "Pending")
+        self.assertEqual(m.replay(dict(s, stage="Preview")), [])
+
     def test_direction(self):
         f=frame()
         self.assertEqual(m.assess(f,now(31))["direction"],"up")

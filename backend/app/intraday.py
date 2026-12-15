@@ -77,6 +77,26 @@ def grade(check, view):
             "actual": actual, "from_price": a, "to_price": b, "move": round(100*(b/a-1), 4)}
 
 
+def replay(snapshot):
+    """Reconstruct elapsed windows from one snapshot without writing to the live ledger."""
+    view = snapshot["opening"]
+    if snapshot["stage"] != "After open" or not view.get("bars"):
+        return []
+    now = datetime.fromisoformat(snapshot["asof"]).astimezone(IST)
+    if now.date().isoformat() != snapshot["day"] or now.weekday() >= 5:
+        return []
+    start = now.replace(hour=9, minute=15, second=0, microsecond=0)
+    bars = view["bars"][:max(0, minutes(now) // 5)]
+    results = []
+    for mark in CHECKS:
+        if mark > len(bars) * 5:
+            break
+        frame = dict(open=view["open"], low=view["low"], high=view["high"], bars=bars[:mark // 5])
+        check = assess(frame, start + timedelta(minutes=mark))
+        results.append(dict(check, **grade(check, {"bars": bars})))
+    return results
+
+
 def _prefix():
     return "INTRADAY::" + VERSION + ("::DEMO::" if config.DEMO else "::IN::")
 

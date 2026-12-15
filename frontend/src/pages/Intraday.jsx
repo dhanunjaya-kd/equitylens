@@ -22,13 +22,13 @@ export function Checkpoint({row:r}) {
 }
 
 export function SessionLog({rows,day,initial,archive=false}){
-  const [chosen,select]=useState(initial||rows.at(-1)?.at)
+  const [chosen,select]=useState(initial)
   const [filter,setFilter]=useState('All')
   const matches=rows.filter(r=>filter==='All'||r.status===filter)
   const active=matches.find(r=>r.at===chosen)||matches.at(-1)
   const done=rows.filter(scored),hits=done.filter(r=>r.status==='Correct').length
   return <div className="sd-grid"><section>
-    <div className="sd-row"><div><h3>{day} · {archive?'Historical replay':'Recorded checks'}</h3><small>{hits} of {done.length} correct　·　{rows.filter(r=>r.status==='Skipped').length} skipped</small></div>
+    <div className="sd-row"><div><h3>{day} · {archive?'Reconstructed checks':'Recorded checks'}</h3><small>{archive?'From confirmed bars · excluded from live accuracy':(done.length?hits+' of '+done.length+' correct':'No graded results yet')+' · '+rows.filter(r=>r.status==='Skipped').length+' skipped'}</small></div>
       <select style={{width:'auto'}} value={filter} aria-label="Outcome" onChange={e=>setFilter(e.target.value)}>
         {['All','Correct','Incorrect','Skipped','Pending','Flat','Missing'].map(k=><option key={k}>{k}</option>)}</select></div>
     <div className="sd-scroll" style={{maxHeight:400,marginTop:12}}><table><thead><tr><th>Time</th><th>Call</th><th>Move</th><th>Result</th></tr></thead>
@@ -43,14 +43,21 @@ export default function Intraday({data,replay}){
   const s=data.snapshot, rows=data.ledger||[]
   const point=s.intraday
   const saved=rows.find(r=>r.at===point?.at&&data.ledger_day===s.day)
+  const recorded=data.ledger_day===s.day?rows:[]
+  const reconstructed=(data.reconstructed_checks||[]).filter(r=>!recorded.some(c=>c.at===r.at))
+  const next=Array.from({length:22},(_,i)=>585+15*i).map(t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')).find(t=>s.stage==='Preview'||t>s.asof.slice(11,16))
   return <>
     <div className="sd-grid"><section>
       <h3>Independent intraday check</h3>
       <p>Every 15 minutes from 09:45 to 15:00 IST, the model checks the first 15-minute range, the most recent 15-minute move and the move from the open. It skips conflicting signals.</p>
       <p>The test starts five minutes after each checkpoint and lasts 15 minutes. An opening forecast never enters this calculation.</p>
-      <div className="sd-banner">{replay?'Replay shows only what was captured at the selected time.':saved?'The original recorded observation is shown. Later revisions cannot change it.':'Snapshot calculation only. The log below counts checks the app captured on time.'}</div>
+      <div className="sd-banner">{replay?'Replay uses only bars available at the selected time.':saved?'The original recorded observation is shown. Later revisions cannot change it.':'Only checks captured on time enter the live record.'}</div>
+      {!replay&&<p>{next?'Next checkpoint · '+next+' IST on '+s.day+'. Keep EquityLens running for the next four minutes after the checkpoint.':'The last scheduled checkpoint has passed.'}</p>}
       <p>When a bar is missing or delayed, the app can withhold an assessment. Flat results and missing outcomes do not enter the hit rate.</p>
     </section><div><Checkpoint row={saved||point}/></div></div>
-    {!replay&&(rows.length?<SessionLog key={data.ledger_day} day={data.ledger_day} rows={rows}/>:<section><h3>Awaiting the first saved observation</h3><p>Leave the app running during a trading session. Refresh to see the latest recorded checkpoints.</p></section>)}
+    {!replay&&recorded.length>0&&<SessionLog key={s.day} day={s.day} rows={recorded}/>}
+    {reconstructed.length>0&&<SessionLog key={'replay'+s.day} day={s.day} rows={reconstructed} archive/>}
+    {!recorded.length&&!reconstructed.length&&<section><h3>No checkpoints in this capture</h3><p>Checks need six consecutive completed five-minute bars from 09:15 IST. {replay?'Select a later capture.':'Keep the app running during the trading session.'}</p></section>}
+    {!replay&&rows.length>0&&data.ledger_day!==s.day&&<details><summary>Previous recorded session · {data.ledger_day}</summary><SessionLog key={data.ledger_day} day={data.ledger_day} rows={rows}/></details>}
   </>
 }
