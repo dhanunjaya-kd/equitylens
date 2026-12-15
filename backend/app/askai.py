@@ -259,6 +259,9 @@ def plan(question: str, market: str = "IN", page: str = "", page_symbol: str = "
     idx = None if sym else find_index(q)          # "TCS vs NIFTY": the stock is the subject
     mk = "US" if (sym.startswith("US:") or (idx and idx[2] == "US")) else ("IN" if (sym or idx) else market)
     kinds = [k for k, rx in KINDS if re.search(rx, q, re.I)]
+    if mk == "IN" and not sym and (page == "premarket" or re.search(r"\bnifty(?: 50)?\b", q, re.I)) and re.search(
+            r"\b(intraday|opening range|first (?:15|fifteen) minutes|gap fill)\b", q, re.I):
+        kinds = ["premarket"] + [k for k in kinds if k != "premarket"]
     history = bool((sym or idx) and HISTORY_Q.search(q))
     if (sym or idx) and not kinds and not history:
         history = True                       # "How is TCS looking?": give the AI the price picture too
@@ -544,8 +547,16 @@ def market_tool(kind: str, mk: str, watch: list, question: str = "") -> dict:
         return {"title": "FII / DII flows", "source": "EquityLens FII/DII",
                 "data": shrink(fiidii.us() if mk == "US" else fiidii.india(), items=15)}
     if kind == "premarket":
-        from . import premarket
-        return {"title": "Pre-Market", "source": "EquityLens Pre-Market", "data": shrink(premarket.build(mk, False))}
+        if mk != "IN":
+            return {"title": "Pre-Market", "source": "EquityLens", "data": {"status": "India only"}}
+        from . import premarket, session_research
+        sid, snap = session_research.current()
+        board = premarket.build(mk, False)
+        return {"title": "Pre-Market", "source": f"EquityLens Pre-Market · {sid} IST",
+                "data": {"session": snap["day"], "asof": snap["asof"], "stage": snap["stage"],
+                         "evidence": snap["facts"], "demo": snap["demo"],
+                         "board_built": board["built"], "board": shrink(board["groups"]),
+                         "calendar": shrink(board["today"]), "gift": board["gift"]}}
     if kind == "portfolio":
         from . import portfolio
         return {"title": "My portfolio (x-ray)", "source": "EquityLens My Portfolio", "data": shrink(portfolio.xray(mk))}
@@ -714,6 +725,11 @@ GUIDE = (
     "feature, say so instead of guessing.")
 
 SYSTEM = (
+    "For Pre-Market, cite each fact with its supplied [ID] and give the session and IST time. "
+    "Separate opening-gap estimates from observed intraday moves. Never infer intraday direction from "
+    "an opening score. Flag delayed inputs and missing data. A preview is provisional. "
+    "Use D1 through D3 for an experimental intraday checkpoint. Skip means no directional forecast. "
+    "Never invent a confidence or extend it beyond the stated evaluation window. "
     "You are EquityLens AI, the research assistant inside EquityLens: a fundamental equity research app for India and "
     "the US (stock reports with a verdict and 0-100 scores, forensics, fair value, an entry decision, 3/5/10-year "
     "scenarios, price map, Top Picks rankings, screener, Smart Money, funds, IPOs, portfolio x-ray). Think like "

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ago, getMarket, go, num, signed } from '../util'
+import SessionDesk from './SessionDesk'
 import { Badge, Loading, MarketOnly } from '../components/ui'
 import { Md, useAISettings } from './AI'
 
@@ -301,12 +302,13 @@ function Track({ d, onRun, running }) {
 }
 
 function PreMarketPage() {
+  const [desk, setDesk] = useState(true)
   const [d, setD] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false), [running, setRunning] = useState(false)
   const load = async (refresh) => {
     setBusy(true); setErr(null)
     try { setD(await api(`/api/premarket?market=IN${refresh ? '&refresh=1' : ''}`)) } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
-  useEffect(() => { load(false) }, [])
+  useEffect(() => { if (!desk && !d) load(false) }, [desk])
   const runBacktest = async () => {
     setRunning(true)
     try { await post('/api/premarket/backtest'); for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 4000)); const x = await api('/api/premarket?market=IN&refresh=1'); setD(x); if (x.track) break } }
@@ -314,6 +316,11 @@ function PreMarketPage() {
   }
   return (
     <div className="pm">
+      <div className="row" style={{ gap: 8, marginBottom: 12 }}>
+        <button className={'tab' + (desk ? ' on' : '')} onClick={() => setDesk(true)}>Session desk</button>
+        <button className={'tab' + (!desk ? ' on' : '')} onClick={() => setDesk(false)}>Full market report</button>
+      </div>
+      {desk ? <SessionDesk /> : <>
       <div className="row between" style={{ gap: 10, flexWrap: 'wrap', margin: '6px 0 12px' }}>
         <div>
           <h2 style={{ margin: 0 }}>🌅 Pre-market</h2>
@@ -343,6 +350,7 @@ function PreMarketPage() {
           <Track d={d} onRun={runBacktest} running={running} />
         </>
       )}
+      </>}
     </div>
   )
 }

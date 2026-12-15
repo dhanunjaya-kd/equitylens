@@ -468,8 +468,16 @@ def build(market: str = "IN", refresh: bool = False) -> dict:
            "today": today_future.result(), "track": t, "live": live_calls(series.get(NIFTY)), "notes": notes,
            "frozen": False,
            "after_open": day == now.date().isoformat() and (now.hour, now.minute) >= (9, 15)}
+    # Archive only completed builds. Intraday frames require separate candle confirmation.
+    finished = datetime.now(IST)
+    if day == finished.date().isoformat() and (8, 0) <= (finished.hour, finished.minute) < (9, 15):
+        try:
+            from . import session_research
+            session_research.capture(out)
+        except Exception:
+            log.warning("Morning archive skipped", exc_info=True)
     # freeze the morning call: the last build before 09:15 on the NIFTY day itself is the one that counts
-    if day == now.date().isoformat() and (8, 0) <= (now.hour, now.minute) < (9, 15) and sc is not None:
+    if day == finished.date().isoformat() and (8, 0) <= (finished.hour, finished.minute) < (9, 15) and sc is not None:
         store.put_company(f"PREMARKET::CALL::IN::{day}", {"day": day, "score": sc, "call": call["call"], "label": call["label"],
                                                           "built": out["built"], "factors": fv, "score2": sc2,
                                                           "call2": call_of(sc2)["call"], "after": after})
@@ -496,9 +504,15 @@ def _loop() -> None:
             elif store.get_company("PREMARKET_TRACK2::IN") is None:
                 from . import nextday
                 nextday.backtest2()
-            if now.weekday() < 5 and (8, 20) <= (now.hour, now.minute) < (9, 15) and time.time() - last_build > 540:
+            if now.weekday() < 5 and (8, 20) <= (now.hour, now.minute) < (9, 15) and (
+                    time.time() - last_build > 540 or
+                    (now.strftime("%H:%M") in ("08:45", "09:14") and
+                     datetime.fromtimestamp(last_build, IST).strftime("%Y%m%d%H%M") != now.strftime("%Y%m%d%H%M"))):
                 build("IN", refresh=True)
                 last_build = time.time()
+            elif now.weekday() < 5 and now.strftime("%H:%M") in ("09:31", "09:46"):
+                from . import session_research
+                session_research.current()
         except Exception as e:  # noqa: BLE001 - keep the loop alive; it retries next minute
             log.warning("pre-market background job: %s", e)
         time.sleep(60)
@@ -508,4 +522,6 @@ def start_background() -> None:
     if config.DEMO or _started[0]:
         return
     _started[0] = True
+    from . import intraday
+    intraday.start()
     threading.Thread(target=_loop, name="premarket", daemon=True).start()
