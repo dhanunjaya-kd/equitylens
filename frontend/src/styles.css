@@ -1195,9 +1195,15 @@ html[data-src="off"] .src-note, html[data-src="off"] .src { display: none !impor
 }
 
 /* Market dashboard */
-.dash-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 12px; margin-bottom: 12px; }
+.dashboard { container: market-board / inline-size; font-variant-numeric: tabular-nums; }
+.dash-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 12px; align-items: start; }
 .dash-grid > .card { margin: 0; }
-@media (max-width: 900px) { .dash-grid { grid-template-columns: 1fr; } }
+.dash-grid:has(.dash-pulse):has(.dash-breadth) { align-items: stretch; }
+.dash-breadth { display: flex; flex-direction: column; }
+.dash-grid .row { flex-wrap: wrap; }
+.dash-rotation { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); gap: 18px; align-items: center; }
+.dash-rotation .dash-rrg { max-height: 540px; }
+.dash-rotation .tbl-wrap { min-width: 0; margin-top: 8px; }
 .dash-gauge { width: 100%; max-width: 300px; display: block; margin: 6px auto 0; }
 .dash-tick { font-size: 10.5px; fill: var(--muted); }
 .dash-zones { display: flex; justify-content: space-between; gap: 4px; color: var(--muted); font-size: 11px; margin-top: 2px; }
@@ -1211,12 +1217,35 @@ html[data-src="off"] .src-note, html[data-src="off"] .src { display: none !impor
 .dash-bar em { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); opacity: .6; }
 .dash-net { font-size: 40px; font-weight: 800; margin-top: 8px; line-height: 1.1; }
 .dash-net span { font-size: 15px; font-weight: 600; color: var(--text); }
-.dash-dist { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; height: 90px; align-items: end; margin: 10px 0 4px; }
-.dash-dist > div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
-.dash-dist i { width: 100%; border-radius: 4px 4px 0 0; min-height: 2px; }
-.dash-dist span { font-size: 9.5px; color: var(--muted); margin-top: 3px; white-space: nowrap; }
-.dash-ix { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 8px; }
-.dash-ixc { background: var(--card2); border-radius: 12px; padding: 10px; }
+.dash-split { display: flex; height: 6px; overflow: hidden; border-radius: 5px; margin: 10px 0 4px; }
+.dash-dist-title { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px; }
+.dash-dist { display: grid; flex: 1; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 5px; margin: 8px 0 12px; text-align: center; }
+.dash-dist > div { display: flex; flex-direction: column; align-items: center; font-size: 12px; }
+.dash-col { display: flex; flex-direction: column; flex: 1; min-height: 104px; padding-top: 22px; width: 100%; align-items: center; justify-content: flex-end; border-bottom: 1px solid var(--line); }
+.dash-col b { flex: none; margin-bottom: 4px; }
+.dash-col i { flex: none; width: 100%; max-width: 84px; border-radius: 4px 4px 0 0; }
+.dash-dist span { margin: 5px 0 2px; font-size: 11px; }
+.dash-dist small { color: var(--muted); font-size: 11px; }
+.dash-ix { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 10px; margin-top: 12px; }
+.dash-ixc { background: var(--card2); border-radius: 12px; padding: 10px; overflow-wrap: anywhere; }
+.dash-ixc .row { flex-wrap: wrap; gap: 4px; }
+.dash-ix-stats { display: flex; justify-content: space-between; gap: 3px; font-size: 11px; }
+.dash-ix-stats b { display: block; font-weight: 500; color: var(--text); font-size: 12px; }
+.dash-ix-stats span:last-child { text-align: right; }
+@container market-board (width < 1520px) { .dash-ix { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+@container market-board (width < 1100px) { .dash-rotation { grid-template-columns: minmax(0,1fr); gap: 4px; } }
+@container market-board (width < 940px) { .dash-grid { grid-template-columns: minmax(0,1fr); } }
+@container market-board (width < 760px) { .dash-ix { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@container market-board (width < 490px) {
+  .dash-dist { gap: 3px; }
+  .dash-dist > div { font-size: 11px; }
+  .dash-dist span { font-size: 10px; min-height: 28px; }
+  .dash-dist small { font-size: 10px; }
+  .dash-ixc { padding: 8px; }
+  .dash-ix-stats b { font-size: 11px; }
+  .dash-zones { flex-wrap: wrap; }
+}
+@container market-board (width < 365px) { .dash-ix { grid-template-columns: minmax(0,1fr); } }
 .dash-ixv { font-size: 22px; font-weight: 800; }
 .dash-spark { width: 100%; height: 46px; display: block; margin: 4px 0; }
 .dash-rrg { width: 100%; height: auto; display: block; margin-top: 8px; }

@@ -74,19 +74,31 @@ function Pulse({ p }) {
 
 function Breadth({ b }) {
   if (!b || b.error) return <div className="card"><b>Breadth</b><div className="small t-bad">{b?.error || 'Loading…'}</div></div>
+  if (!b.total) return <div className="card"><b>Breadth</b><p className="small muted">No price changes available for {b.day || 'this session'}.</p></div>
   const max = Math.max(1, ...b.dist.map((x) => x.n))
+  const split = [['Down', b.dec, 'var(--bad)'], ['Flat', b.unch, 'var(--muted)'], ['Up', b.adv, 'var(--good)']]
+  const labels = ['≤ −5%', '−5 to −2%', '−2 to 0%', 'Flat', '0 to 2%', '2 to 5%', '≥ 5%']
   return (
     <div className="card dash-breadth">
       <div className="row between"><b>Breadth</b><span className="small muted">{b.day} · {num(b.total, 0)} stocks</span></div>
-      <Gauge value={b.adv_share} cuts={[30, 45, 55, 70]} colors={ZCOL} label={`${b.adv_share}% of stocks rose`} />
+      <Gauge value={b.adv_share} cuts={[30, 45, 55, 70]} colors={ZCOL} label={ok(b.adv_share) ? `${b.adv_share}% of moving stocks rose` : 'All stocks unchanged'} />
       <div className="row between" style={{ marginTop: -6 }}>
         <div><div className="dash-big2 t-bad">{num(b.dec, 0)} <small>down ▼</small></div><div className="small muted">{num(b.dn5, 0)} down 5%+</div></div>
         <div style={{ textAlign: 'center' }} className="small muted">{num(b.unch, 0)} flat</div>
         <div style={{ textAlign: 'right' }}><div className="dash-big2 t-good">{num(b.adv, 0)} <small>up ▲</small></div><div className="small muted">{num(b.up5, 0)} up 5%+</div></div>
       </div>
+      <div className="dash-split" role="img" aria-label={split.map(([name,n]) => name + ' ' + num(100*n/b.total,1) + '%').join(', ')}>
+        {split.map(([name,n,color]) => <span key={name} title={name+' '+num(100*n/b.total,1)+'%'} style={{ flex: n, background: color }} />)}
+      </div>
       <div className="dash-net" style={{ color: tone(b.net) }}>{signed(b.net, 0)} <span>net advances</span></div>
-      <div className="small" style={{ color: tone(b.net) }}>{b.adv > b.dec ? '▲ Advancers lead' : b.adv < b.dec ? '▼ Decliners lead' : 'Even'} · {num(b.adv_share, 0)}% of stocks that moved went up</div>
-      <div className="dash-dist">{b.dist.map((x, i) => <div key={x.label} title={`${x.label}: ${x.n}`}><i style={{ height: `${(x.n / max) * 100}%`, background: i < 3 ? 'var(--bad)' : i === 3 ? '#9ca3af' : 'var(--good)' }} /><span>{x.label.replace(' or more', '').replace('%', '')}</span></div>)}</div>
+      <div className="small" style={{ color: tone(b.net) }}>{ok(b.adv_share) ? <>{b.adv > b.dec ? '▲ Advancers lead' : b.adv < b.dec ? '▼ Decliners lead' : 'Even'} · {num(b.adv_share, 1)}% of moving stocks rose</> : 'All stocks unchanged'}</div>
+      <div className="row between wrapflex dash-dist-title"><b>Daily change</b><span className="small muted">Stocks by return range</span></div>
+      <div className="dash-dist">{b.dist.map((x, i) => (
+        <div key={x.label} title={x.label + ' · ' + num(x.n,0) + ' stocks'}>
+          <div className="dash-col"><b>{num(x.n,0)}</b><i style={{ height: `${(x.n / max) * 100}%`, background: i < 3 ? 'var(--bad)' : i === 3 ? 'var(--muted)' : 'var(--good)' }} /></div>
+          <span>{labels[i] || x.label}</span><small>{num(100*x.n/b.total,1)}%</small>
+        </div>
+      ))}</div>
       <div className="small muted">{b.source}</div>
     </div>
   )
@@ -94,22 +106,35 @@ function Breadth({ b }) {
 
 function IndexPulse({ ix }) {
   if (!ix || ix.error) return <div className="card"><b>Index pulse</b><div className="small t-bad">{ix?.error || 'Loading…'}</div></div>
+  const tracked = ix.items.filter(i => i.kind !== 'vix' && ok(i.price) && ok(i.change_pct))
+  const rising = tracked.filter(i => i.change_pct > 0).length
+  const falling = tracked.filter(i => i.change_pct < 0).length
   return (
     <div className="card">
-      <div className="row between"><b>Index pulse</b><span className="small muted">{ix.source}</span></div>
+      <div className="row between wrapflex">
+        <div className="row wrapflex"><b>Index pulse</b>
+          {tracked.length > 0 && <span className="small muted"><b className="t-good">▲ {rising} up</b> · <b className="t-bad">▼ {falling} down</b> · {tracked.length-rising-falling} flat · excludes VIX</span>}
+        </div>
+        <span className="small muted">{ix.source}</span>
+      </div>
       <div className="dash-ix">
         {ix.items.map((i) => {
-          const up = (i.change_pct ?? 0) >= 0, vix = i.kind === 'vix'
-          const c = (vix ? !up : up) ? 'var(--good)' : 'var(--bad)'
+          const up = i.change_pct > 0, vix = i.kind === 'vix'
+          const neutral = !ok(i.change_pct) || i.change_pct === 0
+          const positive = vix ? !up : up
+          const c = neutral ? 'var(--muted)' : positive ? 'var(--good)' : 'var(--bad)'
           return (
             <div key={i.symbol} className="dash-ixc">
               <div className="row between"><span className="small muted">{i.name}</span>{i.mood && <span className="small muted">{i.mood.label}</span>}</div>
               {i.price == null ? <div className="small muted">Not available ({String(i.error || '').slice(0, 60)})</div> : (
                 <>
                   <div className="dash-ixv">{num(i.price, 2)}</div>
-                  <div className="small" style={{ color: c }}>{up ? '▲' : '▼'} {signed(i.change_pct, 2, '%')} · {signed(i.change, 2)} pts</div>
-                  <Spark data={i.spark} open={i.prev_close} color={(vix ? !up : up) ? 'var(--chart-up)' : 'var(--chart-down)'} />
-                  <div className="small muted">{ok(i.high) ? `H ${num(i.high, 0)}` : ''} {ok(i.low) ? `· L ${num(i.low, 0)}` : ''} {ok(i.prev_close) ? `· prev ${num(i.prev_close, 0)}` : ''}</div>
+                  <div className="small" style={{ color: c }}>{neutral ? '' : up ? '▲' : '▼'} {signed(i.change_pct, 2, '%')} · {signed(i.change, 2)} pts</div>
+                  <Spark data={i.spark} open={i.prev_close} color={neutral ? c : positive ? 'var(--chart-up)' : 'var(--chart-down)'} />
+                  <div className="dash-ix-stats small muted">
+                    {[[ 'Low', i.low ], [ 'High', i.high ], [ 'Prev', i.prev_close ]].map(([name, value]) =>
+                      <span key={name}>{name}<b>{num(value, vix ? 2 : 0)}</b></span>)}
+                  </div>
                 </>
               )}
             </div>
@@ -145,6 +170,7 @@ function Rotation({ mk }) {
       {d?.headline && <h3 style={{ margin: '8px 0 2px' }}>{d.headline}</h3>}
       {d?.entered_leading?.length > 0 && <div className="small muted">{d.entered_leading.join(' and ')} joined the leaders in the last {d.params.tail} {frame === 'weekly' ? 'weeks' : 'sessions'}.</div>}
       {!d && !err && <div className="small muted">Loading sector candles…</div>}
+      <div className="dash-rotation">
       {g && (
         <svg viewBox={`0 0 ${W} ${H}`} className="dash-rrg" role="img" aria-label="Sector rotation chart">
           <rect x={X(100)} y={P} width={W - P - X(100)} height={Y(100) - P} fill={QC.leading} opacity="0.07" />
@@ -179,6 +205,7 @@ function Rotation({ mk }) {
               <td>{num(s.rs_ratio, 1)}</td><td>{num(s.rs_mom, 1)} {s.speed > 0 ? '↑' : '↓'}</td><td style={{ color: tone(s.chg_1d) }}>{signed(s.chg_1d, 2, '%')}</td><td style={{ color: tone(s.chg_1w) }}>{signed(s.chg_1w, 2, '%')}</td></tr>))}
           </tbody></table></div>
       )}
+      </div>
       {d && <div className="small muted" style={{ marginTop: 6 }}>RS = sector ÷ {d.benchmark}. RS-Ratio = 100 × RS ÷ its {d.params.n}-{frame === 'weekly' ? 'week' : 'day'} average; RS-Momentum = 100 × RS-Ratio ÷ RS-Ratio {d.params.m} {frame === 'weekly' ? 'weeks' : 'sessions'} earlier. Tails show the last {d.params.tail} {frame === 'weekly' ? 'weeks' : 'sessions'}. A plain method in the spirit of relative rotation graphs. {d.source}.{d.errors?.length ? ` Not shown: ${d.errors.join('; ')}.` : ''}</div>}
     </div>
   )
@@ -194,12 +221,10 @@ export default function Dashboard() {
       <div className="card"><div className="row between wrapflex"><h2 style={{ margin: 0 }}>📊 Market dashboard</h2><span className="small muted">{mk === 'US' ? '🇺🇸 US market' : '🇮🇳 Indian market'} · from saved prices · refreshes every 2 minutes</span></div></div>
       <div className="dash-grid">
         <Pulse p={d?.pulse} />
-        <IndexPulse ix={d?.indices} />
-      </div>
-      <div className="dash-grid">
         <Breadth b={d?.breadth} />
-        <Rotation mk={mk} />
       </div>
+      <IndexPulse ix={d?.indices} />
+      <Rotation mk={mk} />
       <div className="small muted" style={{ textAlign: 'center', margin: 8 }}><button className="btn small" onClick={() => go('patterns')}>Chart patterns →</button> <button className="btn small" onClick={() => go('scanners')}>Scanners →</button></div>
     </div>
   )
