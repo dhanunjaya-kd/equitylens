@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from . import config, store, intraday as model15
 
 IST = timezone(timedelta(hours=5, minutes=30))
-VERSION = "in-session-2"
+VERSION = "in-session-3"
 log = logging.getLogger(__name__)
 
 
@@ -63,6 +63,46 @@ def opening(bars, now, prev):
     return result
 
 
+def _overnight(data, day):
+    """Use only earlier dated closes, even if the report was built after the open."""
+    from . import premarket
+    by_name = {f.get("name"): f for f in data.get("factors") or [] if isinstance(f, dict)}
+    if not by_name:
+        return None
+    factors = []
+    for rule in premarket.FACTORS:
+        f = by_name.get(rule["name"], {})
+        date = f.get("date")
+        valid = (isinstance(date, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)
+                 and date < day and all(_num(f.get(k)) for k in ("ret", "z", "contrib")))
+        factors.append(dict(name=rule["name"], w=rule["w"], date=date if valid else None,
+                            ret=f["ret"] if valid else None, z=f["z"] if valid else None,
+                            contrib=f["contrib"] if valid else 0))
+    if not any(_num(f["z"]) for f in factors):
+        return None
+    return dict(factors=factors, base=premarket.score_of(factors), built=data.get("built"))
+
+
+def archived_call(day):
+    """Recover the original IN call saved by versions before Session Desk."""
+    if config.DEMO:
+        return None
+    hit = store.get_company("PREMARKET::CALL::IN::" + day)
+    if not hit:
+        return None
+    ts, call = hit
+    stamp = datetime.fromtimestamp(ts, IST)
+    if (call.get("day") != day or stamp.date().isoformat() != day
+            or not "08:00" <= stamp.strftime("%H:%M") < "09:15"
+            or not _num(call.get("score")) or not call.get("label")):
+        return None
+    source = _overnight(call, day) or {}
+    model = dict(model="Overnight model", label=call["label"], score=call["score"],
+                 built=stamp.strftime("%Y-%m-%d %H:%M"), base=call["score"],
+                 factors=source.get("factors", []), extras=[], test={}, archive="Pre-market")
+    return {"forecast": model, "asof": stamp.isoformat(timespec="seconds")}
+
+
 def describe(d, now, bars=(), saved=None):
     day = d["day"]
     clock = now.strftime("%H:%M")
@@ -84,6 +124,7 @@ def describe(d, now, bars=(), saved=None):
                       else (d.get("track") or {}).get("all")) or {}}
     if intraday:
         model = saved.get("forecast") if saved else None
+    rebuilt = _overnight(d, day) if intraday and not (model and model.get("factors")) else None
     dm = (saved or {}).get("map") or d.get("day_map") or {}
     levels = dm.get("levels") or {}
     view = opening(bars, now, levels.get("prev_close")) if intraday else {"state": "Waiting for the open", "bars": []}
@@ -117,6 +158,10 @@ def describe(d, now, bars=(), saved=None):
                 f"All-session majority baseline {test.get('gap_naive')}%.", model["model"] + " · backtest, different samples")
     else:
         add("M1", "No recorded opening estimate", "No morning snapshot. A post-open rebuild cannot replace it.", "Local archive")
+    if rebuilt:
+        for i, f in enumerate(rebuilt["factors"]):
+            fact = f"{f['ret']:+.2f}% · contribution {f['contrib']:+.2f}" if _num(f["ret"]) else "Unavailable"
+            add(f"F{i+1}", f["name"], fact, "Reconstructed from prior closes · " + (f["date"] or "date missing"))
     if _num(levels.get("prev_close")):
         add("L1", "Previous close", f"{levels['prev_close']:,.2f} · India VIX {dm.get('vix', '—')}", "Day map · " + str(dm.get("prev_day")))
     if _num(view.get("move")):
@@ -139,7 +184,8 @@ def describe(d, now, bars=(), saved=None):
         if event.get("kind") in ("economy", "results") and event.get("text"):
             add(f"C{i+1}", str(event["time"]), str(event["text"])[:200], "EquityLens calendar · " + day)
     return {"version": VERSION, "stage": stage, "day": day, "asof": now.isoformat(timespec="seconds"),
-            "forecast": model, "forecast_at": (saved or {}).get("asof"), "opening": view, "intraday": step,
+            "forecast": model, "forecast_at": (saved or {}).get("asof"), "reconstructed": rebuilt,
+            "opening": view, "intraday": step,
             "facts": evidence, "map": {k: dm.get(k) for k in ("levels", "gaps", "prev_day", "vix", "range_high", "range_low")},
             "demo": bool(config.DEMO)}
 
@@ -180,7 +226,7 @@ def morning(day):
         s = json.loads(r[0])
         if s["day"] == day and s["forecast"] and _num(s["forecast"]["score"]):
             return s
-    return None
+    return archived_call(day)
 
 
 def capture(d, bars=()):
@@ -188,7 +234,14 @@ def capture(d, bars=()):
     if d["day"] < now.date().isoformat():
         raise ValueError("Refresh the market session.")
     saved = morning(d["day"]) if d["day"] == now.date().isoformat() and now.hour * 60 + now.minute >= 555 else None
-    return record(describe(d, now, bars, saved))
+    snapshot = describe(d, now, bars, saved)
+    if snapshot["intraday"] and not config.DEMO and snapshot["opening"]["bars"]:
+        # A foreground capture can supplement the timer within the same sampling window.
+        # Never commit an early skip while the most recent bar is still arriving.
+        point = snapshot["intraday"]
+        if point.get("tests") or model15.minutes(now) % 15 == 4:
+            model15.observe(now, snapshot["opening"])
+    return record(snapshot)
 
 
 def current():

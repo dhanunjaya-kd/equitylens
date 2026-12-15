@@ -1,5 +1,6 @@
 """Offline tests. No application database, model or quote provider is used."""
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta
 from app import session_research as desk
 
@@ -37,6 +38,41 @@ class SessionResearchTests(unittest.TestCase):
 
     def test_no_saved_open(self):
         self.assertIsNone(desk.describe(self.d, at(20), self.bars)["forecast"])
+
+    def test_prior_version_call(self):
+        call = dict(self.d, factors=[dict(name="S&P 500", date="2026-12-11", w=3, z=.9, ret=1, contrib=2.7)])
+        with patch.object(desk.config, "DEMO", False), patch.object(desk.store, "get_company") as get:
+            get.return_value = (at(-9).timestamp(), call)
+            saved = desk.archived_call(self.d["day"])
+            get.assert_called_once_with("PREMARKET::CALL::IN::2026-12-14")
+            s = desk.describe(dict(self.d, score=-20), at(95), self.bars, saved)
+            self.assertEqual(s["forecast"]["base"], 45)
+            self.assertEqual(s["forecast"]["built"], "2026-12-14 09:06")
+            self.assertEqual(s["forecast"]["factors"][0]["z"], .9)
+            self.assertIsNone(s["reconstructed"])
+            for offset in (0, 100, -1449):
+                get.return_value = (at(offset).timestamp(), call)
+                self.assertIsNone(desk.archived_call(self.d["day"]))
+            with patch.object(desk.config, "DEMO", True):
+                get.return_value = (at(-9).timestamp(), call)
+                self.assertIsNone(desk.archived_call(self.d["day"]))
+
+    def test_scenario_never_becomes_a_call(self):
+        d = dict(self.d, factors=[dict(name=name, date="2026-12-11", ret=1, z=1, contrib=w)
+                                  for name,w in (("S&P 500",3),("US VIX",-1),("Brent crude",-1),("USD/INR",-1))])
+        s = desk.describe(d, at(98), self.bars)
+        self.assertIsNone(s["forecast"])
+        self.assertEqual(s["reconstructed"]["base"], 0)
+        d["factors"][0]["date"] = self.d["day"]
+        s = desk.describe(d, at(98), self.bars)
+        self.assertIsNone(s["reconstructed"]["base"])
+        self.assertIsNone(s["reconstructed"]["factors"][0]["ret"])
+
+    def test_event_time_ist(self):
+        from app import calendars, premarket
+        data = {"events": [{"at": "2026-12-14T01:30:00+00:00", "event": "Example"}]}
+        with patch.object(calendars, "economy", return_value=data), patch.object(calendars, "earnings", return_value={}):
+            self.assertEqual(premarket._today_items(self.d["day"])[0]["time"], "07:00 IST")
 
     def test_no_backfill(self):
         old = desk.describe(self.d, at(-30), self.bars)

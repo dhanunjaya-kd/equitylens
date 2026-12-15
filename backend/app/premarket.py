@@ -334,7 +334,18 @@ def _today_items(day: str) -> list[dict]:
         d = date.fromisoformat(day)
         ev = calendars.economy("IN", d, 1)
         for e in ev.get("events", [])[:4]:
-            items.append({"time": (e.get("at") or "")[11:16] or "—", "text": e.get("event"), "kind": "economy"})
+            stamp = "Time unavailable"
+            if e.get("at"):
+                try:
+                    dt = datetime.fromisoformat(e["at"].replace("Z", "+00:00"))
+                    if dt.tzinfo is not None:
+                        local = dt.astimezone(IST)
+                        if local.date() != d:
+                            continue
+                        stamp = local.strftime("%H:%M IST")
+                except ValueError:
+                    pass
+            items.append({"time": stamp, "text": e.get("event"), "kind": "economy"})
         er = calendars.earnings("IN", d, 1)
         res = [r for r in er.get("rows", []) if r.get("type") == "Results"]
         if res:
