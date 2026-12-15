@@ -548,6 +548,56 @@ def premarket_get(market: str = "IN", refresh: bool = False):
         raise HTTPException(502, f"Pre-market data not available: {e}") from e
 
 
+@app.get("/api/premarket/desk")
+def research_desk(sid: str = ""):
+    from . import session_research as desk
+    replay = bool(sid)
+    if sid:
+        snapshot = desk.read(sid)
+        if not snapshot:
+            raise HTTPException(404, "Snapshot unavailable.")
+    else:
+        try:
+            sid, snapshot = desk.current()
+        except Exception as e:
+            raise HTTPException(502, "Market snapshot unavailable. Retry in a minute.") from e
+    from . import intraday
+    day = None if replay else intraday.latest_day()
+    return {"id": sid, "snapshot": snapshot, "history": desk.recent(),
+            "ledger_day": day, "ledger": intraday.ledger(day) if day else []}
+
+
+@app.post("/api/portfolio/session-exposure")
+def session_exposure(response: Response):
+    # Owner-only portfolio namespace. No holding data in the snapshot, model or offline GET cache.
+    from .funds import mycas
+    response.headers["Cache-Control"] = "no-store"
+    x = portfolio.xray("IN")
+    funds = mycas.xray()
+    look = funds.get("look") or {}
+    return {"rows": [{k: r.get(k) for k in ("symbol", "isin", "value", "fund", "synced")} for r in x["rows"]],
+            "total": funds.get("total", 0), "stocks": [{k: r.get(k) for k in ("isin", "name", "pct")}
+                                                       for r in look.get("stocks", [])],
+            "period": (funds.get("period") or {}).get("to"), "coverage": look.get("covered_pct"),
+            "months": sorted(set(d["month"] for d in look.get("done", []) if d.get("month"))),
+            "missing": len(funds.get("missing") or [])}
+
+
+@app.post("/api/ai/session-evidence")
+def research_evidence(body: dict = Body(...)):
+    from . import session_research as desk
+    snapshot = desk.read(body.get("id"))
+    if not snapshot:
+        raise HTTPException(404, "Snapshot unavailable.")
+    focus = body.get("focus")
+    if not isinstance(focus, str):
+        raise HTTPException(400, "Select a question.")
+    try:
+        return desk.choose(snapshot, focus, ai.complete)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
 @app.post("/api/premarket/backtest")
 def premarket_backtest():
     from . import nextday
