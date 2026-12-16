@@ -105,8 +105,7 @@ function TopFunds() {
       <h3 style={{ marginBottom: 2 }}>Top funds by category · <span style={{ color: 'var(--accent)' }}>{TOP_TABS[tab][0]}</span></h3>
       <div className="small muted" style={{ marginBottom: 8 }}>The five steadiest Direct-Growth funds in each category over the last three years — ranked every week, not on one lucky date. Click a fund for its full page.</div>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-        {TOP_TABS.map(([label], i) => <button key={label} className="btn small" aria-pressed={i === tab} onClick={() => setTab(i)}
-          style={i === tab ? { background: 'var(--accent)', color: '#06121a', borderColor: 'var(--accent)', fontWeight: 700 } : { opacity: 0.8 }}>{label}</button>)}
+        {TOP_TABS.map(([label], i) => <button key={label} className="btn small" aria-pressed={i === tab} onClick={() => setTab(i)}>{label}</button>)}
       </div>
       {err && <div className="small t-bad">{err}</div>}
       {!err && (!d || d.status === 'loading') && <div className="small muted">Ranking every {TOP_TABS[tab][0]} fund on its daily NAVs… {d?.total ? `${d.done} of ${d.total}` : ''} (first time about a minute; then kept for a day)</div>}

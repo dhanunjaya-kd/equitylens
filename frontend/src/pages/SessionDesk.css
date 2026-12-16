@@ -5,10 +5,12 @@
 .sd section{padding:20px;background:var(--card,#141f2c);border:1px solid var(--sd-line);border-radius:14px;min-width:0}
 .sd section+section{margin-top:14px}.sd .sd-metrics section{margin:0}
 .sd strong{display:block;font-size:clamp(18px,1.6vw,26px);margin:5px 0;letter-spacing:-.03em}
-.sd button,.sd select{font:inherit;font-size:14px;background:var(--surface,#182435);color:inherit;border:1px solid var(--sd-line);border-radius:8px;padding:9px 13px;cursor:pointer;max-width:100%}
-.sd button:hover,.sd select:hover,.sd button[aria-pressed=true]{border-color:var(--sd-ink);color:var(--sd-ink)}
-.sd button[aria-pressed=true]{background:#31cbbd12}
-.sd button.sd-primary{display:block;width:100%;margin:10px 0 14px;background:#52e0c7;color:#061e22;font-weight:650}
+.sd button,.sd select{font:inherit;font-size:14px;background:var(--card2);color:var(--text);border:1px solid var(--sd-line);border-radius:8px;padding:9px 13px;cursor:pointer;max-width:100%}
+.sd option{background:var(--card);color:var(--text)}
+.sd button:hover,.sd select:hover,.sd button[aria-pressed=true]{border-color:var(--sd-ink)}
+.sd button:focus-visible,.sd select:focus-visible{outline:2px solid var(--sd-ink);outline-offset:2px}
+.sd button[aria-pressed=true]{background:color-mix(in srgb,var(--sd-ink) 9%,var(--card));color:var(--sd-ink)}
+.sd button.sd-primary{display:block;width:100%;margin:10px 0 14px;background:var(--sd-ink);color:var(--on-accent);font-weight:650}
 .sd .sd-tabs{margin:18px 0 14px}.sd .sd-grid select{width:100%}
 .sd-grid,.sd-metrics{display:grid;gap:14px;margin-bottom:14px}.sd-grid{grid-template-columns:minmax(0,1.65fr) minmax(340px,1fr);align-items:start}
 .sd-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}.sd-up{color:var(--sd-pos)}.sd-down{color:var(--sd-neg)}
