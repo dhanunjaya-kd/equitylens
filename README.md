@@ -834,7 +834,7 @@ Bring in what you actually own, then let EquityLens check it the same way it che
 | **Demo** | Free | Offline sample answers |
 
 **Fallback:** if the chosen provider hits a quota/rate-limit/auth/server error, EquityLens tries the next
-configured provider — Gemini → NVIDIA → Groq → Grok (only if enabled) → Ollama (only if enabled as fallback) —
+configured provider — Gemini → NVIDIA → Groq → Claude → OpenAI → Grok (only if enabled) → Ollama (only if enabled as fallback) —
 and labels the answer with who actually answered. Add fallback keys in **⚙️ Settings → AI → Fallback providers**
 (per-provider daily caps there too; Grok starts capped). Ask AI also answers pure concept/screen questions from a
 built-in knowledge base at **0 credits**, shows backend-built visual verdict/score cards, has a clearable

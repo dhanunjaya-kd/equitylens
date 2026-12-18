@@ -410,7 +410,7 @@ function AISettings() {
         <h3>Fallback providers</h3>
         <p className="small muted" style={{ marginTop: -4 }}>
           If the chosen provider hits a quota, rate limit, auth or server error, EquityLens tries the next
-          configured provider in this order: <b>Gemini → NVIDIA → Groq → Grok → Ollama</b>. Answers are labelled
+          configured provider in this order: <b>Gemini → NVIDIA → Groq → Claude → OpenAI → Grok → Ollama</b>. Answers are labelled
           with the provider that actually answered. Demo is never used as a silent fallback. Add keys here
           (never in chat); each signed-in person uses only their own keys.
         </p>
