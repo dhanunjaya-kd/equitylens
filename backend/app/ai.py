@@ -13,8 +13,11 @@ Providers (switch in the app's ⚙️ Settings, or in backend/.env):
 
 Provider fallback: the chosen provider answers first; on quota /
 rate-limit / auth / connection / timeout / 5xx errors the next configured
-provider is tried in the order Gemini -> NVIDIA -> Groq -> Grok (only when
-explicitly enabled) -> Ollama (only when enabled as a fallback). Demo is
+provider is tried in the order Gemini -> NVIDIA -> Groq -> Claude ->
+OpenAI -> Grok (only when explicitly enabled) -> Ollama (only when
+enabled as a fallback) — every configured provider is in the chain,
+free/cheap ones first, so a Gemini timeout can still fall back to a
+configured Claude key. Demo is
 never used as a silent fallback for a real provider. Per-provider daily
 call caps (0 = no cap, Grok defaults to a small cap) skip exhausted
 providers. The provider that actually answered is reported in labels.
@@ -98,7 +101,10 @@ PROVIDER_MODEL = {"claude": "claude_model", "openai": "openai_model", "gemini": 
 OPENAI_COMPAT = {"nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
                  "groq": "https://api.groq.com/openai/v1/chat/completions",
                  "grok": "https://api.x.ai/v1/chat/completions"}
-FALLBACK_ORDER = ("gemini", "nvidia", "groq", "grok", "ollama")
+FALLBACK_ORDER = ("gemini", "nvidia", "groq", "claude", "openai", "grok", "ollama")
+# Streaming read timeout (seconds of silence before giving up on a provider and
+# falling back). Non-streaming complete() keeps a generous 180s; Ollama keeps 600s (local, slow first token).
+STREAM_TIMEOUT = 60
 
 
 class AIError(Exception):
@@ -341,7 +347,7 @@ def complete_with_meta(system: str, messages: list[dict], max_tokens: Optional[i
     chain = [provider] if provider else provider_chain(s)
     if not chain or (provider and not provider_ready(s, provider)):
         raise AIError(f"No API key set for {provider or s['provider']}. Open ⚙️ Settings → AI and add it "
-                      "(or add a fallback key: Gemini, NVIDIA or Groq).")
+                      "(or add another provider key in Settings → AI for fallback).")
     warnings, errors = [], []
     for i, p in enumerate(chain):
         if p != "demo" and not _budget_take(s, p):
@@ -372,7 +378,7 @@ def complete(system: str, messages: list[dict], max_tokens: Optional[int] = None
 def second_provider(s: dict, exclude: str) -> Optional[str]:
     """Next configured provider for an explicit deep-mode second opinion (never demo, Grok only if enabled)."""
     s = _coerce(s)
-    for p in list(FALLBACK_ORDER) + ["claude", "openai"]:
+    for p in FALLBACK_ORDER:
         if p != exclude and provider_ready(s, p):
             return p
     return None
@@ -1121,7 +1127,7 @@ def _stream_one(p: str, system: str, messages: list[dict], mt: int, s: dict, qui
         return
     try:
         if p == "claude":
-            with requests.post("https://api.anthropic.com/v1/messages", timeout=180, stream=True, headers={
+            with requests.post("https://api.anthropic.com/v1/messages", timeout=STREAM_TIMEOUT, stream=True, headers={
                 "x-api-key": s["anthropic_api_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"},
                 json={"model": s["claude_model"], "max_tokens": mt, "system": system, "messages": messages, "stream": True}) as r:
                 _raise(r, "Claude")
@@ -1142,7 +1148,7 @@ def _stream_one(p: str, system: str, messages: list[dict], mt: int, s: dict, qui
             payload = {"model": s[PROVIDER_MODEL[p]], "stream": True,
                        "messages": [{"role": "system", "content": system}] + messages}
             payload["max_completion_tokens" if p == "openai" else "max_tokens"] = mt
-            with requests.post(url, timeout=180, stream=True, headers={
+            with requests.post(url, timeout=STREAM_TIMEOUT, stream=True, headers={
                 "Authorization": f"Bearer {s[PROVIDER_KEY[p]]}", "Content-Type": "application/json"}, json=payload) as r:
                 _raise(r, PROVIDER_LABELS[p])
                 r.encoding = "utf-8"
@@ -1167,11 +1173,11 @@ def _stream_one(p: str, system: str, messages: list[dict], mt: int, s: dict, qui
                 body["generationConfig"] = {"maxOutputTokens": mt + 1024, "thinkingConfig": {"thinkingBudget": 512}}
             url = f"{GEMINI_BASE}/models/{s['gemini_model']}:streamGenerateContent?alt=sse"
             hdr = {"x-goog-api-key": s["gemini_api_key"], "Content-Type": "application/json"}
-            r0 = requests.post(url, timeout=180, stream=True, headers=hdr, json=body)
+            r0 = requests.post(url, timeout=STREAM_TIMEOUT, stream=True, headers=hdr, json=body)
             if quick and r0.status_code == 400:
                 r0.close()
                 body["generationConfig"] = {"maxOutputTokens": mt + 8000}
-                r0 = requests.post(url, timeout=180, stream=True, headers=hdr, json=body)
+                r0 = requests.post(url, timeout=STREAM_TIMEOUT, stream=True, headers=hdr, json=body)
             with r0 as r:
                 _raise(r, "Gemini")
                 r.encoding = "utf-8"
@@ -1220,7 +1226,7 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
     chain = provider_chain(s)
     if not chain:
         raise AIError(f"No API key set for {s['provider']}. Open ⚙️ Settings → AI and add it "
-                      "(or add a fallback key: Gemini, NVIDIA or Groq).")
+                      "(or add another provider key in Settings → AI for fallback).")
     warnings, errors = [], []
     for i, p in enumerate(chain):
         if p != "demo" and not _budget_take(s, p):

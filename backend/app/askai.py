@@ -24,7 +24,7 @@ Read-only: it never places orders and never says buy or sell (research support, 
 
 Ask AI upgrade: (1) zero-credit knowledge base for pure concept / screen-guide
 questions (askai_knowledge.py); (2) backend-built visual dashboard cards from tool data only;
-(3) provider fallback in ai.py (Gemini -> NVIDIA -> Groq -> Grok-if-enabled -> Ollama-if-enabled)
+(3) provider fallback in ai.py (Gemini -> NVIDIA -> Groq -> Claude -> OpenAI -> Grok-if-enabled -> Ollama-if-enabled)
 with "answered by" labels and an explicit-only Deep second-opinion toggle; (4) clearable
 page/stock context chip with Explain-this-screen (zero-credit) / Explain-this-stock shortcuts.
 """
@@ -1188,7 +1188,7 @@ def stream_ask(body: dict, settings: Optional[dict] = None, ctx: Optional[contex
     else:
         if not ai._ready(s):
             raise ai.AIError(f"No API key set for {s['provider']}. Open ⚙️ Settings → AI and add it "
-                             "(or add a fallback key: Gemini, NVIDIA or Groq).")
+                             "(or add another provider key in Settings → AI for fallback).")
         if wants_web(q, p) and any(ai.provider_ready(s, wp) for wp in WEB_PROVIDERS):
             yield {"type": "status", "pct": 50, "text": "Searching the news for the reasons…"}
             try:
@@ -1220,7 +1220,7 @@ def stream_ask(body: dict, settings: Optional[dict] = None, ctx: Optional[contex
         second = ai.second_provider(s, answered_provider) if answered_provider not in ("demo", "cache", "knowledge") else None
         if not second:
             note = ("\n\nDeep check unavailable: no second configured AI provider. Add a fallback key "
-                    "(Gemini, NVIDIA or Groq) in Settings → AI to use Deep mode. No extra credits were used.")
+                    "(another provider) in Settings → AI to use Deep mode. No extra credits were used.")
             text += note
             yield {"type": "delta", "text": note}
             warnings.append("Deep mode requested but no second configured provider; no second opinion was faked.")

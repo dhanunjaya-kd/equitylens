@@ -204,10 +204,20 @@ def test_fallback_order_and_grok_off_by_default():
     s = _fb_settings()
     assert ai.provider_chain(s) == ["claude", "gemini", "nvidia", "groq"]        # Grok key present but disabled; Ollama not enabled
     assert ai.provider_chain(_fb_settings(grok_enabled=True)) == ["claude", "gemini", "nvidia", "groq", "grok"]
-    assert ai.provider_chain(_fb_settings(provider="gemini")) == ["gemini", "nvidia", "groq"]
+    assert ai.provider_chain(_fb_settings(provider="gemini")) == ["gemini", "nvidia", "groq", "claude"]  # configured Claude is a fallback too
     assert ai.provider_chain(_fb_settings(provider="demo")) == ["demo"]          # demo never falls back
     assert ai.provider_chain(_fb_settings(fallback_enabled=False)) == ["claude"]
     assert ai.provider_chain(_fb_settings(anthropic_api_key="")) == ["gemini", "nvidia", "groq"]  # primary unconfigured
+
+
+def test_chain_includes_every_configured_provider_free_first():
+    all_keys = dict(openai_api_key="oai-key", grok_enabled=True, ollama_fallback_enabled=True)
+    assert ai.provider_chain(_fb_settings(**all_keys)) == \
+        ["claude", "gemini", "nvidia", "groq", "openai", "grok", "ollama"]
+    assert ai.provider_chain(_fb_settings(provider="gemini", **all_keys)) == \
+        ["gemini", "nvidia", "groq", "claude", "openai", "grok", "ollama"]   # free first, then paid Claude/OpenAI
+    assert "grok" not in ai.provider_chain(_fb_settings(**{**all_keys, "grok_enabled": False}))  # Grok opt-in only
+    assert "demo" not in ai.provider_chain(_fb_settings(provider="gemini", **all_keys))
 
 
 def test_quota_error_falls_through_and_answered_by_is_honest():
@@ -297,6 +307,28 @@ def test_stream_fallback_before_first_delta_only():
     meta = {}
     out = "".join(ai.stream_complete("sys", [{"role": "user", "content": "q"}], 50, _fb_settings(), meta=meta))
     assert out == "hi there" and meta["provider"] == "gemini" and meta["warnings"]
+
+
+def test_gemini_stream_timeout_falls_back_to_claude():
+    # The reported bug: Gemini primary hung, no NVIDIA/Groq keys, Claude key configured —
+    # the user got "gemini took too long to answer" instead of a Claude fallback answer.
+    seen_timeouts = []
+
+    def fake_post(url, **kw):
+        seen_timeouts.append(kw.get("timeout"))
+        if "generativelanguage" in url:
+            raise ai.requests.Timeout("read timed out")
+        if "anthropic" in url:
+            return StreamResp(['data: {"type":"content_block_delta","delta":{"text":"claude answer"}}'])
+        raise AssertionError("should not reach " + url)
+    ai.requests.post = fake_post
+    s = _fb_settings(provider="gemini", nvidia_api_key="", groq_api_key="")
+    meta = {}
+    out = "".join(ai.stream_complete("sys", [{"role": "user", "content": "q"}], 50, s, meta=meta))
+    assert out == "claude answer" and meta["provider"] == "claude"
+    assert meta["label"].startswith("Claude · ") and ai.answered_label().startswith("Claude")
+    assert any("Gemini failed" in w and "Claude" in w for w in meta["warnings"])
+    assert seen_timeouts == [ai.STREAM_TIMEOUT, ai.STREAM_TIMEOUT] and ai.STREAM_TIMEOUT == 60
 
 
 def test_stream_no_restart_after_partial_delta():
