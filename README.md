@@ -827,8 +827,19 @@ Bring in what you actually own, then let EquityLens check it the same way it che
 | **Claude** | Pay per use | Best for long reports |
 | **ChatGPT** | Pay per use | Any chat model on your OpenAI account |
 | **Gemini** | Free tier + paid | *Load my models* lists what your key can use |
+| **NVIDIA** | Free tier + paid | NVIDIA NIM, OpenAI-compatible |
+| **Groq** | Free tier + paid | Fast open models, OpenAI-compatible |
+| **Grok** | Paid | xAI; **off by default** until enabled in Settings |
 | **Ollama** | Free | Runs locally on your laptop |
 | **Demo** | Free | Offline sample answers |
+
+**Fallback:** if the chosen provider hits a quota/rate-limit/auth/server error, EquityLens tries the next
+configured provider — Gemini → NVIDIA → Groq → Grok (only if enabled) → Ollama (only if enabled as fallback) —
+and labels the answer with who actually answered. Add fallback keys in **⚙️ Settings → AI → Fallback providers**
+(per-provider daily caps there too; Grok starts capped). Ask AI also answers pure concept/screen questions from a
+built-in knowledge base at **0 credits**, shows backend-built visual verdict/score cards, has a clearable
+page/stock context chip with *Explain this screen/stock*, and an explicit **Deep** toggle for a second provider's
+critique (extra credits, off by default).
 
 > [!IMPORTANT]
 > The AI sees only EquityLens's data for that stock and is instructed never to invent numbers. API keys are stored on your laptop only (`backend/data/ai_settings.json` or `backend/.env`, both git-ignored).
@@ -842,7 +853,7 @@ Bring in what you actually own, then let EquityLens check it the same way it che
 | 3 | Tap **Save & test connection**. A green reply means it works |
 | 4 | Open any stock. The ✨ AI research appears on the entry card within 20–60 seconds the first time |
 
-Prefer a file? Put the same values in `backend/.env` (`EQL_AI_PROVIDER`, `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`, and the model names; see `backend/.env.example`).
+Prefer a file? Put the same values in `backend/.env` (`EQL_AI_PROVIDER`, `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `NVIDIA_API_KEY` / `GROQ_API_KEY` / `XAI_API_KEY`, and the model names; see `backend/.env.example`). Never paste keys into chat.
 
 #### 🔍 What the AI does when you open a stock
 

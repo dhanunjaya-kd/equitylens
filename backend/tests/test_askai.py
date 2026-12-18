@@ -199,6 +199,113 @@ def test_page_script_and_styles_are_served():
     assert css.media_type == "text/css" and "#eql-askai" in Path(css.path).read_text(encoding="utf-8")
 
 
+
+def test_knowledge_base_routing_boundaries():
+    from app import askai_knowledge as kb
+    assert len(kb.ENTRIES) >= 50 and len(kb.SCREENS) >= 20
+    hit = lambda q: (askai.knowledge_entry(q, askai.plan(q, "IN", "home", "")) or {}).get("id")
+    assert hit("What does Piotroski mean?") == "piotroski"
+    assert hit("Explain P/E vs PEG simply") == "peg"
+    assert hit("What is a good ROCE?") == "roce"
+    assert hit("How do I use the EquityLens screener?") == "screen-screener"
+    assert hit("How does EquityLens score a stock?") == "scores"
+    # live / stock-specific questions are never hijacked
+    assert hit("What does Piotroski mean for TCS?") is None
+    assert hit("Is INFY cheap?") is None
+    assert hit("Explain TESTCO forensic scores simply") is None
+    assert hit("Why did NIFTY fall today?") is None
+    assert hit("Best flexi cap mutual fund") is None
+    assert hit("Show me today's Top Picks") is None
+    assert hit("How is my portfolio doing?") is None
+
+
+def test_knowledge_answer_zero_credits_even_on_stock_page():
+    evs = list(askai.stream_ask({"messages": [{"role": "user", "content": "What does Piotroski mean?"}],
+                                 "context": {"page": "stock", "symbol": "TESTCO", "market": "IN"}}))
+    res = evs[-1]["result"]
+    assert res["provider"] == "knowledge" and res["answered_by"] == "Knowledge base · 0 credits"
+    assert res["cards"][0]["type"] == "knowledge" and res["cards"][0]["label"] == "Knowledge base · 0 credits"
+    assert "Evidence:" in res["text"] and res["context"]["symbol"] == "TESTCO"
+
+
+def test_explain_this_screen_and_cleared_context():
+    evs = list(askai.stream_ask({"messages": [{"role": "user", "content": "Explain this screen"}],
+                                 "explain": "screen",
+                                 "context": {"page": "rankings", "symbol": "", "market": "IN", "holdings": ["secret"]}}))
+    res = evs[-1]["result"]
+    assert res["knowledge"] == "screen-rankings" and "holdings" not in res["context"]
+    assert askai.parse_context({"context": None, "page": "stock", "symbol": "TCS"}) == \
+        {"page": "", "symbol": "", "market": "IN", "cleared": True}
+    assert askai.parse_context({"page": "stock", "symbol": "TCS", "market": "US"})["symbol"] == "TCS"  # legacy fields
+
+
+def test_visual_cards_from_tool_data_only():
+    from app import service
+    summary = askai.report_summary(service.build_report("TESTCO"))
+    card = askai.cards([{"kind": "stock", "title": "x", "source": "s", "symbol": "TESTCO", "data": summary}])[0]
+    assert card["type"] == "stock" and card["verdict"] and card["scores"][0] == {"label": "Overall", "value": 78.0}
+    assert card["fair_value"]["mid"] and card["entry"] and card["horizons"] and card["forensics"]
+    assert card["red_flags"] == 0 and "0 credits" in card["label"]
+    hist = {"kind": "history", "title": "x", "source": "s", "unit": "₹", "series": [["2024-01-01", 100]],
+            "data": {"name": "X", "period": "2024", "return_pct": 10, "max_drawdown_pct": -12,
+                     "best_month": {"month": "2024-03", "return_pct": 8}, "worst_month": {"month": "2024-06", "return_pct": -7}}}
+    assert askai.cards([hist])[0]["type"] == "history"
+    picks = {"kind": "rankings", "title": "Top Picks", "source": "s",
+             "data": {"stocks": [{"symbol": "AAA", "name": "A Ltd", "overall": 82, "business": 85, "valuation": 60,
+                                  "fair_value_upside": 12.5, "verdict": "High quality"}]}}
+    assert askai.cards([picks])[0]["rows"][0]["symbol"] == "AAA"
+    compare = {"kind": "compare", "title": "Compare", "source": "s",
+               "data": {"stocks": [summary, dict(summary, symbol="TESTBANK", company="Test Bank")]}}
+    assert len(askai.cards([compare])[0]["stocks"]) == 2
+    # missing fields -> no broken cards
+    assert askai.cards([{"kind": "stock", "data": {}}, {"kind": "rankings", "data": {"stocks": [{}]}},
+                        {"kind": "history", "data": {}}, {"nonsense": 1}, None]) == []
+
+
+def test_demo_answer_includes_cards_and_answered_by():
+    evs = list(askai.stream_ask({"messages": [{"role": "user", "content": "Is TESTCO cheap or expensive vs fair value?"}],
+                                 "market": "IN", "page": "home"}))
+    res = evs[-1]["result"]
+    assert res["answered_by"] == "Demo (offline)" and any(c["type"] == "stock" for c in res["cards"])
+
+
+def test_web_fallback_to_next_web_provider():
+    s = ai.load_settings() | {"provider": "claude", "anthropic_api_key": "k", "gemini_api_key": "k", "openai_api_key": ""}
+    calls = []
+
+    class H:
+        def post(self, url, **kw):
+            calls.append(url)
+            if "anthropic" in url:
+                return Resp({"error": {"message": "quota"}}, 429)
+            return Resp({"candidates": [{"content": {"parts": [{"text": "G"}]},
+                                          "groundingMetadata": {"groundingChunks": [{"web": {"uri": "https://g.example", "title": "G"}}]}}]})
+    r = askai.web_answer("sys", [{"role": "user", "content": "why"}], s, H())
+    assert r["provider"] == "gemini" and r["label"].startswith("Gemini") and r["warnings"] and len(calls) == 2
+
+
+def test_deep_mode_second_opinion_and_unavailable():
+    saved = (ai.stream_complete, ai.complete_with_meta, ai.load_settings)
+    s = ai.load_settings() | {"provider": "claude", "anthropic_api_key": "k", "gemini_api_key": "k",
+                              "nvidia_api_key": "", "groq_api_key": "", "xai_api_key": ""}
+    ai.load_settings = lambda: dict(s)
+    ai.stream_complete = lambda system, msgs, **k: (k["meta"].update(provider="claude", label="Claude · m", warnings=[]),
+                                                    iter(["Main answer. Evidence: EquityLens data"]))[1]
+    ai.complete_with_meta = lambda system, msgs, **k: {"text": "Critique: check valuation.", "provider": k["provider"],
+                                                       "label": "Gemini · m", "warnings": []}
+    try:
+        evs = list(askai.stream_ask({"messages": [{"role": "user", "content": "How is TESTCO looking?"}], "deep": True}))
+        res = evs[-1]["result"]
+        assert res["deep"]["available"] and res["deep"]["provider"] == "gemini"
+        assert "Deep check — Gemini" in res["text"] and res["answered_by"].startswith("Claude")
+        ai.load_settings = lambda: dict(s, gemini_api_key="")
+        evs = list(askai.stream_ask({"messages": [{"role": "user", "content": "How is TESTCO looking?"}], "deep": True}))
+        res = evs[-1]["result"]
+        assert not res["deep"]["available"] and "Deep check unavailable" in res["text"]
+        assert any("no second" in w for w in res["warnings"])
+    finally:
+        ai.stream_complete, ai.complete_with_meta, ai.load_settings = saved
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):

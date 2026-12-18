@@ -469,7 +469,7 @@ def ai_gemini_models():
 def ai_test():
     t = time.time()
     txt = _ai(ai.complete, "You are a connection test.", [{"role": "user", "content": "Reply with just: OK"}], 20)
-    return {"ok": True, "reply": txt[:60], "model": ai.model_label(), "seconds": round(time.time() - t, 1)}
+    return {"ok": True, "reply": txt[:60], "model": ai.answered_label(), "seconds": round(time.time() - t, 1)}
 
 
 @app.post("/api/ai/note/{symbol}")

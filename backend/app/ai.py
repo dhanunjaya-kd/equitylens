@@ -5,8 +5,19 @@ Providers (switch in the app's ⚙️ Settings, or in backend/.env):
   * claude  — Anthropic Messages API      (needs ANTHROPIC_API_KEY)
   * openai  — OpenAI Chat Completions API (needs OPENAI_API_KEY)
   * gemini  — Google Gemini API           (needs GEMINI_API_KEY; has a free tier)
+  * nvidia  — NVIDIA NIM (OpenAI-compatible, needs NVIDIA_API_KEY)
+  * groq    — Groq (OpenAI-compatible, needs GROQ_API_KEY)
+  * grok    — xAI Grok (OpenAI-compatible, needs XAI_API_KEY; paid, OFF by default)
   * ollama  — local models via Ollama      (free, runs on your laptop)
   * demo    — offline canned answers, for testing the screens
+
+Provider fallback: the chosen provider answers first; on quota /
+rate-limit / auth / connection / timeout / 5xx errors the next configured
+provider is tried in the order Gemini -> NVIDIA -> Groq -> Grok (only when
+explicitly enabled) -> Ollama (only when enabled as a fallback). Demo is
+never used as a silent fallback for a real provider. Per-provider daily
+call caps (0 = no cap, Grok defaults to a small cap) skip exhausted
+providers. The provider that actually answered is reported in labels.
 
 Every prompt sends only EquityLens's own data for that stock (scores, flags,
 financial tables, forensics, valuation, technicals, documents). The model is
@@ -14,10 +25,12 @@ told to stay inside that data and say when something isn't in it.
 """
 from __future__ import annotations
 
+import contextvars
 import io
 import json
 import os
 import re
+import threading
 import time
 from typing import Optional
 
@@ -26,27 +39,97 @@ import requests
 from . import accounts, config, store, vault
 
 SETTINGS_FILE = config.DATA_DIR / "ai_settings.json"
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    v = os.getenv(name)
+    return default if v is None else v.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return max(0, int(os.getenv(name, "") or default))
+    except ValueError:
+        return default
+
+
 DEFAULTS = {
     "provider": os.getenv("EQL_AI_PROVIDER", "demo" if config.DEMO else "claude"),
     "claude_model": os.getenv("EQL_CLAUDE_MODEL", "claude-sonnet-5-5"),
     "openai_model": os.getenv("EQL_OPENAI_MODEL", "gpt-5.6-terra"),
     "gemini_model": os.getenv("EQL_GEMINI_MODEL", "gemini-3.8-flash"),
+    "nvidia_model": os.getenv("EQL_NVIDIA_MODEL", "meta/llama-3.3-70b-instruct"),
+    "groq_model": os.getenv("EQL_GROQ_MODEL", "llama-3.3-70b-versatile"),
+    "grok_model": os.getenv("EQL_GROK_MODEL", "grok-4"),
     "ollama_model": os.getenv("EQL_OLLAMA_MODEL", "llama3.1:8b"),
     "ollama_url": os.getenv("EQL_OLLAMA_URL", "http://localhost:11434"),
     "anthropic_api_key": os.getenv("ANTHROPIC_API_KEY", ""),
     "openai_api_key": os.getenv("OPENAI_API_KEY", ""),
     "gemini_api_key": os.getenv("GEMINI_API_KEY", ""),
-    "max_tokens": int(os.getenv("EQL_AI_MAX_TOKENS", "2500")),
+    "nvidia_api_key": os.getenv("NVIDIA_API_KEY", ""),
+    "groq_api_key": os.getenv("GROQ_API_KEY", ""),
+    "xai_api_key": os.getenv("XAI_API_KEY", ""),
+    "fallback_enabled": _env_bool("EQL_AI_FALLBACK", True),
+    "grok_enabled": _env_bool("EQL_GROK_ENABLED", False),          # paid: explicit opt-in only
+    "ollama_fallback_enabled": _env_bool("EQL_OLLAMA_FALLBACK", False),
+    # Per-provider daily call caps (in-memory counters); 0 = no cap. Grok is paid, so it starts capped.
+    "claude_daily_cap": _env_int("EQL_CLAUDE_DAILY_CAP", 0),
+    "openai_daily_cap": _env_int("EQL_OPENAI_DAILY_CAP", 0),
+    "gemini_daily_cap": _env_int("EQL_GEMINI_DAILY_CAP", 0),
+    "nvidia_daily_cap": _env_int("EQL_NVIDIA_DAILY_CAP", 0),
+    "groq_daily_cap": _env_int("EQL_GROQ_DAILY_CAP", 0),
+    "grok_daily_cap": _env_int("EQL_GROK_DAILY_CAP", 20),
+    "ollama_daily_cap": _env_int("EQL_OLLAMA_DAILY_CAP", 0),
+    "max_tokens": _env_int("EQL_AI_MAX_TOKENS", 2500) or 2500,
 }
-SECRET_KEYS = ("anthropic_api_key", "openai_api_key", "gemini_api_key")
+SECRET_KEYS = ("anthropic_api_key", "openai_api_key", "gemini_api_key", "nvidia_api_key", "groq_api_key", "xai_api_key")
+BOOL_KEYS = ("fallback_enabled", "grok_enabled", "ollama_fallback_enabled")
+INT_KEYS = tuple(k for k in DEFAULTS if k.endswith("_daily_cap")) + ("max_tokens",)
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+PROVIDERS = ("claude", "openai", "gemini", "nvidia", "groq", "grok", "ollama", "demo")
+PROVIDER_LABELS = {"claude": "Claude", "openai": "OpenAI", "gemini": "Gemini", "nvidia": "NVIDIA",
+                   "groq": "Groq", "grok": "Grok (xAI)", "ollama": "Ollama", "demo": "Demo (offline)"}
+PROVIDER_KEY = {"claude": "anthropic_api_key", "openai": "openai_api_key", "gemini": "gemini_api_key",
+                "nvidia": "nvidia_api_key", "groq": "groq_api_key", "grok": "xai_api_key"}
+PROVIDER_MODEL = {"claude": "claude_model", "openai": "openai_model", "gemini": "gemini_model",
+                  "nvidia": "nvidia_model", "groq": "groq_model", "grok": "grok_model", "ollama": "ollama_model"}
+# OpenAI-compatible chat-completions endpoints (OpenAI itself keeps max_completion_tokens).
+OPENAI_COMPAT = {"nvidia": "https://integrate.api.nvidia.com/v1/chat/completions",
+                 "groq": "https://api.groq.com/openai/v1/chat/completions",
+                 "grok": "https://api.x.ai/v1/chat/completions"}
+FALLBACK_ORDER = ("gemini", "nvidia", "groq", "grok", "ollama")
 
 
 class AIError(Exception):
-    pass
+    """status: HTTP status when known. retryable: another provider may succeed (quota/auth/5xx/connection...)."""
+
+    def __init__(self, message: str, status: Optional[int] = None, retryable: Optional[bool] = None):
+        super().__init__(message)
+        self.status = status
+        self.retryable = (status in (401, 403, 404, 408, 429) or (status is not None and status >= 500)) if retryable is None else retryable
 
 
 # ------------------------------------------------------------------ settings
+def _coerce(s: dict) -> dict:
+    """Fill defaults and normalise types (settings arrive from JSON, env and the Settings UI)."""
+    out = dict(DEFAULTS)
+    out.update({k: v for k, v in (s or {}).items() if k in DEFAULTS and v is not None})
+    for k in BOOL_KEYS:
+        out[k] = out[k] if isinstance(out[k], bool) else str(out[k]).strip().lower() in ("1", "true", "yes", "on")
+    for k in INT_KEYS:
+        try:
+            out[k] = max(0, int(float(out[k])))
+        except (TypeError, ValueError):
+            out[k] = DEFAULTS[k]
+    if out["provider"] not in PROVIDERS:
+        out["provider"] = DEFAULTS["provider"] if DEFAULTS["provider"] in PROVIDERS else "demo"
+    for k, v in out.items():
+        if isinstance(v, str):
+            out[k] = v.strip()
+    return out
+
+
 def _member() -> Optional[dict]:
     """A signed-in person who isn't the owner: they bring their own AI key and never see the owner's."""
     u = accounts.current()
@@ -57,23 +140,24 @@ def load_settings() -> dict:
     if m := _member():
         s = {k: ("" if k in SECRET_KEYS else v) for k, v in DEFAULTS.items()}
         raw = accounts.get_data(m["id"], "ai_settings") or {}
-        s.update({k: v for k, v in raw.items() if k in DEFAULTS and v not in (None, "")})
+        s.update({k: v for k, v in raw.items() if k in DEFAULTS and v is not None and v != ""})
         s["ollama_url"] = DEFAULTS["ollama_url"]          # members can't point the server at other addresses
-        return vault.decrypt_fields(s, SECRET_KEYS)
+        return _coerce(vault.decrypt_fields(s, SECRET_KEYS))
     s = dict(DEFAULTS)
     if SETTINGS_FILE.exists():
         try:
-            s.update({k: v for k, v in json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).items() if v not in (None, "")})
+            s.update({k: v for k, v in json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).items()
+                      if k in DEFAULTS and v is not None and v != ""})
         except (OSError, json.JSONDecodeError):
             pass
-    return vault.decrypt_fields(s, SECRET_KEYS)
+    return _coerce(vault.decrypt_fields(s, SECRET_KEYS))
 
 
 def save_settings(new: dict) -> dict:
     if m := _member():
         cur = vault.decrypt_fields(accounts.get_data(m["id"], "ai_settings") or {}, SECRET_KEYS)
         for k in DEFAULTS:
-            if k in new and k != "ollama_url":
+            if k in new and k != "ollama_url" and not (k == "provider" and new[k] not in PROVIDERS):
                 v = new[k]
                 if k in SECRET_KEYS and (v is None or "•" in str(v)):
                     continue
@@ -87,7 +171,7 @@ def save_settings(new: dict) -> dict:
         except (OSError, json.JSONDecodeError):
             cur = {}
     for k in DEFAULTS:
-        if k in new:
+        if k in new and not (k == "provider" and new[k] not in PROVIDERS):
             v = new[k]
             if k in SECRET_KEYS and (v is None or "•" in str(v)):
                 continue  # masked value sent back unchanged: keep the stored key
@@ -105,45 +189,117 @@ def public_settings() -> dict:
     out = {k: v for k, v in s.items() if k not in SECRET_KEYS}
     out.update({k: _mask(s[k]) for k in SECRET_KEYS})
     out["ready"] = _ready(s)
+    out["providers_ready"] = {p: provider_ready(s, p) for p in PROVIDERS}
+    out["fallback_chain"] = provider_chain(s)[1:]        # who would be tried after the chosen provider
     return out
 
 
+def provider_ready(s: dict, p: str) -> bool:
+    """Configured enough to try. Grok needs its explicit opt-in; Ollama-as-fallback needs its toggle
+    (its URL/model defaults exist for everyone, so presence alone does not mean it is running)."""
+    s = _coerce(s)
+    if p == "demo":
+        return True
+    if p == "ollama":
+        return bool(s["ollama_url"] and s["ollama_model"]) and (s["provider"] == "ollama" or s["ollama_fallback_enabled"])
+    if p == "grok":
+        return bool(s["grok_enabled"] and s["xai_api_key"])
+    key = PROVIDER_KEY.get(p)
+    return bool(key and s.get(key))
+
+
+def provider_chain(s: dict) -> list:
+    """[chosen provider, *fallbacks] — ready providers only, deduped. Demo never falls back or is fallen back to."""
+    s = _coerce(s)
+    primary = s["provider"]
+    if primary == "demo":
+        return ["demo"]
+    chain = [primary] if provider_ready(s, primary) else []
+    if s["fallback_enabled"]:
+        chain += [p for p in FALLBACK_ORDER if p != primary and provider_ready(s, p)]
+    return chain
+
+
 def _ready(s: dict) -> bool:
-    p = s["provider"]
-    return (p in ("demo", "ollama") or (p == "claude" and bool(s["anthropic_api_key"]))
-            or (p == "openai" and bool(s["openai_api_key"])) or (p == "gemini" and bool(s["gemini_api_key"])))
+    return bool(provider_chain(s))
 
 
-def model_label(s: Optional[dict] = None) -> str:
-    s = s or load_settings()
-    p = s["provider"]
-    return {"claude": f"Claude · {s['claude_model']}", "openai": f"OpenAI · {s['openai_model']}", "gemini": f"Gemini · {s['gemini_model']}",
-            "ollama": f"Ollama · {s['ollama_model']}", "demo": "Demo (offline)"}.get(p, p)
+def model_label(s: Optional[dict] = None, provider: Optional[str] = None) -> str:
+    s = _coerce(s or load_settings())
+    p = provider or s["provider"]
+    if p == "demo":
+        return "Demo (offline)"
+    model = s.get(PROVIDER_MODEL.get(p, ""), "")
+    return f"{PROVIDER_LABELS.get(p, p)} · {model}" if model else PROVIDER_LABELS.get(p, p)
+
+
+_last_meta: contextvars.ContextVar = contextvars.ContextVar("eql_ai_last_meta", default=None)
+
+
+def answered_label(s: Optional[dict] = None) -> str:
+    """Label of the provider that actually answered last in this context (falls back to the chosen one)."""
+    meta = _last_meta.get()
+    return meta["label"] if meta and meta.get("label") else model_label(s)
+
+
+def last_meta() -> Optional[dict]:
+    return _last_meta.get()
 
 
 # ------------------------------------------------------------------ providers
-def complete(system: str, messages: list[dict], max_tokens: Optional[int] = None, s: Optional[dict] = None) -> str:
-    """messages: [{role: user|assistant, content: str}] -> assistant text"""
-    s = s or load_settings()
-    mt = max_tokens or s["max_tokens"]
-    p = s["provider"]
-    if not _ready(s):
-        raise AIError(f"No API key set for {p}. Open ⚙️ Settings and add it (or switch to Ollama).")
+_budget_lock = threading.Lock()
+_budget_counts: dict = {}          # (day, who, provider) -> calls today (in-memory; resets on restart)
+
+
+def _budget_who() -> str:
+    try:
+        u = accounts.current()
+    except Exception:  # noqa: BLE001
+        u = None
+    return str(u["id"]) if u and u.get("id") else "owner"
+
+
+def _budget_take(s: dict, provider: str) -> bool:
+    """Count one call against the provider's daily cap. False = cap reached, skip this provider."""
+    cap = int(s.get(f"{provider}_daily_cap") or 0)
+    if cap <= 0:
+        return True
+    key = (time.strftime("%Y-%m-%d"), _budget_who(), provider)
+    with _budget_lock:
+        if _budget_counts.get(key, 0) >= cap:
+            return False
+        _budget_counts[key] = _budget_counts.get(key, 0) + 1
+        return True
+
+
+def budget_used(provider: str) -> int:
+    return _budget_counts.get((time.strftime("%Y-%m-%d"), _budget_who(), provider), 0)
+
+
+def _complete_one(p: str, system: str, messages: list[dict], mt: int, s: dict) -> str:
+    """One provider, no fallback. Raises AIError (retryable flags say whether fallback may help)."""
     try:
         if p == "claude":
             r = requests.post("https://api.anthropic.com/v1/messages", timeout=180, headers={
                 "x-api-key": s["anthropic_api_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"},
                 json={"model": s["claude_model"], "max_tokens": mt, "system": system, "messages": messages})
             _raise(r, "Claude")
-            return "".join(b.get("text", "") for b in r.json().get("content", []) if b.get("type") == "text").strip()
-        if p == "openai":
+            text = "".join(b.get("text", "") for b in r.json().get("content", []) if b.get("type") == "text").strip()
+        elif p == "openai":
             r = requests.post("https://api.openai.com/v1/chat/completions", timeout=180, headers={
                 "Authorization": f"Bearer {s['openai_api_key']}", "Content-Type": "application/json"},
                 json={"model": s["openai_model"], "max_completion_tokens": mt,
                       "messages": [{"role": "system", "content": system}] + messages})
             _raise(r, "OpenAI")
-            return (r.json()["choices"][0]["message"].get("content") or "").strip()
-        if p == "gemini":
+            text = (r.json()["choices"][0]["message"].get("content") or "").strip()
+        elif p in OPENAI_COMPAT:
+            r = requests.post(OPENAI_COMPAT[p], timeout=180, headers={
+                "Authorization": f"Bearer {s[PROVIDER_KEY[p]]}", "Content-Type": "application/json"},
+                json={"model": s[PROVIDER_MODEL[p]], "max_tokens": mt,
+                      "messages": [{"role": "system", "content": system}] + messages})
+            _raise(r, PROVIDER_LABELS[p])
+            text = (r.json()["choices"][0]["message"].get("content") or "").strip()
+        elif p == "gemini":
             contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in messages]
             r = requests.post(f"{GEMINI_BASE}/models/{s['gemini_model']}:generateContent", timeout=180,
                               headers={"x-goog-api-key": s["gemini_api_key"], "Content-Type": "application/json"},
@@ -155,21 +311,71 @@ def complete(system: str, messages: list[dict], max_tokens: Optional[int] = None
             if not cands:
                 reason = (body.get("promptFeedback") or {}).get("blockReason", "no answer returned")
                 raise AIError(f"Gemini returned no answer ({reason}).")
-            return "".join(pt.get("text", "") for pt in (cands[0].get("content") or {}).get("parts", [])).strip()
-        if p == "ollama":
+            text = "".join(pt.get("text", "") for pt in (cands[0].get("content") or {}).get("parts", [])).strip()
+        elif p == "ollama":
             r = requests.post(s["ollama_url"].rstrip("/") + "/api/chat", timeout=600,
                               json={"model": s["ollama_model"], "stream": False, "options": {"num_predict": mt},
                                     "messages": [{"role": "system", "content": system}] + messages})
             _raise(r, "Ollama")
-            return (r.json().get("message") or {}).get("content", "").strip()
-        if p == "demo":
+            text = (r.json().get("message") or {}).get("content", "").strip()
+        elif p == "demo":
             return _demo_answer(system, messages)
+        else:
+            raise AIError(f"Unknown provider '{p}'")
     except requests.ConnectionError as e:
         hint = " Is Ollama running? Start it with `ollama serve`." if p == "ollama" else ""
-        raise AIError(f"Can't reach {p}.{hint} ({e.__class__.__name__})") from e
+        raise AIError(f"Can't reach {p}.{hint} ({e.__class__.__name__})", retryable=True) from e
     except requests.Timeout as e:
-        raise AIError(f"{p} took too long to answer. Try again or use a smaller model.") from e
-    raise AIError(f"Unknown provider '{p}'")
+        raise AIError(f"{p} took too long to answer. Try again or use a smaller model.", retryable=True) from e
+    if not text:
+        raise AIError(f"{PROVIDER_LABELS.get(p, p)} returned an empty answer.", retryable=True)
+    return text
+
+
+def complete_with_meta(system: str, messages: list[dict], max_tokens: Optional[int] = None,
+                       s: Optional[dict] = None, provider: Optional[str] = None) -> dict:
+    """complete() plus who answered: {text, provider, model, label, warnings, tried}.
+    provider= forces one provider (deep-mode second opinion); otherwise the fallback chain runs."""
+    s = _coerce(s or load_settings())
+    mt = max_tokens or s["max_tokens"]
+    chain = [provider] if provider else provider_chain(s)
+    if not chain or (provider and not provider_ready(s, provider)):
+        raise AIError(f"No API key set for {provider or s['provider']}. Open ⚙️ Settings → AI and add it "
+                      "(or add a fallback key: Gemini, NVIDIA or Groq).")
+    warnings, errors = [], []
+    for i, p in enumerate(chain):
+        if p != "demo" and not _budget_take(s, p):
+            warnings.append(f"{PROVIDER_LABELS[p]} skipped: daily cap of {s[f'{p}_daily_cap']} calls reached.")
+            continue
+        try:
+            text = _complete_one(p, system, messages, mt, s)
+        except AIError as e:
+            errors.append(f"{PROVIDER_LABELS.get(p, p)}: {e}")
+            if e.retryable and i < len(chain) - 1:
+                warnings.append(f"{PROVIDER_LABELS.get(p, p)} failed ({str(e)[:120]}); trying {PROVIDER_LABELS.get(chain[i + 1], chain[i + 1])}.")
+                continue
+            if len(errors) > 1 or warnings:
+                raise AIError("All configured AI providers failed. " + " | ".join(errors), status=e.status) from e
+            raise
+        meta = {"text": text, "provider": p, "model": s.get(PROVIDER_MODEL.get(p, ""), ""),
+                "label": model_label(s, p), "warnings": warnings, "tried": chain[:i + 1]}
+        _last_meta.set(meta)
+        return meta
+    raise AIError("All configured AI providers are at their daily cap. " + " ".join(warnings))
+
+
+def complete(system: str, messages: list[dict], max_tokens: Optional[int] = None, s: Optional[dict] = None) -> str:
+    """messages: [{role: user|assistant, content: str}] -> assistant text (fallback chain applies)"""
+    return complete_with_meta(system, messages, max_tokens, s)["text"]
+
+
+def second_provider(s: dict, exclude: str) -> Optional[str]:
+    """Next configured provider for an explicit deep-mode second opinion (never demo, Grok only if enabled)."""
+    s = _coerce(s)
+    for p in list(FALLBACK_ORDER) + ["claude", "openai"]:
+        if p != exclude and provider_ready(s, p):
+            return p
+    return None
 
 
 def list_gemini_models() -> list[str]:
@@ -197,7 +403,7 @@ def _raise(r: requests.Response, name: str) -> None:
     hints = {401: " — the API key is wrong or expired.", 403: " — this key can't use that model.",
              404: " — model name not found; check it in Settings.", 429: " — rate limit or credit exhausted; wait or top up.",
              529: " — the service is overloaded; try again in a minute."}
-    raise AIError(f"{name} error {r.status_code}{hints.get(r.status_code, '')} {msg}")
+    raise AIError(f"{name} error {r.status_code}{hints.get(r.status_code, '')} {msg}", status=r.status_code)
 
 
 # ------------------------------------------------------------------ context
@@ -335,7 +541,7 @@ Keep it under 700 words."""
     for delta in stream_complete(_system(report, tech), [{"role": "user", "content": prompt}], s=s):
         buf.append(delta)
         yield {"type": "delta", "text": delta}
-    out = {"text": "".join(buf).strip(), "model": model_label(s), "created": time.time()}
+    out = {"text": "".join(buf).strip(), "model": answered_label(s), "created": time.time()}
     store.put_company(key, out)
     yield {"type": "done", "result": out}
 
@@ -353,7 +559,7 @@ def stream_chat(report: dict, tech: Optional[dict], history: list[dict], focus: 
     for delta in stream_complete(_system(report, tech, extra), msgs, max_tokens=1200, s=s, quick=True):
         buf.append(delta)
         yield {"type": "delta", "text": delta}
-    yield {"type": "done", "result": {"text": "".join(buf).strip(), "model": model_label(s)}}
+    yield {"type": "done", "result": {"text": "".join(buf).strip(), "model": answered_label(s)}}
 
 
 def stream_debate(report: dict, tech: Optional[dict], refresh: bool = False):
@@ -381,7 +587,7 @@ def stream_debate(report: dict, tech: Optional[dict], refresh: bool = False):
     judge = "".join(judge_buf).strip()
     lean = re.search(r"Leaning:\s*\**\s*(Bull|Bear|Balanced)", judge, re.I)
     out = {"bull": bull, "bear": bear, "judge": judge, "leaning": lean.group(1).title() if lean else None,
-           "model": model_label(s), "created": time.time()}
+           "model": answered_label(s), "created": time.time()}
     store.put_company(key, out)
     yield {"type": "done", "result": out}
 
@@ -404,7 +610,7 @@ def research_note(report: dict, tech: Optional[dict], refresh: bool = False) -> 
 ## What to watch next (5 specific, measurable items, e.g. a margin level or a debt number)
 Keep it under 700 words."""
     text = complete(_system(report, tech), [{"role": "user", "content": prompt}], s=s)
-    out = {"text": text, "model": model_label(s), "created": time.time()}
+    out = {"text": text, "model": answered_label(s), "created": time.time()}
     store.put_company(key, out)
     return out
 
@@ -505,7 +711,7 @@ def entry_research(report: dict, tech: Optional[dict], refresh: bool = False) ->
                                  {"role": "user", "content": "That was not a single valid JSON object. Send only the JSON object, same keys."}],
                         max_tokens=5000, s=s)
         parsed = _parse_json(text)
-    out = {"model": model_label(s), "created": time.time(), "entry_date": ent.get("date"), "verdict": ent.get("verdict"), "rule": ent.get("rule")}
+    out = {"model": answered_label(s), "created": time.time(), "entry_date": ent.get("date"), "verdict": ent.get("verdict"), "rule": ent.get("rule")}
     if parsed is None:
         out.update(text=text, structured=False)
     else:
@@ -615,7 +821,7 @@ def pricemap_research(report: dict, pm: dict, refresh: bool = False) -> dict:
                                  {"role": "user", "content": "That was not a single valid JSON object. Send only the JSON object, same keys."}],
                         max_tokens=5000, s=s)
         parsed = _parse_json(text)
-    out = {"model": model_label(s), "created": time.time(), "date": (pm.get("where") or {}).get("date")}
+    out = {"model": answered_label(s), "created": time.time(), "date": (pm.get("where") or {}).get("date")}
     if parsed is None:
         out.update(text=text, structured=False)
         store.put_company(key, out)
@@ -694,7 +900,7 @@ def premarket_brief(payload: dict, refresh: bool = False) -> dict:
               f"<data>\n{data}\n</data>")
     text = complete(system, [{"role": "user", "content": PREMARKET_PROMPT}], max_tokens=4000, s=s)   # thinking models (Gemini 3) use part of this
     n, missing = verify_numbers(text, data)
-    out = {"text": text, "model": model_label(s), "created": time.time(), "numbers": {"checked": n, "found": n - len(missing), "not_found": missing[:12]}}
+    out = {"text": text, "model": answered_label(s), "created": time.time(), "numbers": {"checked": n, "found": n - len(missing), "not_found": missing[:12]}}
     store.put_company(key, out)
     return out
 
@@ -709,7 +915,7 @@ def chat(report: dict, tech: Optional[dict], history: list[dict], focus: str = "
         extra += (" The user is looking at the entry decision card (entry_decision, entry_track_record). Explain it from that data;"
                   " you cannot change its verdict, and its track record is history, not a promise.")
     text = complete(_system(report, tech, extra), msgs, max_tokens=1200, s=s)
-    return {"text": text, "model": model_label(s)}
+    return {"text": text, "model": answered_label(s)}
 
 
 def debate(report: dict, tech: Optional[dict], refresh: bool = False) -> dict:
@@ -726,7 +932,7 @@ def debate(report: dict, tech: Optional[dict], refresh: bool = False) -> dict:
                      max_tokens=1200, s=s)
     lean = re.search(r"Leaning:\s*\**\s*(Bull|Bear|Balanced)", judge, re.I)
     out = {"bull": bull, "bear": bear, "judge": judge, "leaning": lean.group(1).title() if lean else None,
-           "model": model_label(s), "created": time.time()}
+           "model": answered_label(s), "created": time.time()}
     store.put_company(key, out)
     return out
 
@@ -757,7 +963,7 @@ Quote numbers exactly as in the document. Max 600 words.
 {clipped}
 </document>"""
     out = {"text": complete(_system(report, None), [{"role": "user", "content": prompt}], s=s),
-           "model": model_label(s), "pages": pages, "chars": len(text), "created": time.time()}
+           "model": answered_label(s), "pages": pages, "chars": len(text), "created": time.time()}
     store.put_company(key, out)
     return out
 
@@ -806,7 +1012,7 @@ def guidance_check(report: dict, refresh: bool = False) -> dict:
 4. Then ## What to verify next quarter: 3 bullet points with specific numbers to look for.
 If no targets are in the data, say so plainly and stop."""
     out = {"text": complete(_system(report, None), [{"role": "user", "content": prompt}], s=s),
-           "model": model_label(s), "created": time.time()}
+           "model": answered_label(s), "created": time.time()}
     store.put_company(key, out)
     return out
 
@@ -828,7 +1034,7 @@ def explain_chart(report: dict, tech: dict) -> dict:
 ## How this fits the fundamentals (one short paragraph)
 ## Watch-list (3 bullet points with exact price levels)
 Max 400 words."""
-    return {"text": complete(system, [{"role": "user", "content": prompt}], max_tokens=1500, s=s), "model": model_label(s)}
+    return {"text": complete(system, [{"role": "user", "content": prompt}], max_tokens=1500, s=s), "model": answered_label(s)}
 
 
 def explain_movers(d: dict) -> dict:
@@ -848,7 +1054,7 @@ def explain_movers(d: dict) -> dict:
 ## Notable movers (6-8 bullets: what moved, by how much, whether volume confirmed it, and whether the fundamentals score supports it when available)
 ## Watch out (2-3 bullets: moves that look like hype or panic)
 No predictions and no buy/sell calls. Max 350 words."""
-    return {"text": complete(system, [{"role": "user", "content": prompt}], max_tokens=1300, s=s), "model": model_label(s)}
+    return {"text": complete(system, [{"role": "user", "content": prompt}], max_tokens=1300, s=s), "model": answered_label(s)}
 
 
 def explain_portfolio(x: dict) -> dict:
@@ -865,7 +1071,7 @@ def explain_portfolio(x: dict) -> dict:
 ## Balance and risk (sector / size concentration, how much is unscored)
 ## 3 practical next steps for research
 No buy/sell calls, no price predictions. Max 380 words."""
-    return {"text": complete(system, [{"role": "user", "content": prompt}], max_tokens=1400, s=s), "model": model_label(s)}
+    return {"text": complete(system, [{"role": "user", "content": prompt}], max_tokens=1400, s=s), "model": answered_label(s)}
 
 
 def explain_calendar(earn: dict, econ: dict, watch: set) -> dict:
@@ -886,7 +1092,7 @@ def explain_calendar(earn: dict, econ: dict, watch: set) -> dict:
 ## Results to watch (bullets: the watchlist ones first, then the biggest/most interesting; for reported ones mention the EPS surprise and the price reaction)
 ## How to prepare (3 short, practical bullets — no buy/sell calls, no predictions)
 Max 380 words."""
-    return {"text": complete(system, [{"role": "user", "content": prompt}], max_tokens=1400, s=s), "model": model_label(s)}
+    return {"text": complete(system, [{"role": "user", "content": prompt}], max_tokens=1400, s=s), "model": answered_label(s)}
 
 
 def explain_picks(rows: list[dict], title: str = "Top Picks") -> dict:
@@ -902,16 +1108,11 @@ Then finish with:
 (what these stocks have in common: sectors, valuation, growth, and any concentration risk in the list)
 ## Before you shortlist
 (3 checks the user should do on any of them)"""
-    return {"text": complete(system, [{"role": "user", "content": prompt}], s=s), "model": model_label(s)}
+    return {"text": complete(system, [{"role": "user", "content": prompt}], s=s), "model": answered_label(s)}
 
 
-def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int] = None, s: Optional[dict] = None, quick: bool = False):
-    """Yield text deltas progressively across Claude, OpenAI, Gemini, Ollama, or Demo."""
-    s = s or load_settings()
-    mt = max_tokens or s["max_tokens"]
-    p = s["provider"]
-    if not _ready(s):
-        raise AIError(f"No API key set for {p}. Open ⚙️ Settings and add it (or switch to Ollama).")
+def _stream_one(p: str, system: str, messages: list[dict], mt: int, s: dict, quick: bool):
+    """Stream deltas from one provider. Raises AIError; caller decides on fallback (only before any delta)."""
     if p == "demo":
         txt = _demo_answer(system, messages)
         for chunk in re.findall(r"\S+\s*", txt):
@@ -930,19 +1131,21 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
                         try:
                             ev = json.loads(line[5:].strip())
                             if ev.get("type") == "content_block_delta":
-                                t = (ev.get("delta") or {}).get("text")
-                                if t:
-                                    yield t
+                                tx = (ev.get("delta") or {}).get("text")
+                                if tx:
+                                    yield tx
                         except ValueError:
                             pass
             return
-        if p == "openai":
-            with requests.post("https://api.openai.com/v1/chat/completions", timeout=180, stream=True, headers={
-                "Authorization": f"Bearer {s['openai_api_key']}", "Content-Type": "application/json"},
-                json={"model": s["openai_model"], "max_completion_tokens": mt, "stream": True,
-                      "messages": [{"role": "system", "content": system}] + messages}) as r:
-                _raise(r, "OpenAI")
-                r.encoding = "utf-8"            # no charset in the reply: requests would decode it as Latin-1 and garble dashes and ₹
+        if p == "openai" or p in OPENAI_COMPAT:
+            url = "https://api.openai.com/v1/chat/completions" if p == "openai" else OPENAI_COMPAT[p]
+            payload = {"model": s[PROVIDER_MODEL[p]], "stream": True,
+                       "messages": [{"role": "system", "content": system}] + messages}
+            payload["max_completion_tokens" if p == "openai" else "max_tokens"] = mt
+            with requests.post(url, timeout=180, stream=True, headers={
+                "Authorization": f"Bearer {s[PROVIDER_KEY[p]]}", "Content-Type": "application/json"}, json=payload) as r:
+                _raise(r, PROVIDER_LABELS[p])
+                r.encoding = "utf-8"
                 for line in r.iter_lines(decode_unicode=True):
                     if line and line.startswith("data:"):
                         raw = line[5:].strip()
@@ -950,9 +1153,9 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
                             break
                         try:
                             ev = json.loads(raw)
-                            t = ((ev.get("choices") or [{}])[0].get("delta") or {}).get("content")
-                            if t:
-                                yield t
+                            tx = ((ev.get("choices") or [{}])[0].get("delta") or {}).get("content")
+                            if tx:
+                                yield tx
                         except ValueError:
                             pass
             return
@@ -971,7 +1174,7 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
                 r0 = requests.post(url, timeout=180, stream=True, headers=hdr, json=body)
             with r0 as r:
                 _raise(r, "Gemini")
-                r.encoding = "utf-8"            # no charset in the reply: requests would decode it as Latin-1 and garble dashes and ₹
+                r.encoding = "utf-8"
                 for line in r.iter_lines(decode_unicode=True):
                     if line and line.startswith("data:"):
                         try:
@@ -988,22 +1191,70 @@ def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int]
                                json={"model": s["ollama_model"], "stream": True, "options": {"num_predict": mt},
                                      "messages": [{"role": "system", "content": system}] + messages}) as r:
                 _raise(r, "Ollama")
-                r.encoding = "utf-8"            # no charset in the reply: requests would decode it as Latin-1 and garble dashes and ₹
+                r.encoding = "utf-8"
                 for line in r.iter_lines(decode_unicode=True):
                     if line:
                         try:
-                            t = (json.loads(line).get("message") or {}).get("content")
-                            if t:
-                                yield t
+                            tx = (json.loads(line).get("message") or {}).get("content")
+                            if tx:
+                                yield tx
                         except ValueError:
                             pass
             return
     except requests.ConnectionError as e:
         hint = " Is Ollama running? Start it with `ollama serve`." if p == "ollama" else ""
-        raise AIError(f"Can't reach {p}.{hint} ({e.__class__.__name__})") from e
+        raise AIError(f"Can't reach {p}.{hint} ({e.__class__.__name__})", retryable=True) from e
     except requests.Timeout as e:
-        raise AIError(f"{p} took too long to answer. Try again or use a smaller model.") from e
+        raise AIError(f"{p} took too long to answer. Try again or use a smaller model.", retryable=True) from e
     raise AIError(f"Unknown provider '{p}'")
+
+
+def stream_complete(system: str, messages: list[dict], max_tokens: Optional[int] = None, s: Optional[dict] = None,
+                    quick: bool = False, meta: Optional[dict] = None):
+    """Yield text deltas, with provider fallback BEFORE the first delta. If a provider fails after
+    partial text was already streamed, the error is surfaced honestly — never silently restarted
+    with another provider (the user would see two half-answers stitched together).
+    meta (optional dict) is filled with provider/model/label/warnings of who actually answered."""
+    s = _coerce(s or load_settings())
+    mt = max_tokens or s["max_tokens"]
+    chain = provider_chain(s)
+    if not chain:
+        raise AIError(f"No API key set for {s['provider']}. Open ⚙️ Settings → AI and add it "
+                      "(or add a fallback key: Gemini, NVIDIA or Groq).")
+    warnings, errors = [], []
+    for i, p in enumerate(chain):
+        if p != "demo" and not _budget_take(s, p):
+            warnings.append(f"{PROVIDER_LABELS[p]} skipped: daily cap of {s[f'{p}_daily_cap']} calls reached.")
+            continue
+        yielded = False
+        try:
+            for delta in _stream_one(p, system, messages, mt, s, quick):
+                yielded = True
+                yield delta
+        except AIError as e:
+            errors.append(f"{PROVIDER_LABELS.get(p, p)}: {e}")
+            if yielded:
+                raise AIError(f"{PROVIDER_LABELS.get(p, p)} stopped mid-answer ({e}). "
+                              "The partial answer above is incomplete; ask again to retry.", status=e.status) from e
+            if e.retryable and i < len(chain) - 1:
+                warnings.append(f"{PROVIDER_LABELS.get(p, p)} failed ({str(e)[:120]}); trying {PROVIDER_LABELS.get(chain[i + 1], chain[i + 1])}.")
+                continue
+            if len(errors) > 1 or warnings:
+                raise AIError("All configured AI providers failed. " + " | ".join(errors), status=e.status) from e
+            raise
+        if not yielded and p != "demo":
+            errors.append(f"{PROVIDER_LABELS[p]}: empty answer")
+            if i < len(chain) - 1:
+                warnings.append(f"{PROVIDER_LABELS[p]} returned an empty answer; trying {PROVIDER_LABELS.get(chain[i + 1], chain[i + 1])}.")
+                continue
+            raise AIError(f"{PROVIDER_LABELS[p]} returned an empty answer.", retryable=True)
+        done = {"provider": p, "model": s.get(PROVIDER_MODEL.get(p, ""), ""), "label": model_label(s, p),
+                "warnings": warnings, "tried": chain[:i + 1]}
+        _last_meta.set(done)
+        if meta is not None:
+            meta.update(done)
+        return
+    raise AIError("All configured AI providers are at their daily cap. " + " ".join(warnings))
 
 
 # ------------------------------------------------------------------ demo
