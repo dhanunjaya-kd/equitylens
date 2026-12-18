@@ -86,9 +86,16 @@
   }
   function ls(k, d) { try { return localStorage.getItem(k) || d } catch (e) { return d } }
   function market() { return ls('eql_market', 'IN') === 'US' ? 'US' : 'IN' }
+  var STOCK_TABS = ['chart', 'financials', 'forensics', 'valuation', 'pricemap', 'ai']
   function route() {
     var parts = decodeURIComponent((location.hash || '').replace(/^#\/?/, '')).split('?')[0].split('/').filter(Boolean)
-    return { page: parts[0] || 'home', symbol: parts[0] === 'stock' && parts[1] ? parts[1].toUpperCase() : '' }
+    var tab = parts[0] === 'stock' && STOCK_TABS.indexOf(parts[2]) >= 0 ? parts[2] : ''
+    return { page: parts[0] || 'home', symbol: parts[0] === 'stock' && parts[1] ? parts[1].toUpperCase() : '', tab: tab }
+  }
+  // Allowlisted context only: page (stock tab when on one), symbol, market. Never holdings/watchlist contents.
+  function pageContext() {
+    var r = route()
+    return { page: r.tab || r.page, symbol: r.symbol, market: market() }
   }
   function watchSymbols() {
     try {
@@ -185,7 +192,7 @@
   }
 
   // ---------------------------------------------------------------- state
-  var st = { open: false, busy: false, msgs: [], pct: 0, step: '', stream: '', tab: 0, lang: ls('eql_askai_lang', 'en'), settings: null, err: '' }
+  var st = { open: false, busy: false, msgs: [], pct: 0, step: '', stream: '', tab: 0, lang: ls('eql_askai_lang', 'en'), settings: null, err: '', deep: ls('eql_askai_deep', '0') === '1', contextCleared: false }
   try { var saved = JSON.parse(sessionStorage.getItem(KEY) || 'null'); if (saved && Array.isArray(saved.msgs)) st.msgs = saved.msgs.slice(-30) } catch (e) { /* ignore */ }
   function persist() { try { sessionStorage.setItem(KEY, JSON.stringify({ msgs: st.msgs.slice(-30) })) } catch (e) { /* ignore */ } }
 
@@ -201,6 +208,26 @@
     h('option', { value: 'en', text: 'English' }), h('option', { value: 'te-en', text: 'Telugu + English' }))
   langSel.value = st.lang
   var modelLine = h('span', { class: 'ak-mk2' })
+  var ctxChip = h('span', { class: 'ak-ctxchip' })
+  var explainStockBtn = h('button', { type: 'button', title: 'Explain this stock from EquityLens data', text: 'Explain this stock',
+    onclick: function () { var r = route(); if (r.symbol) ask('Explain ' + tick(r.symbol) + ': verdict, scores, fair value, entry decision and biggest risks') } })
+  var deepToggle = h('input', { type: 'checkbox', 'aria-label': 'Deep mode: second AI opinion, extra credits',
+    onchange: function () { st.deep = deepToggle.checked; try { localStorage.setItem('eql_askai_deep', st.deep ? '1' : '0') } catch (e) { /* ignore */ } } })
+  deepToggle.checked = st.deep
+  function renderContext() {
+    var c = pageContext()
+    ctxChip.textContent = ''
+    if (st.contextCleared) {
+      ctxChip.appendChild(h('span', { text: 'Context off' }))
+      ctxChip.appendChild(h('button', { type: 'button', class: 'ak-ctx-x', title: 'Use page context again', text: '↺',
+        onclick: function () { st.contextCleared = false; renderContext() } }))
+    } else {
+      ctxChip.appendChild(h('span', { text: (c.market === 'US' ? '🇺🇸' : '🇮🇳') + ' ' + c.page + (c.symbol ? ' · ' + tick(c.symbol) : '') }))
+      ctxChip.appendChild(h('button', { type: 'button', class: 'ak-ctx-x', 'aria-label': 'Clear page context', title: 'Clear context: send no page/stock with questions', text: '×',
+        onclick: function () { st.contextCleared = true; renderContext() } }))
+    }
+    explainStockBtn.style.display = route().symbol && !st.contextCleared ? '' : 'none'
+  }
   var panel = h('section', { class: 'ak-panel', role: 'dialog', 'aria-label': 'Ask AI' },
     h('header', { class: 'ak-head' },
       h('div', { class: 'ak-title' }, h('span', { class: 'ak-spark', 'aria-hidden': 'true', text: '✦' }), 'Ask AI', modelTag),
@@ -208,8 +235,14 @@
       h('button', { class: 'ak-x', type: 'button', 'aria-label': 'Close Ask AI', onclick: close, text: '×' })),
     body,
     h('form', { class: 'ak-foot', onsubmit: function (e) { e.preventDefault(); ask() } },
+      h('div', { class: 'ak-tool' }, ctxChip,
+        h('button', { type: 'button', title: 'Explain this screen (free, from the knowledge base)', text: 'Explain this screen',
+          onclick: function () { ask('Explain this screen', { explain: 'screen' }) } }),
+        explainStockBtn,
+        h('button', { type: 'button', title: 'Ask about the page you are on', onclick: pageQuestion, text: 'This page' }), langSel),
       h('div', { class: 'ak-tool' },
-        h('button', { type: 'button', title: 'Ask about the page you are on', onclick: pageQuestion, text: 'This page' }), langSel, modelLine),
+        h('label', { class: 'ak-deep', title: 'Off by default. When on, a second configured AI provider critiques the answer — this costs extra credits.' },
+          deepToggle, 'Deep · 2nd opinion (extra credits)'), modelLine),
       h('div', { class: 'ak-in' }, ta, sendBtn),
       h('p', { class: 'ak-fine', text: 'Research support, not advice. Figures not in EquityLens data are flagged — check them.' })))
   root.appendChild(launch); root.appendChild(panel)
@@ -222,26 +255,138 @@
     fetch('/api/ai/settings', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null }).then(function (x) {
       st.settings = x
       if (!x) { modelTag.textContent = 'Sign in'; modelTag.className = 'ak-model ak-bad'; return }
-      var lab = { claude: 'Claude', openai: 'ChatGPT', gemini: 'Gemini', ollama: 'Ollama', demo: 'Demo' }[x.provider] || x.provider
+      var lab = { claude: 'Claude', openai: 'ChatGPT', gemini: 'Gemini', nvidia: 'NVIDIA', groq: 'Groq', grok: 'Grok', ollama: 'Ollama', demo: 'Demo' }[x.provider] || x.provider
       modelTag.textContent = x.ready ? lab : lab + ' · no key'
       modelTag.className = 'ak-model' + (x.ready ? '' : ' ak-bad')
-      var m = { claude: x.claude_model, openai: x.openai_model, gemini: x.gemini_model, ollama: x.ollama_model }[x.provider]
-      modelLine.textContent = (m ? lab + ' · ' + m : lab) + ((x.provider === 'ollama' || x.provider === 'demo') ? ' · no web search' : ' · web search on')
+      var m = { claude: x.claude_model, openai: x.openai_model, gemini: x.gemini_model, nvidia: x.nvidia_model, groq: x.groq_model, grok: x.grok_model, ollama: x.ollama_model }[x.provider]
+      var names = { claude: 'Claude', openai: 'ChatGPT', gemini: 'Gemini', nvidia: 'NVIDIA', groq: 'Groq', grok: 'Grok', ollama: 'Ollama' }
+      var fb = (x.fallback_chain || []).map(function (p) { return names[p] || p })
+      var web = x.providers_ready && (x.providers_ready.claude || x.providers_ready.gemini || x.providers_ready.openai)
+      modelLine.textContent = (m ? lab + ' · ' + m : lab) + (fb.length ? ' · fallback: ' + fb.join(' → ') : '') + (web ? ' · web search on' : ' · no web search')
     }).catch(function () { /* offline */ })
+  }
+
+
+  // ---------------------------------------------------------------- visual dashboard cards (Step 2)
+  // Backend-built from EquityLens data only (never AI text), English, zero credits. Text nodes only.
+  function pctTxt(v) { return v == null || isNaN(v) ? '—' : (v > 0 ? '+' : '') + Number(v).toFixed(1) + '%' }
+  function scoreRow(sc) {
+    var v = Math.max(0, Math.min(100, Number(sc.value) || 0))
+    return h('div', { class: 'ak-score' }, h('span', { class: 'ak-score-l', text: sc.label }),
+      h('span', { class: 'ak-score-track' }, h('i', { class: v >= 70 ? 'ak-g' : v >= 45 ? 'ak-y' : 'ak-r', style: 'width:' + v + '%' })),
+      h('b', { text: String(Math.round(v)) }))
+  }
+  function cardHead(c, title) {
+    return h('div', { class: 'ak-card-h' }, h('b', { text: title || c.title || '' }),
+      c.label ? h('span', { class: 'ak-card-tag', text: c.label }) : null)
+  }
+  function fvLadder(fv) {
+    if (!fv || fv.low == null || fv.high == null || fv.mid == null) return null
+    var vals = [fv.low, fv.mid, fv.high].concat(fv.price != null ? [fv.price] : [])
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), sp = (hi - lo) || 1
+    lo -= sp * 0.06; hi += sp * 0.06; sp = hi - lo
+    var pos = function (v) { return ((v - lo) / sp * 100).toFixed(1) + '%' }
+    var track = h('div', { class: 'ak-ladder' },
+      h('i', { class: 'ak-ladder-range', style: 'left:' + pos(fv.low) + ';width:' + ((fv.high - fv.low) / sp * 100).toFixed(1) + '%' }),
+      h('i', { class: 'ak-ladder-mid', style: 'left:' + pos(fv.mid), title: 'Fair value mid ' + fmt(fv.mid) }))
+    if (fv.price != null) track.appendChild(h('i', { class: 'ak-ladder-price', style: 'left:' + pos(fv.price), title: 'Price ' + fmt(fv.price) }))
+    return h('div', { class: 'ak-fv' },
+      h('div', { class: 'ak-fv-h' }, h('span', { text: 'Fair value ' + fmt(fv.low) + ' – ' + fmt(fv.high) + ' (mid ' + fmt(fv.mid) + ')' }),
+        fv.upside != null ? h('b', { class: fv.upside >= 0 ? 'ak-pos' : 'ak-neg', text: 'upside ' + pctTxt(fv.upside) }) : null),
+      track,
+      h('div', { class: 'ak-ladder-lab' }, h('span', { text: 'Low' }), h('span', { text: 'Mid' }),
+        fv.price != null ? h('span', { class: 'ak-ladder-p', text: 'Price ' + fmt(fv.price) }) : null, h('span', { text: 'High' })))
+  }
+  function stockCard(c) {
+    var box = h('div', { class: 'ak-card' }, cardHead(c, (c.title || '') + (c.symbol ? ' · ' + c.symbol : '')))
+    if (c.verdict) box.appendChild(h('div', { class: 'ak-verdict', text: c.verdict }))
+    if (c.verdict_summary) box.appendChild(h('p', { class: 'ak-card-sub', text: c.verdict_summary }))
+    ;(c.scores || []).forEach(function (sc) { box.appendChild(scoreRow(sc)) })
+    var lad = fvLadder(c.fair_value); if (lad) box.appendChild(lad)
+    var chips = h('div', { class: 'ak-chips' })
+    if (c.entry) chips.appendChild(h('span', { class: 'ak-chip ak-m', text: 'Entry: ' + c.entry }))
+    ;(c.horizons || []).forEach(function (hz) { chips.appendChild(h('span', { class: 'ak-chip', text: hz.years + 'y: ' + hz.stance })) })
+    ;(c.forensics || []).forEach(function (f) { chips.appendChild(h('span', { class: 'ak-chip', text: f.label + ' ' + f.display })) })
+    if (c.red_flags != null) chips.appendChild(h('span', { class: 'ak-chip' + (c.red_flags ? ' ak-chip-bad' : ''), text: 'Red flags: ' + c.red_flags }))
+    if (chips.childNodes.length) box.appendChild(chips)
+    return box
+  }
+  function historyCard(c) {
+    var stat = function (lab, val, cls) { return h('div', { class: 'ak-stat' }, h('span', { text: lab }), h('b', { class: cls || '', text: val })) }
+    var box = h('div', { class: 'ak-card' }, cardHead(c))
+    box.appendChild(h('div', { class: 'ak-stats' },
+      stat('Return', pctTxt(c.return_pct), c.return_pct >= 0 ? 'ak-pos' : 'ak-neg'),
+      stat('Max drawdown', pctTxt(c.max_drawdown_pct), 'ak-neg'),
+      stat('High', fmt(c.high, c.unit) + (c.high_date ? ' · ' + c.high_date : '')),
+      stat('Low', fmt(c.low, c.unit) + (c.low_date ? ' · ' + c.low_date : '')),
+      c.best_month ? stat('Best month', c.best_month.month + ' ' + pctTxt(c.best_month.return_pct), 'ak-pos') : null,
+      c.worst_month ? stat('Worst month', c.worst_month.month + ' ' + pctTxt(c.worst_month.return_pct), 'ak-neg') : null))
+    if (c.drawdown_peak_date) box.appendChild(h('p', { class: 'ak-card-sub', text: 'Drawdown ' + c.drawdown_peak_date + ' → ' + c.drawdown_trough_date +
+      (c.drawdown_recovered_on ? ', recovered ' + c.drawdown_recovered_on : ', not yet recovered in this period') + '.' }))
+    return box
+  }
+  function compareCard(c) {
+    var box = h('div', { class: 'ak-card' }, cardHead(c))
+    box.appendChild(h('div', { class: 'ak-compare' }, (c.stocks || []).map(function (s) {
+      var col = h('div', { class: 'ak-compare-col' }, h('b', { text: s.symbol }), s.company ? h('div', { class: 'ak-card-sub', text: s.company }) : null,
+        s.verdict ? h('div', { class: 'ak-verdict sm', text: s.verdict }) : null)
+      ;(s.scores || []).forEach(function (sc) { col.appendChild(scoreRow(sc)) })
+      if (s.fair_mid != null) col.appendChild(h('div', { class: 'ak-card-sub', text: 'Fair value mid ' + fmt(s.fair_mid) +
+        (s.price != null ? ' · price ' + fmt(s.price) : '') + (s.upside != null ? ' · upside ' + pctTxt(s.upside) : '') }))
+      return col
+    })))
+    return box
+  }
+  function picksCard(c) {
+    var box = h('div', { class: 'ak-card' }, cardHead(c))
+    ;(c.rows || []).forEach(function (r, i) {
+      box.appendChild(h('div', { class: 'ak-pick' }, h('span', { class: 'ak-pick-n', text: String(i + 1) }),
+        h('span', { class: 'ak-pick-s' }, h('b', { text: r.symbol }), r.name ? h('small', { text: r.name }) : null),
+        h('span', { class: 'ak-score-track grow' }, h('i', { class: r.overall >= 70 ? 'ak-g' : r.overall >= 45 ? 'ak-y' : 'ak-r', style: 'width:' + Math.max(0, Math.min(100, r.overall || 0)) + '%' })),
+        h('b', { text: String(Math.round(r.overall || 0)) }),
+        h('span', { class: 'ak-pick-meta', text: 'B ' + Math.round(r.business || 0) + ' · V ' + Math.round(r.valuation || 0) +
+          (r.upside != null ? ' · ' + pctTxt(r.upside) : '') })))
+    })
+    box.appendChild(h('p', { class: 'ak-card-sub', text: 'Overall score bar · B = business, V = valuation, % = upside to fair value. A research shortlist, not a buy list.' }))
+    return box
+  }
+  function knowledgeCard(c) {
+    var box = h('div', { class: 'ak-card ak-kb' }, cardHead(c))
+    box.appendChild(h('p', { text: c.simple || '' }))
+    if (c.example) box.appendChild(h('p', { class: 'ak-kb-ex' }, h('b', { text: 'Example: ' }), c.example))
+    if (c.watch_outs && c.watch_outs.length) box.appendChild(h('div', null, h('b', { class: 'ak-kb-w', text: 'Watch out' }),
+      h('ul', null, c.watch_outs.map(function (w) { return h('li', { text: w }) }))))
+    if (c.route) box.appendChild(h('button', { type: 'button', class: 'ak-link', text: (c.route_label || 'Open') + ' →',
+      onclick: function () { goTo(c.route) } }))
+    return box
+  }
+  function cardsEl(list) {
+    if (!list || !list.length) return null
+    return h('div', { class: 'ak-cards' }, list.map(function (c) {
+      try {
+        return c.type === 'stock' ? stockCard(c) : c.type === 'history' ? historyCard(c) :
+          c.type === 'compare' ? compareCard(c) : c.type === 'picks' ? picksCard(c) :
+          c.type === 'knowledge' ? knowledgeCard(c) : null
+      } catch (e) { return null }
+    }))
   }
 
   // ---------------------------------------------------------------- render
   function answerEl(m) {
     var r = m.result || {}
-    var bub = h('div', { class: 'ak-bub' }, rich(m.content))
+    var hasKb = (r.cards || []).some(function (c) { return c.type === 'knowledge' })
+    var bub = h('div', { class: 'ak-bub' })
+    add(bub, cardsEl(r.cards))
+    if (!hasKb) bub.appendChild(rich(m.content))
     add(bub, chartsEl(r.charts))
     if (r.sources && r.sources.length) bub.appendChild(h('div', { class: 'ak-src' }, h('b', { text: 'Sources (web)' }),
       h('ol', null, r.sources.map(function (x) { return /^https:\/\//.test(x.url) ? h('li', null, h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: x.title || x.url })) : null }))))
     if (r.unverified && r.unverified.length) bub.appendChild(h('div', { class: 'ak-warn', text: (r.web ? 'Not in EquityLens data (from news / AI) — check the sources: ' : 'Check these figures — not in EquityLens data: ') + r.unverified.join(', ') }))
-    if (r.links && r.links.length) bub.appendChild(h('div', { class: 'ak-links' }, h('span', { class: 'ak-lk-h', text: 'Open in EquityLens' }),
+    if (!hasKb && r.links && r.links.length) bub.appendChild(h('div', { class: 'ak-links' }, h('span', { class: 'ak-lk-h', text: 'Open in EquityLens' }),
       r.links.map(function (l) { return h('button', { type: 'button', class: 'ak-link', text: l.label + ' →', onclick: function () { goTo(l.route) } }) })))
     var chips = h('div', { class: 'ak-chips' })
-    if (r.model) chips.appendChild(h('span', { class: 'ak-chip ak-m', text: '✦ ' + r.model }))
+    if (r.answered_by || r.model) chips.appendChild(h('span', { class: 'ak-chip ak-m', text: '✦ Answered by ' + (r.answered_by || r.model) }))
+    if (r.deep && r.deep.available) chips.appendChild(h('span', { class: 'ak-chip', text: 'Deep check: ' + r.deep.label }))
     ;(r.evidence || []).forEach(function (e) { chips.appendChild(h('span', { class: 'ak-chip', title: e.source, text: e.title })) })
     if (r.web) chips.appendChild(h('span', { class: 'ak-chip', text: 'Web search' }))
     if (chips.childNodes.length) bub.appendChild(chips)
@@ -261,7 +406,7 @@
       h('div', { class: 'ak-hello' }, h('span', { class: 'ak-av', 'aria-hidden': 'true', text: '✦' }),
         h('div', null, h('b', { text: 'Ask EquityLens anything' }),
           h('p', { text: 'Any stock’s verdict, scores, forensics, fair value and entry decision, Top Picks, comparisons, Smart Money, results calendar, funds, IPOs, your portfolio, or the market today (India 🇮🇳 and US 🇺🇸). Answers come from EquityLens’s own data, with evidence and links to the right page.' }),
-          h('span', { class: 'ak-ctx', text: (mk === 'US' ? '🇺🇸 US market' : '🇮🇳 Indian market') + (r.symbol ? ' · on ' + tick(r.symbol) : r.page !== 'home' ? ' · on ' + r.page : '') }))))
+          h('span', { class: 'ak-ctx', text: st.contextCleared ? 'Context off — questions send no page/stock' : (mk === 'US' ? '🇺🇸 US market' : '🇮🇳 Indian market') + (r.symbol ? ' · on ' + tick(r.symbol) : r.page !== 'home' ? ' · on ' + r.page : '') }))))
     var tabBar = h('div', { class: 'ak-tabs', role: 'tablist', 'aria-label': 'Suggested questions' })
     tabs.forEach(function (t, i) {
       tabBar.appendChild(h('button', { type: 'button', role: 'tab', 'aria-selected': String(i === st.tab), class: i === st.tab ? 'ak-on' : '', text: t[0],
@@ -317,7 +462,7 @@
 
   // ---------------------------------------------------------------- ask
   var timer = null, raf = 0
-  function ask(text) {
+  function ask(text, opts) {
     var q = String(text == null ? ta.value : text).trim()
     if (!q || st.busy) return
     st.msgs.push({ role: 'user', content: q }); ta.value = ''; ta.style.height = 'auto'
@@ -328,9 +473,12 @@
       var cap = st.stream ? 95 : 58
       if (st.pct < cap) { st.pct = Math.min(cap, st.pct + Math.max(0.3, (cap - st.pct) * 0.03)); paintProgress() }
     }, 400)
-    var r = route()
+    var r = route(), pc = pageContext()
     var payload = { messages: st.msgs.slice(-10).map(function (m) { return { role: m.role, content: m.content } }),
-      market: market(), page: r.page, symbol: r.symbol, watch: watchSymbols(), language: st.lang }
+      market: market(), page: st.contextCleared ? '' : pc.page, symbol: st.contextCleared ? '' : r.symbol,
+      context: st.contextCleared ? null : pc, context_cleared: st.contextCleared,
+      deep: st.deep, explain: (opts && opts.explain) || '',
+      watch: watchSymbols(), language: st.lang }
     var result = null
     fetch('/api/ai/stream/ask', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       .then(function (res) {
@@ -385,7 +533,7 @@
     if (!root.parentNode) document.body.appendChild(root)
     st.open = true; root.classList.add('ak-open')
     if (!st.settings) loadSettings()
-    render()
+    renderContext(); render()
     if (q) ta.value = q
     sendBtn.disabled = st.busy || !ta.value.trim()
     setTimeout(function () { ta.focus() }, 30)
@@ -393,12 +541,12 @@
   function close() { st.open = false; root.classList.remove('ak-open'); launch.focus() }
 
   window.addEventListener('eql-ask', function (e) { open(e.detail && e.detail.question) })
-  window.addEventListener('hashchange', function () { if (st.open && !st.msgs.length && !st.busy) { st.tab = 0; render() } })
+  window.addEventListener('hashchange', function () { st.contextCleared = false; renderContext(); if (st.open && !st.msgs.length && !st.busy) { st.tab = 0; render() } })
   window.EQLAskAI = { open: open, close: close, ask: function (q) { open(); ask(q) } }
 
   function mount() {
     if (!document.getElementById('eql-askai-css')) {
-      var l = document.createElement('link'); l.id = 'eql-askai-css'; l.rel = 'stylesheet'; l.href = '/askai.css?v=2'
+      var l = document.createElement('link'); l.id = 'eql-askai-css'; l.rel = 'stylesheet'; l.href = '/askai.css?v=3'
       document.head.appendChild(l)
     }
     document.body.appendChild(root)

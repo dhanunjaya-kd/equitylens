@@ -21,6 +21,12 @@ how an EquityLens page works. For every question:
      answer to check (ai.verify_numbers). Charts are drawn by the page from the price data, never from AI text.
 
 Read-only: it never places orders and never says buy or sell (research support, not advice).
+
+Ask AI upgrade: (1) zero-credit knowledge base for pure concept / screen-guide
+questions (askai_knowledge.py); (2) backend-built visual dashboard cards from tool data only;
+(3) provider fallback in ai.py (Gemini -> NVIDIA -> Groq -> Grok-if-enabled -> Ollama-if-enabled)
+with "answered by" labels and an explicit-only Deep second-opinion toggle; (4) clearable
+page/stock context chip with Explain-this-screen (zero-credit) / Explain-this-stock shortcuts.
 """
 from __future__ import annotations
 
@@ -37,7 +43,7 @@ import requests
 from fastapi import APIRouter, Body
 from fastapi.responses import FileResponse, StreamingResponse
 
-from . import ai, config
+from . import ai, askai_knowledge as kb, config
 
 router = APIRouter()
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -418,7 +424,7 @@ def price_history(p: dict, question: str) -> dict:
     data = {"name": label, "period": plabel, **stats(sel),
             "note": "Computed by EquityLens from daily closes. A one-day move of more than ~30% is usually a split or "
                     "bonus, not a real move."}
-    return {"title": f"{label} price history · {plabel}", "source": src, "data": data, "series": series(sel),
+    return {"kind": "history", "title": f"{label} price history · {plabel}", "source": src, "data": data, "series": series(sel),
             "unit": "$" if p["market"] == "US" else ("" if p["index"] else "₹")}
 
 
@@ -449,9 +455,9 @@ def stock_report(sym: str, full: bool) -> dict:
     from . import service
     rep = service.build_report(sym)
     if full:
-        return {"title": f"{rep['company'].get('name') or sym} research report", "source": "EquityLens stock report",
-                "data": json.loads(ai.build_context(rep))}
-    return {"title": f"{rep['company'].get('name') or sym} summary", "source": "EquityLens stock report",
+        return {"kind": "stock", "title": f"{rep['company'].get('name') or sym} research report", "source": "EquityLens stock report",
+                "data": json.loads(ai.build_context(rep)), "symbol": rep.get("symbol") or sym}
+    return {"kind": "stock", "title": f"{rep['company'].get('name') or sym} summary", "source": "EquityLens stock report",
             "data": shrink(report_summary(rep)), "symbol": rep.get("symbol") or sym}
 
 
@@ -496,7 +502,7 @@ def compare_tool(symbols: list) -> dict:
             out.append(report_summary(service.build_report(sym)))
         except Exception as e:  # noqa: BLE001
             out.append({"symbol": sym, "error": str(e)[:160]})
-    return {"title": "Compare: " + " vs ".join(s.replace("US:", "") for s in symbols[:3]), "source": "EquityLens stock reports",
+    return {"kind": "compare", "title": "Compare: " + " vs ".join(s.replace("US:", "") for s in symbols[:3]), "source": "EquityLens stock reports",
             "data": shrink({"stocks": out}, items=8)}
 
 
@@ -580,7 +586,7 @@ def market_tool(kind: str, mk: str, watch: list, question: str = "") -> dict:
             "business" if re.search(r"\b(quality|compounders?|business|moat)\b", q) else "overall"
         rows.sort(key=lambda r: (r.get(key) is None, -(r.get(key) or 0)))
         keep = [{k: v for k, v in r.items() if isinstance(v, (int, float, str)) or v is None} for r in rows[:20]]
-        return {"title": f"Top Picks ({'sector ' + ', '.join(hit) + ', ' if hit else ''}sorted by {key} score)",
+        return {"kind": "rankings", "title": f"Top Picks ({'sector ' + ', '.join(hit) + ', ' if hit else ''}sorted by {key} score)",
                 "source": "EquityLens Rankings (Top Picks scan)", "data": shrink({"stocks": keep, "count_in_scan": len(rows)}, items=20)}
     if kind == "smartmoney":
         from . import flows
@@ -711,6 +717,162 @@ def charts(items: list[dict]) -> list[dict]:
     return out[:4]
 
 
+# ------------------------------------------------------------------ visual dashboard cards (Step 2)
+# Built ONLY from EquityLens tool data, never from AI text. English, zero credits, shown in demo mode too.
+SCORE_LABELS = [("overall", "Overall"), ("business", "Business"), ("valuation", "Valuation"), ("growth", "Growth"),
+                ("quality", "Quality"), ("strength", "Strength"), ("cash", "Cash"), ("ownership", "Ownership")]
+
+
+def _num(v):
+    return round(float(v), 2) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _score_bars(scores: dict) -> list:
+    return [{"label": lab, "value": _num(scores.get(k))} for k, lab in SCORE_LABELS if _num(scores.get(k)) is not None]
+
+
+def _verdict_label(v) -> str:
+    return str(v.get("label") or "") if isinstance(v, dict) else str(v or "")
+
+
+def _stock_card(d: dict, symbol: str = "") -> Optional[dict]:
+    """Verdict/score card from a report summary OR the full AI context shape; None when too little data."""
+    if not isinstance(d, dict):
+        return None
+    scores = d.get("scores_0_100") or {}
+    verdict = d.get("verdict") or {}
+    if _num(scores.get("overall")) is None and not _verdict_label(verdict):
+        return None
+    metrics = d.get("metrics") or {}
+    fv = d.get("fair_value") or (d.get("valuation") or {}).get("fair_value") or {}
+    entry = d.get("entry_decision") or {}
+    fx = d.get("forensics") or {}
+    horizons = d.get("outlook_by_years") or ((d.get("scenarios") or {}).get("views") or {})
+    company = d.get("company")
+    name = company.get("name") if isinstance(company, dict) else company
+    forensics = []
+    for key, lab, field, prefix in (("piotroski", "Piotroski", "score_9", ""), ("altman", "Altman", "z", "Z "),
+                                    ("beneish", "Beneish", "m", "M ")):
+        f = fx.get(key) or {}
+        if _num(f.get(field)) is not None:
+            suffix = "/9" if key == "piotroski" else ""
+            zone = f" · {f['zone']}" if f.get("zone") else ""
+            forensics.append({"label": lab, "display": f"{prefix}{_num(f[field]):g}{suffix}{zone}"})
+    flags = d.get("red_flags")
+    return {"type": "stock", "title": name or symbol or "Stock verdict", "symbol": (symbol or d.get("symbol") or "").replace("US:", ""),
+            "verdict": _verdict_label(verdict), "verdict_summary": str(verdict.get("summary") or "") if isinstance(verdict, dict) else "",
+            "scores": _score_bars(scores),
+            "fair_value": {"low": _num(fv.get("low")), "mid": _num(fv.get("mid")), "high": _num(fv.get("high")),
+                           "upside": _num(fv.get("upside")), "price": _num(metrics.get("price"))},
+            "entry": str(entry.get("label") or "") if isinstance(entry, dict) else "",
+            "horizons": [{"years": n, "stance": str((horizons.get(n) or {}).get("stance") or "")}
+                         for n in ("3", "5", "10") if (horizons.get(n) or {}).get("stance")],
+            "forensics": forensics,
+            "red_flags": len(flags) if isinstance(flags, list) else None,
+            "label": "EquityLens data · 0 credits"}
+
+
+def _history_card(item: dict) -> Optional[dict]:
+    d = item.get("data") or {}
+    if _num(d.get("return_pct")) is None:
+        return None
+    bm, wm = d.get("best_month") or {}, d.get("worst_month") or {}
+    return {"type": "history", "title": f"{d.get('name', '')} · {d.get('period', '')}".strip(" ·"), "unit": item.get("unit", ""),
+            "return_pct": _num(d.get("return_pct")), "start_close": _num(d.get("start_close")), "end_close": _num(d.get("end_close")),
+            "from": d.get("from"), "to": d.get("to"),
+            "high": _num(d.get("high")), "high_date": d.get("high_date"), "low": _num(d.get("low")), "low_date": d.get("low_date"),
+            "max_drawdown_pct": _num(d.get("max_drawdown_pct")), "drawdown_peak_date": d.get("drawdown_peak_date"),
+            "drawdown_trough_date": d.get("drawdown_trough_date"), "drawdown_recovered_on": d.get("drawdown_recovered_on"),
+            "best_month": {"month": bm.get("month"), "return_pct": _num(bm.get("return_pct"))} if bm.get("month") else None,
+            "worst_month": {"month": wm.get("month"), "return_pct": _num(wm.get("return_pct"))} if wm.get("month") else None,
+            "label": "EquityLens data · 0 credits"}
+
+
+def _compare_card(item: dict) -> Optional[dict]:
+    rows = []
+    for d in (item.get("data") or {}).get("stocks") or []:
+        if not isinstance(d, dict) or d.get("error"):
+            continue
+        scores, fv = d.get("scores_0_100") or {}, d.get("fair_value") or {}
+        if _num(scores.get("overall")) is None and not _verdict_label(d.get("verdict")):
+            continue
+        rows.append({"symbol": str(d.get("symbol") or "").replace("US:", ""), "company": d.get("company") or "",
+                     "verdict": _verdict_label(d.get("verdict")), "scores": _score_bars(scores)[:3],
+                     "fair_mid": _num(fv.get("mid")), "upside": _num(fv.get("upside")),
+                     "price": _num((d.get("metrics") or {}).get("price"))})
+    return {"type": "compare", "title": item.get("title", "Compare"), "stocks": rows,
+            "label": "EquityLens data · 0 credits"} if len(rows) >= 2 else None
+
+
+def _picks_card(item: dict) -> Optional[dict]:
+    rows = []
+    for r in (item.get("data") or {}).get("stocks") or []:
+        if not isinstance(r, dict) or _num(r.get("overall")) is None:
+            continue
+        rows.append({"symbol": str(r.get("symbol") or "").replace("US:", ""), "name": r.get("name") or "",
+                     "overall": _num(r.get("overall")), "business": _num(r.get("business")),
+                     "valuation": _num(r.get("valuation")), "upside": _num(r.get("fair_value_upside")),
+                     "verdict": _verdict_label(r.get("verdict"))})
+        if len(rows) >= 8:
+            break
+    return {"type": "picks", "title": item.get("title", "Top Picks"), "rows": rows,
+            "label": "EquityLens data · 0 credits"} if rows else None
+
+
+def cards(items: list[dict]) -> list[dict]:
+    """Visual cards from tool items only. Missing fields shrink a card; they never break it."""
+    out = []
+    for it in items or []:
+        if not isinstance(it, dict):
+            continue
+        kind, d = it.get("kind"), it.get("data") or {}
+        card = None
+        try:
+            if kind == "history" or it.get("series"):
+                card = _history_card(it)
+            elif kind == "compare":
+                card = _compare_card(it)
+            elif kind == "rankings":
+                card = _picks_card(it)
+            elif kind == "stock" or (isinstance(d, dict) and ("scores_0_100" in d or "verdict" in d)):
+                card = _stock_card(d, it.get("symbol") or "")
+            elif isinstance(d, dict) and isinstance(d.get("stocks"), list):
+                card = _compare_card(it) or _picks_card(it)
+        except Exception:  # noqa: BLE001 - a card must never break the answer
+            card = None
+        if card:
+            out.append(card)
+    return out[:4]
+
+
+# ------------------------------------------------------------------ knowledge-base routing (Step 1)
+LIVE_Q = re.compile(r"\b(today|now|latest|currently|this (week|month|year)|last (week|month|year)|yesterday|tomorrow|"
+                    r"why (did|is|are|was)|what happened|news|price of|returns? (in|of|last)|how (much|is|did)|"
+                    r"best|top|which (stock|fund|sector)|show me|list|my (portfolio|holdings|watchlist|stocks)|"
+                    r"should i|buy|sell|cheap or expensive|worth|results? (date|today|this)|gainers?|losers?)\b|"
+                    r"\b(?:19|20)\d{2}\b", re.I)
+
+
+def knowledge_entry(question: str, p: dict):
+    """The KB entry for a PURE concept/screen question, else None. Named stocks, comparisons and
+    live-data wording always go to the data/AI flow — the KB must never hijack them.
+    p must be planned WITHOUT the page symbol, so 'What does Piotroski mean?' on a stock page still hits the KB."""
+    q = question or ""
+    if p.get("symbol") or p.get("compare") or p.get("stock_kinds"):
+        return None
+    # A ticker-shaped token (TCS, INFY, TESTCO) names a specific stock even when the symbol
+    # tables are unavailable: "What does Piotroski mean for TCS?" is a data question, not a concept one.
+    acronyms = STOP | {"ASM", "GSM", "NAV", "CAGR", "EBITDA", "ROIC", "OPM", "CFO", "PAT", "RHP", "DRHP", "SEBI"}
+    if any(tok not in acronyms for tok in re.findall(r"\b[A-Z][A-Z0-9&]{2,}\b", q)):
+        return None
+    if LIVE_Q.search(q):
+        return None
+    entry = kb.match(q)
+    if not entry or not kb.is_concept_question(q):
+        return None
+    return entry
+
+
 # ------------------------------------------------------------------ prompt
 GUIDE = (
     "EquityLens (the user's own research app, India 🇮🇳 and US 🇺🇸 markets) has: Home; Dashboard (market pulse, "
@@ -799,10 +961,12 @@ def _sources_ok(src: list) -> list:
     return out[:8]
 
 
-def web_answer(system: str, messages: list[dict], s: dict, http=None) -> dict:
-    """-> {'text', 'sources'}; raises ai.AIError when search is not possible or nothing was read."""
+WEB_PROVIDERS = ("claude", "gemini", "openai")     # only these have a web-search tool wired up
+
+
+def _web_one(p: str, system: str, messages: list[dict], s: dict, http=None) -> dict:
+    """One web-capable provider -> {'text', 'sources'}; raises ai.AIError when nothing was read."""
     http = http or requests
-    p = s["provider"]
     if p == "claude":
         r = http.post("https://api.anthropic.com/v1/messages", timeout=WEB_SECONDS, headers={
             "x-api-key": s["anthropic_api_key"], "anthropic-version": "2023-06-01", "content-type": "application/json"},
@@ -846,6 +1010,33 @@ def web_answer(system: str, messages: list[dict], s: dict, http=None) -> dict:
     return {"text": re.sub(r"<[^>]+>", "", text), "sources": src}
 
 
+def web_answer(system: str, messages: list[dict], s: dict, http=None) -> dict:
+    """Web search with fallback across web-capable configured providers (chosen first, then Gemini,
+    Claude, OpenAI). -> {'text', 'sources', 'provider', 'label', 'warnings'}; raises ai.AIError when
+    no web-capable provider is configured or none read any pages (caller falls back to data-only)."""
+    s = ai._coerce(s)
+    order = [s["provider"]] + [p for p in ("gemini", "claude", "openai") if p != s["provider"]]
+    chain = [p for p in order if p in WEB_PROVIDERS and ai.provider_ready(s, p)]
+    if not s["fallback_enabled"]:
+        chain = chain[:1] if chain and chain[0] == s["provider"] else []
+    if not chain:
+        raise ai.AIError("web search needs Claude, Gemini or OpenAI")
+    warnings, errors = [], []
+    for i, p in enumerate(chain):
+        if not ai._budget_take(s, p):
+            warnings.append(f"{ai.PROVIDER_LABELS[p]} web search skipped: daily cap reached.")
+            continue
+        try:
+            res = _web_one(p, system, messages, s, http)
+        except Exception as e:  # noqa: BLE001 - try the next web provider; caller handles total failure
+            errors.append(f"{ai.PROVIDER_LABELS[p]}: {str(e)[:140]}")
+            if i < len(chain) - 1:
+                warnings.append(f"{ai.PROVIDER_LABELS[p]} web search failed; trying {ai.PROVIDER_LABELS[chain[i + 1]]}.")
+            continue
+        return {**res, "provider": p, "label": ai.model_label(s, p), "warnings": warnings}
+    raise ai.AIError("web search failed on all configured providers. " + " | ".join(errors))
+
+
 # ------------------------------------------------------------------ demo answer (no AI key needed)
 def demo_answer(question: str, items: list[dict]) -> str:
     h = next((i for i in items if i.get("series")), None)
@@ -865,6 +1056,52 @@ def demo_answer(question: str, items: list[dict]) -> str:
 
 
 # ------------------------------------------------------------------ the whole question
+def parse_context(body: dict) -> dict:
+    """Allowlisted page context only: page, symbol, market. Nothing else from the client is trusted
+    as context (no holdings/watchlist contents). context=null / cleared = no context at all;
+    legacy page/symbol/market fields still work when no context object is sent."""
+    if "context" in body:
+        ctx = body.get("context")
+        if not isinstance(ctx, dict) or body.get("context_cleared"):
+            return {"page": "", "symbol": "", "market": "IN", "cleared": True}
+        raw = {k: ctx.get(k) for k in ("page", "symbol", "market")}
+    else:
+        raw = {k: body.get(k) for k in ("page", "symbol", "market")}
+    return {"page": re.sub(r"[^a-z]", "", str(raw.get("page") or "").lower())[:20],
+            "symbol": re.sub(r"[^A-Z0-9:&.\-]", "", str(raw.get("symbol") or "").upper())[:24],
+            "market": "US" if str(raw.get("market") or "").upper() == "US" else "IN",
+            "cleared": False}
+
+
+_concept_cache: dict = {}          # (normalised question, language) -> (time, text, label); pure concepts only
+CONCEPT_CACHE_TTL = 24 * 3600
+
+
+def _concept_cache_key(q: str, lang, p: dict, msgs: list, deep: bool):
+    """Cache key only for a standalone pure-concept question: never live/stock/portfolio/news answers."""
+    if deep or len(msgs) != 1 or p.get("symbol") or p.get("index") or p.get("kinds") or p.get("history"):
+        return None
+    if LIVE_Q.search(q) or PRIVATE.search(q) or WEB_Q.search(q) or not kb.is_concept_question(q):
+        return None
+    return (re.sub(r"\s+", " ", q.strip().lower()).rstrip("?."), lang or "en")
+
+
+def _kb_events(entry: dict, context: dict, p: dict):
+    """Zero-credit knowledge answer events (works with no AI key / demo mode)."""
+    text = kb.answer_text(entry)
+    yield {"type": "status", "pct": 40, "text": "Answered from the EquityLens knowledge base (0 credits)…"}
+    for chunk in re.findall(r"\S+\s*", text):
+        yield {"type": "delta", "text": chunk}
+    link_list = [{"label": entry["route_label"] + " →", "route": entry["route"]}] if entry["route"] else []
+    yield {"type": "done", "result": {
+        "text": text, "model": "Knowledge base · 0 credits", "answered_by": "Knowledge base · 0 credits",
+        "provider": "knowledge", "cards": [kb.card(entry, context)], "charts": [],
+        "evidence": [{"title": "EquityLens knowledge base", "source": "Static explanation · 0 credits"}],
+        "warnings": [], "sources": [], "web": False, "unverified": [], "checked": 0,
+        "links": link_list, "context": context, "knowledge": entry["id"],
+        "plan": {k: p[k] for k in ("symbol", "market", "kinds", "history", "compare")}}}
+
+
 def stream_ask(body: dict, settings: Optional[dict] = None, ctx: Optional[contextvars.Context] = None):
     """settings / ctx come from the request (the signed-in person's AI key and data), read before streaming starts."""
     msgs = [{"role": m["role"], "content": str(m.get("content") or "")[:3000]} for m in (body.get("messages") or [])[-10:]
@@ -872,13 +1109,27 @@ def stream_ask(body: dict, settings: Optional[dict] = None, ctx: Optional[contex
     if not msgs or msgs[-1]["role"] != "user":
         raise ai.AIError("Ask a question first.")
     q = msgs[-1]["content"]
-    market = "US" if str(body.get("market") or "").upper() == "US" else "IN"
-    page = re.sub(r"[^a-z]", "", str(body.get("page") or "").lower())[:20]
-    page_sym = re.sub(r"[^A-Z0-9:&.\-]", "", str(body.get("symbol") or "").upper())[:24]
+    context = parse_context(body)
+    market, page, page_sym = context["market"], context["page"], context["symbol"]
     watch = [re.sub(r"[^A-Z0-9:&.\-]", "", str(x).upper())[:24] for x in (body.get("watch") or [])[:30]]
     lang = body.get("language")
+    deep = bool(body.get("deep"))            # explicit-only: a second provider's critique, extra credits
+    explain = str(body.get("explain") or "").lower()
 
     yield {"type": "status", "pct": 5, "text": "Reading the question…"}
+    # Step 4: Explain this screen -> zero-credit screen guide for the current page (+ context).
+    if explain == "screen" or re.fullmatch(r"explain (this|the) (screen|page)\??", q.strip(), re.I):
+        entry = kb.screen_guide(page) or kb.screen_guide("stock" if page_sym else "guide")
+        p0 = plan(q, market, page, "")
+        yield from _kb_events(entry, context, p0)
+        return
+    # Step 1: pure concept / screen-guide questions -> knowledge base first, no key or credits needed.
+    # Planned without the page symbol so being on a stock page does not hijack a concept question.
+    entry = knowledge_entry(q, plan(q, market, page, ""))
+    if entry is not None:
+        yield from _kb_events(entry, context, plan(q, market, page, ""))
+        return
+
     p = plan(q, market, page, page_sym)
     jobs = []
     if p["history"]:
@@ -913,46 +1164,92 @@ def stream_ask(body: dict, settings: Optional[dict] = None, ctx: Optional[contex
         pool.shutdown(wait=False, cancel_futures=True)
         yield {"type": "status", "pct": 40, "text": f"Read {len(items)} of {len(jobs)} EquityLens sources"}
     facts = build_facts(p, items, warnings, page)
-    chart_list = charts(items)
+    chart_list, card_list = charts(items), cards(items)
     evidence = [{"title": i["title"], "source": i["source"]} for i in items]
 
-    s = settings or ai.load_settings()
+    s = ai._coerce(settings or ai.load_settings())
     system = (SYSTEM + ("\nWrite in simple Telugu-English (Telugu words in Latin letters, mixed with English)."
                         if lang == "te-en" else "\nWrite in plain English.")
               + f"\n{today_line()}\n<data>\n{facts}\n</data>")
     text, sources, searched = "", [], False
-    if s["provider"] == "demo":
+    answered_provider, answered_label = s["provider"], ai.model_label(s)
+    cache_key = _concept_cache_key(q, lang, p, msgs, deep)
+    cached = _concept_cache.get(cache_key) if cache_key else None
+    if cached and time.time() - cached[0] < CONCEPT_CACHE_TTL and s["provider"] != "demo":
+        text, answered_label, answered_provider = cached[1], cached[2], "cache"
+        warnings.append("Cached concept answer (0 credits this time).")
+        for chunk in re.findall(r"\S+\s*", text):
+            yield {"type": "delta", "text": chunk}
+    elif s["provider"] == "demo":
         text = demo_answer(q, items)
+        answered_provider, answered_label = "demo", "Demo (offline)"
         for chunk in re.findall(r"\S+\s*", text):
             yield {"type": "delta", "text": chunk}
     else:
         if not ai._ready(s):
-            raise ai.AIError(f"No API key set for {s['provider']}. Open ⚙️ Settings → AI and add it (or switch to Ollama).")
-        if wants_web(q, p) and s["provider"] in ("claude", "gemini", "openai"):
+            raise ai.AIError(f"No API key set for {s['provider']}. Open ⚙️ Settings → AI and add it "
+                             "(or add a fallback key: Gemini, NVIDIA or Groq).")
+        if wants_web(q, p) and any(ai.provider_ready(s, wp) for wp in WEB_PROVIDERS):
             yield {"type": "status", "pct": 50, "text": "Searching the news for the reasons…"}
             try:
                 res = web_answer(system + WEB_NOTE, msgs, s)
                 text, sources, searched = res["text"], res["sources"], True
+                answered_provider, answered_label = res["provider"], res["label"]
+                warnings += res.get("warnings") or []
                 for chunk in re.findall(r"\S+\s*", text):
                     yield {"type": "delta", "text": chunk}
             except Exception as e:  # noqa: BLE001 - fall back to an answer from EquityLens data only
                 warnings.append(f"web search: {str(e)[:160]}")
         if not searched:
             yield {"type": "status", "pct": 60, "text": f"Writing the answer with {ai.model_label(s).split(' · ')[0]}…"}
-            buf = []
-            for delta in ai.stream_complete(system, msgs, max_tokens=1600, s=s, quick=True):
+            buf, meta = [], {}
+            for delta in ai.stream_complete(system, msgs, max_tokens=1600, s=s, quick=True, meta=meta):
                 buf.append(delta)
                 yield {"type": "delta", "text": delta}
             text = "".join(buf).strip()
+            if meta:
+                answered_provider, answered_label = meta["provider"], meta["label"]
+                warnings += meta.get("warnings") or []
     text = re.sub(r"<[^>]+>", "", text).strip()
+    if cache_key and answered_provider not in ("demo", "cache") and text:
+        _concept_cache[cache_key] = (time.time(), text, answered_label)
+
+    # Step 3 deep mode: explicit toggle only; a second configured provider critiques the answer.
+    deep_info = {"requested": deep, "available": False}
+    if deep:
+        second = ai.second_provider(s, answered_provider) if answered_provider not in ("demo", "cache", "knowledge") else None
+        if not second:
+            note = ("\n\nDeep check unavailable: no second configured AI provider. Add a fallback key "
+                    "(Gemini, NVIDIA or Groq) in Settings → AI to use Deep mode. No extra credits were used.")
+            text += note
+            yield {"type": "delta", "text": note}
+            warnings.append("Deep mode requested but no second configured provider; no second opinion was faked.")
+        else:
+            yield {"type": "status", "pct": 88, "text": f"Deep check with {ai.model_label(s, second).split(' · ')[0]} (extra credits)…"}
+            critique_prompt = (f"Question: {q}\n\nFirst answer (by {answered_label}):\n{text[:6000]}\n\n"
+                               "Critique that answer against the <data> only, in under 150 words: what is well supported, "
+                               "what is missing or overstated, and the single most important risk or check. "
+                               "Do not repeat the whole answer. No buy/sell advice.")
+            try:
+                meta2 = ai.complete_with_meta(system, [{"role": "user", "content": critique_prompt}],
+                                              max_tokens=600, s=s, provider=second)
+                addition = f"\n\n## Deep check — {meta2['label']} (extra credits)\n{meta2['text']}"
+                text += addition
+                yield {"type": "delta", "text": addition}
+                warnings += meta2.get("warnings") or []
+                deep_info = {"requested": True, "available": True, "provider": meta2["provider"], "label": meta2["label"]}
+            except Exception as e:  # noqa: BLE001 - say so honestly, keep the first answer
+                warnings.append(f"Deep check failed ({str(e)[:160]}); the first answer stands on its own.")
     try:
         checked, missing = ai.verify_numbers(text, facts)
     except Exception:  # noqa: BLE001
         checked, missing = 0, []
     yield {"type": "done", "result": {
-        "text": text, "model": ai.model_label(s), "charts": chart_list, "evidence": evidence, "warnings": warnings,
+        "text": text, "model": answered_label, "answered_by": answered_label, "provider": answered_provider,
+        "cards": card_list, "charts": chart_list, "evidence": evidence, "warnings": warnings,
         "sources": sources, "web": searched, "unverified": [] if searched and not items else missing[:8],
-        "checked": checked, "links": links(p, q), "plan": {k: p[k] for k in ("symbol", "market", "kinds", "history")}}}
+        "checked": checked, "links": links(p, q), "context": context, "deep": deep_info,
+        "plan": {k: p[k] for k in ("symbol", "market", "kinds", "history", "compare")}}}
 
 
 def _sse(gen):

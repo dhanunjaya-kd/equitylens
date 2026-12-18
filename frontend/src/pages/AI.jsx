@@ -29,10 +29,11 @@ export function useAISettings() {
 
 function ModelBar({ settings }) {
   if (!settings) return null
-  const label = { claude: `Claude · ${settings.claude_model}`, openai: `OpenAI · ${settings.openai_model}`, gemini: `Gemini · ${settings.gemini_model}`, ollama: `Ollama · ${settings.ollama_model}`, demo: 'Demo (offline)' }[settings.provider]
+  const label = { claude: `Claude · ${settings.claude_model}`, openai: `OpenAI · ${settings.openai_model}`, gemini: `Gemini · ${settings.gemini_model}`, nvidia: `NVIDIA · ${settings.nvidia_model}`, groq: `Groq · ${settings.groq_model}`, grok: `Grok · ${settings.grok_model}`, ollama: `Ollama · ${settings.ollama_model}`, demo: 'Demo (offline)' }[settings.provider]
   return (
     <div className="card row between" style={{ padding: '10px 14px' }}>
-      <div className="small"><span className="muted">AI model:</span> <b>{label}</b> {settings.ready ? <span className="t-good">● ready</span> : <span className="t-bad">● needs a key</span>}</div>
+      <div className="small"><span className="muted">AI model:</span> <b>{label}</b> {settings.ready ? <span className="t-good">● ready</span> : <span className="t-bad">● needs a key</span>}
+        {settings.fallback_chain?.length > 0 && <span className="muted"> · fallback: {settings.fallback_chain.join(' → ')}</span>}</div>
       <button className="btn small" onClick={() => go('settings/ai')}>⚙️ Settings</button>
     </div>
   )
@@ -323,7 +324,7 @@ function AISettings() {
   const set = (k, v) => { setS({ ...s, [k]: v }); setSaved(false) }
   const saveIt = async () => { setS(await post('/api/ai/settings', s)); setSaved(true) }
   const testIt = async () => { setBusy(true); setTest(null); try { await saveIt(); setTest(await post('/api/ai/test')) } catch (e) { setTest({ error: e.message }) } finally { setBusy(false) } }
-  const P = [['claude', 'Claude', 'Anthropic · best for long reports'], ['openai', 'ChatGPT', 'OpenAI'], ['gemini', 'Gemini', 'Google · has a free tier'], ['ollama', 'Ollama', 'Free · runs on your laptop'], ['demo', 'Demo', 'Offline sample answers']]
+  const P = [['claude', 'Claude', 'Anthropic · best for long reports'], ['openai', 'ChatGPT', 'OpenAI'], ['gemini', 'Gemini', 'Google · has a free tier'], ['nvidia', 'NVIDIA', 'NVIDIA NIM · OpenAI-compatible'], ['groq', 'Groq', 'Fast open models'], ['grok', 'Grok', 'xAI · paid, off by default'], ['ollama', 'Ollama', 'Free · runs on your laptop'], ['demo', 'Demo', 'Offline sample answers']]
   return (
     <>
       <div className="card">
@@ -392,6 +393,66 @@ function AISettings() {
           <p className="small muted" style={{ marginBottom: 0 }}>Install from ollama.com, run <code>ollama pull {s.ollama_model}</code>, keep Ollama running. Slower and less sharp than Claude/ChatGPT, but costs nothing.</p>
         </div>
       )}
+      {[['nvidia', 'NVIDIA (NIM)', 'nvidia_api_key', 'nvidia_model', 'nvapi-…', 'Get a key at build.nvidia.com. Model names look like meta/llama-3.3-70b-instruct — any chat model on your account works.'],
+        ['groq', 'Groq', 'groq_api_key', 'groq_model', 'gsk_…', 'Get a key at console.groq.com. Model names look like llama-3.3-70b-versatile.'],
+        ['grok', 'Grok (xAI) — paid', 'xai_api_key', 'grok_model', 'xai-…', 'Get a key at console.x.ai. Grok is paid and stays OFF until you enable it below, even with a key saved.']]
+        .filter(([k]) => s.provider === k).map(([k, l, keyF, modelF, ph, note]) => (
+          <div className="card" key={k}>
+            <h3>{l}</h3>
+            <label className="small muted">API key</label>
+            <input style={{ width: '100%', margin: '4px 0 10px' }} type="password" placeholder={ph} value={s[keyF] || ''} onChange={(e) => set(keyF, e.target.value)} />
+            <label className="small muted">Model name</label>
+            <input style={{ width: '100%', marginTop: 4 }} value={s[modelF] || ''} onChange={(e) => set(modelF, e.target.value)} />
+            <p className="small muted" style={{ marginBottom: 0 }}>{note}</p>
+          </div>
+        ))}
+      <div className="card">
+        <h3>Fallback providers</h3>
+        <p className="small muted" style={{ marginTop: -4 }}>
+          If the chosen provider hits a quota, rate limit, auth or server error, EquityLens tries the next
+          configured provider in this order: <b>Gemini → NVIDIA → Groq → Grok → Ollama</b>. Answers are labelled
+          with the provider that actually answered. Demo is never used as a silent fallback. Add keys here
+          (never in chat); each signed-in person uses only their own keys.
+        </p>
+        <label className="row small" style={{ gap: 8, cursor: 'pointer', marginBottom: 10 }}>
+          <input type="checkbox" checked={!!s.fallback_enabled} onChange={(e) => set('fallback_enabled', e.target.checked)} />
+          Use fallback providers when the chosen one fails
+        </label>
+        {[['gemini', 'Gemini', 'gemini_api_key', 'gemini_model', 'AIza…'],
+          ['nvidia', 'NVIDIA', 'nvidia_api_key', 'nvidia_model', 'nvapi-…'],
+          ['groq', 'Groq', 'groq_api_key', 'groq_model', 'gsk_…'],
+          ['grok', 'Grok (xAI, paid)', 'xai_api_key', 'grok_model', 'xai-…']].map(([k, l, keyF, modelF, ph]) => (
+          <div key={k} style={{ borderTop: '1px solid var(--line)', padding: '10px 0' }}>
+            <div className="row between"><b>{l}</b>
+              <span className="small muted">{s.providers_ready?.[k] ? '● ready' : '○ not configured'}{s.provider === k ? ' · chosen provider' : ''}</span></div>
+            <div className="grid2" style={{ marginTop: 6 }}>
+              <label className="small muted">API key
+                <input style={{ width: '100%', marginTop: 4 }} type="password" placeholder={ph} value={s[keyF] || ''} onChange={(e) => set(keyF, e.target.value)} /></label>
+              <label className="small muted">Model name
+                <input style={{ width: '100%', marginTop: 4 }} value={s[modelF] || ''} onChange={(e) => set(modelF, e.target.value)} /></label>
+            </div>
+            <label className="small muted" style={{ display: 'block', marginTop: 8 }}>Daily call cap (0 = no cap)
+              <input style={{ width: 110, marginLeft: 8 }} type="number" min="0" value={s[`${k}_daily_cap`] ?? 0}
+                onChange={(e) => set(`${k}_daily_cap`, Math.max(0, Number(e.target.value) || 0))} /></label>
+            {k === 'grok' && (
+              <label className="row small" style={{ gap: 8, cursor: 'pointer', marginTop: 8 }}>
+                <input type="checkbox" checked={!!s.grok_enabled} onChange={(e) => set('grok_enabled', e.target.checked)} />
+                Enable Grok (paid — off by default; also required if Grok is the chosen provider)
+              </label>
+            )}
+          </div>
+        ))}
+        <div style={{ borderTop: '1px solid var(--line)', paddingTop: 10 }}>
+          <label className="row small" style={{ gap: 8, cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!s.ollama_fallback_enabled} onChange={(e) => set('ollama_fallback_enabled', e.target.checked)} />
+            Use local Ollama ({s.ollama_model}) as the last fallback
+          </label>
+          <p className="small muted" style={{ marginBottom: 0 }}>
+            Daily caps count calls per provider per day in memory (they reset when EquityLens restarts);
+            a provider at its cap is skipped and the skip is noted under the answer. Grok starts with a small cap because it is paid.
+          </p>
+        </div>
+      </div>
       <div className="card">
         <div className="row" style={{ gap: 8 }}>
           <button className="btn primary" onClick={saveIt}>Save</button>

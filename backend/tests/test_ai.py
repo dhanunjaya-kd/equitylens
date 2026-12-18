@@ -89,7 +89,8 @@ def test_error_message_is_friendly():
     def fake_post(url, **kw):
         return FakeResp({"error": {"message": "invalid x-api-key"}}, 401)
     ai.requests.post = fake_post
-    s = ai.load_settings() | {"provider": "claude", "anthropic_api_key": "bad"}
+    s = ai.load_settings() | {"provider": "claude", "anthropic_api_key": "bad", "gemini_api_key": "",
+                              "nvidia_api_key": "", "groq_api_key": "", "xai_api_key": "", "ollama_fallback_enabled": False}
     try:
         ai.complete("s", [{"role": "user", "content": "q"}], 10, s)
         raise AssertionError("should fail")
@@ -98,7 +99,8 @@ def test_error_message_is_friendly():
 
 
 def test_missing_key_blocks():
-    s = ai.load_settings() | {"provider": "openai", "openai_api_key": ""}
+    s = ai.load_settings() | {"provider": "openai", "openai_api_key": "", "gemini_api_key": "",
+                              "nvidia_api_key": "", "groq_api_key": "", "xai_api_key": "", "ollama_fallback_enabled": False}
     try:
         ai.complete("s", [{"role": "user", "content": "q"}], 10, s)
         raise AssertionError("should fail")
@@ -188,6 +190,134 @@ def test_entry_research_falls_back_to_text_after_one_retry():
         ai.save_settings({"provider": "demo"})
     assert len(calls) == 2 and r["structured"] is False and r["text"].startswith("Sorry")
 
+
+
+def _fb_settings(**over):
+    base = {"provider": "claude", "anthropic_api_key": "sk-ant", "openai_api_key": "", "gemini_api_key": "g-key",
+            "nvidia_api_key": "nv-key", "groq_api_key": "groq-key", "xai_api_key": "xai-key",
+            "grok_enabled": False, "ollama_fallback_enabled": False, "fallback_enabled": True,
+            "claude_daily_cap": 0, "gemini_daily_cap": 0, "nvidia_daily_cap": 0, "groq_daily_cap": 0, "grok_daily_cap": 0}
+    return ai.load_settings() | base | over
+
+
+def test_fallback_order_and_grok_off_by_default():
+    s = _fb_settings()
+    assert ai.provider_chain(s) == ["claude", "gemini", "nvidia", "groq"]        # Grok key present but disabled; Ollama not enabled
+    assert ai.provider_chain(_fb_settings(grok_enabled=True)) == ["claude", "gemini", "nvidia", "groq", "grok"]
+    assert ai.provider_chain(_fb_settings(provider="gemini")) == ["gemini", "nvidia", "groq"]
+    assert ai.provider_chain(_fb_settings(provider="demo")) == ["demo"]          # demo never falls back
+    assert ai.provider_chain(_fb_settings(fallback_enabled=False)) == ["claude"]
+    assert ai.provider_chain(_fb_settings(anthropic_api_key="")) == ["gemini", "nvidia", "groq"]  # primary unconfigured
+
+
+def test_quota_error_falls_through_and_answered_by_is_honest():
+    calls = []
+
+    def fake_post(url, **kw):
+        calls.append(url)
+        if "anthropic" in url:
+            return FakeResp({"error": {"message": "rate limit"}}, 429)
+        if "generativelanguage" in url:
+            return FakeResp({"candidates": [{"content": {"parts": [{"text": "gemini answer"}]}}]})
+        raise AssertionError("should not reach " + url)
+    ai.requests.post = fake_post
+    meta = ai.complete_with_meta("sys", [{"role": "user", "content": "q"}], 50, _fb_settings())
+    assert meta["text"] == "gemini answer" and meta["provider"] == "gemini"
+    assert meta["label"].startswith("Gemini · ") and ai.answered_label().startswith("Gemini")
+    assert any("Claude failed" in w for w in meta["warnings"]) and len(calls) == 2
+
+
+def test_openai_compatible_providers_request_shape():
+    for provider, host in (("nvidia", "integrate.api.nvidia.com"), ("groq", "api.groq.com"), ("grok", "api.x.ai")):
+        calls, _ = _capture(provider, {"choices": [{"message": {"content": "ok"}}]})
+        s = _fb_settings(provider=provider, grok_enabled=True)
+        assert ai.complete("sys", [{"role": "user", "content": "q"}], 50, s) == "ok"
+        url, kw = calls[0]
+        assert host in url and kw["headers"]["Authorization"].startswith("Bearer ")
+        assert kw["json"]["max_tokens"] == 50 and kw["json"]["messages"][0]["role"] == "system"
+
+
+def test_daily_cap_skips_provider_with_warning():
+    ai._budget_counts.clear()
+    calls = []
+
+    def fake_post(url, **kw):
+        calls.append(url)
+        if "generativelanguage" in url:
+            return FakeResp({"candidates": [{"content": {"parts": [{"text": "g"}]}}]})
+        return FakeResp({"choices": [{"message": {"content": "groq answer"}}]})
+    ai.requests.post = fake_post
+    s = _fb_settings(provider="gemini", claude_daily_cap=0, gemini_daily_cap=1)
+    assert ai.complete("s", [{"role": "user", "content": "q"}], 10, s) == "g"
+    meta = ai.complete_with_meta("s", [{"role": "user", "content": "q"}], 10,
+                                 _fb_settings(provider="gemini", gemini_daily_cap=1, nvidia_api_key=""))
+    assert meta["provider"] == "groq" and meta["warnings"] and "daily cap" in meta["warnings"][0]
+    ai._budget_counts.clear()
+
+
+def test_new_secret_keys_masked_and_kept():
+    ai.save_settings({"provider": "demo", "nvidia_api_key": "nvapi-ABCDEFGHIJKLMNOP", "groq_api_key": "gsk_ABCDEFGHIJKLMNOP",
+                      "xai_api_key": "xai-ABCDEFGHIJKLMNOP", "grok_enabled": False})
+    pub = ai.public_settings()
+    for k in ("nvidia_api_key", "groq_api_key", "xai_api_key"):
+        assert "•" in pub[k] and "ABCDEFGH" not in pub[k]
+    assert pub["grok_enabled"] is False and pub["providers_ready"]["grok"] is False
+    ai.save_settings({"nvidia_api_key": pub["nvidia_api_key"]})                  # masked value sent back: keep stored key
+    assert ai.load_settings()["nvidia_api_key"] == "nvapi-ABCDEFGHIJKLMNOP"
+    ai.save_settings({"nvidia_api_key": "", "groq_api_key": "", "xai_api_key": "", "provider": "demo"})
+
+
+class StreamResp:
+    def __init__(self, lines, status=200):
+        self._lines, self.status_code, self.text, self.encoding = lines, status, "", None
+
+    def json(self):
+        return {"error": {"message": "quota"}}
+
+    def iter_lines(self, decode_unicode=True):
+        return iter(self._lines)
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_stream_fallback_before_first_delta_only():
+    def fake_post(url, **kw):
+        if "anthropic" in url:
+            return StreamResp([], 429)
+        return StreamResp(['data: {"candidates":[{"content":{"parts":[{"text":"hi "}]}}]}',
+                           'data: {"candidates":[{"content":{"parts":[{"text":"there"}]}}]}'])
+    ai.requests.post = fake_post
+    meta = {}
+    out = "".join(ai.stream_complete("sys", [{"role": "user", "content": "q"}], 50, _fb_settings(), meta=meta))
+    assert out == "hi there" and meta["provider"] == "gemini" and meta["warnings"]
+
+
+def test_stream_no_restart_after_partial_delta():
+    def fake_post(url, **kw):
+        if "anthropic" in url:
+            def gen():
+                yield 'data: {"type":"content_block_delta","delta":{"text":"partial "}}'
+                raise ai.requests.ConnectionError("dropped")
+            r = StreamResp([])
+            r.iter_lines = lambda decode_unicode=True: gen()
+            return r
+        raise AssertionError("must not restart with another provider after partial text")
+    ai.requests.post = fake_post
+    got = []
+    try:
+        for d in ai.stream_complete("sys", [{"role": "user", "content": "q"}], 50, _fb_settings()):
+            got.append(d)
+        raise AssertionError("should fail honestly")
+    except ai.AIError as e:
+        assert "mid-answer" in str(e)
+    assert got == ["partial "]
 
 if __name__ == "__main__":
     import requests as _r
