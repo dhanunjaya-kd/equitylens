@@ -14,7 +14,10 @@ def _load_dotenv(path: Path) -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+        key = k.strip()
+        if not key:
+            continue
+        os.environ.setdefault(key, v.strip().strip('"').strip("'"))
 
 
 PROFILE_DIR = Path(os.getenv("EQL_PROFILE", BASE_DIR))
