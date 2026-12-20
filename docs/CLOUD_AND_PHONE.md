@@ -11,7 +11,7 @@ EquityLens is a small web server. Whatever runs it (your laptop or a cloud serve
 | **3** | **Cloud server** | ❌ no, runs 24×7 | ✅ anywhere | Free (Oracle) or about ₹400–₹1,000 a month (VPS) | 45–60 minutes |
 
 > [!TIP]
-> In the app, **⚙️ Settings → 📱 Use on your phone** shows the right address with a **QR code**. Scan it with the phone camera.
+> In the app, **Settings → Account and security → Use on your phone** shows the right address with a **QR code**. Scan it with the phone camera.
 
 ---
 
@@ -20,7 +20,7 @@ EquityLens is a small web server. Whatever runs it (your laptop or a cloud serve
 ### A1 · Same Wi-Fi (no set-up)
 
 1. Start EquityLens on the laptop (`EquityLens.vbs` or `start.bat`).
-2. On the laptop open **⚙️ Settings → 📱 Use on your phone** and scan the **📶 Same Wi-Fi** QR code with the phone, or type the address it shows (like `http://192.168.1.7:8600`) in the phone's browser.
+2. On the laptop open **Settings → Account and security → Use on your phone** and scan the **📶 Same Wi-Fi** QR code with the phone, or type the address it shows (like `http://192.168.1.7:8600`) in the phone's browser.
 3. The first time, Windows may ask whether Python can use the network: choose **Allow** on **Private networks**.
 
 > [!WARNING]
@@ -32,7 +32,7 @@ Tailscale puts your laptop and phone on a small private network of their own, so
 
 1. Install **Tailscale** on the laptop from [tailscale.com/download](https://tailscale.com/download) and sign in (Google account is fine).
 2. Install the **Tailscale** app on the phone (Play Store / App Store) and sign in with **the same account**. Turn it on.
-3. On the laptop, **⚙️ Settings → 📱 Use on your phone** now also shows a **🌐 Anywhere (Tailscale)** QR code (address like `http://100.x.y.z:8600`). Scan it.
+3. On the laptop, **Settings → Account and security → Use on your phone** now also shows a **🌐 Anywhere (Tailscale)** QR code (address like `http://100.x.y.z:8600`). Scan it.
 
 ### A3 · Make it an app on the home screen
 
@@ -61,8 +61,8 @@ It opens full-screen with the EquityLens icon, without the browser's address bar
 
 > [!IMPORTANT]
 > 1. **A password is required.** On a server, set `EQL_PASSWORD` in `backend/.env`. Settings holds your AI keys and broker keys.
-> 2. **NSE often blocks data-centre IPs.** NSE's website refuses many cloud servers (AWS, Google Cloud and others), especially outside India. Pick an **Indian region** (Mumbai or Hyderabad) and run `python selftest.py` on the server. It shows exactly which sources work from there. If NSE is blocked, stock reports, prices, US stocks and AI still work, but NSE-only parts (delivery %, bulk/block deals, insider trades, surveillance, F&O list, Indian results calendar) may stay empty. Your laptop, on a home connection, has no such problem, which is why **Tailscale on the laptop (A2) is the simplest option**.
-> 3. **Broker logins:** the redirect URL becomes the server's address, for example `https://yourname.duckdns.org/api/broker/zerodha/callback`. Update it in each broker's developer app. EquityLens only reads holdings, so SEBI's static-IP rule for API *orders* does not apply.
+> 2. **Check connectivity from the server.** Some cloud networks restrict access to Indian market data. Delivery figures, large trades or the results calendar may be missing even when stock reports load. Run the connectivity check in B2 as the operator. If the features you need are unavailable, try the laptop setup in A2.
+> 3. **Broker logins use the new address.** Update the redirect URL in each broker's developer app. An example is `https://yourname.duckdns.org/api/broker/zerodha/callback`. Portfolio access is read-only.
 
 ### B1 · Get a free server (Oracle Cloud)
 
@@ -86,8 +86,8 @@ git clone https://github.com/dhanunjaya-kd/equitylens
 cd equitylens/backend
 python3 -m venv venv && venv/bin/pip install -r requirements.txt
 cp .env.example .env
-nano .env          # set EQL_PASSWORD=...  and  EQL_SEC_USER_AGENT=Your Name you@example.com
-venv/bin/python selftest.py      # which data sources work from this server
+nano .env          # set EQL_PASSWORD and add contact details for US filings
+venv/bin/python selftest.py      # run the connectivity check as the operator
 ```
 
 Keep it running (starts again after a crash or reboot):
