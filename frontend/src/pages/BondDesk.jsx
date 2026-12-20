@@ -1,9 +1,10 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useMemo, useState } from 'react'
 import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts'
 import { api, num, ok } from '../util'
 
 // Funds & Bonds → Bond Desk. NSE's own list of bonds that trade on the cash market. T-Bill yields and current yields are
-// worked out here from NSE's price, coupon and dates; nothing else is added. Yield to maturity of coupon bonds is not
+// worked out here from the quoted price, coupon and dates; nothing else is added. Yield to maturity of coupon bonds is not
 // shown, because NSE's file lacks the exact maturity day (G-Secs) or the coupon frequency (company bonds).
 const TIP = { background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }
 const day = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -38,7 +39,7 @@ function Table({ rows, kind }) {
             <td className={!ok(r.chg_pct) ? '' : r.chg_pct >= 0 ? 't-good' : 't-bad'}>{p2(r.chg_pct)}</td>
             {kind === 'tbill' ? <><td>{day(r.maturity)}</td><td>{r.days_left}</td><td>{r.near ? <span className="muted">{p2(r.yield)}*</span> : <b>{p2(r.yield)}</b>}</td></>
               : <><td>{p2(r.coupon)}</td><td>{r.maturity ? <>{day(r.maturity)}<div className="small muted">{yrs(r.days_left)}</div></> : r.maturity_year}</td>
-                <td>{kind === 'corp' ? <b>{p2(r.current_yield)}</b> : p2(r.current_yield)}{ok(r.nse_yield) && <div className="small muted">NSE yield {p2(r.nse_yield)}</div>}</td>
+                <td>{kind === 'corp' ? <b>{p2(r.current_yield)}</b> : p2(r.current_yield)}{ok(r.quoted_yield) && <div className="small muted">Quoted yield {p2(r.quoted_yield)}</div>}</td>
                 {kind !== 'corp' && <td>{ok(r.ytm) ? <><b>{p2(r.ytm)}</b><div className="small muted">accrued ₹{r.accrued}</div></> : <span className="muted small">{r.qty ? 'maturity day not found' : '—'}</span>}</td>}</>}
             <td>{r.qty ? <>{num(r.qty)} units<div className="small muted">{rs(r.value)}</div></> : <span className="muted">no trade</span>}</td>
           </tr>))}</tbody>
@@ -52,6 +53,7 @@ export default function BondDesk() {
   const [traded, setTraded] = useState(true), [q, setQ] = useState(''), [sort, setSort] = useState('value')
   const load = (force) => api(`/api/bonds${force ? '?force=1' : ''}`).then((x) => { setD(x); setErr('') }).catch((e) => setErr(e.message))
   useEffect(() => { load(false) }, [])
+  useRefresh(() => load(false), 300000)
   const rows = useMemo(() => {
     let r = (d?.rows || []).filter((x) => x.kind === tab)
     if (traded) r = r.filter((x) => x.qty > 0)
@@ -62,14 +64,14 @@ export default function BondDesk() {
   const curve = useMemo(() => (d?.rows || []).filter((x) => x.kind === 'tbill' && x.qty > 0 && !x.near && ok(x.yield) && x.yield > 0 && x.yield < 20).map((x) => ({ days: x.days_left, y: x.yield, sym: x.symbol, v: x.value })), [d])
   const counts = useMemo(() => Object.fromEntries(TABS.map(([k]) => [k, (d?.rows || []).filter((x) => x.kind === k && x.qty > 0).length])), [d])
   if (err) return <div className="card t-bad">{err}</div>
-  if (!d) return <div className="card small muted">Loading NSE's bond list…</div>
+  if (!d) return <div className="card small muted">Loading bonds…</div>
   if (d.error) return <div className="card small t-bad">{d.error}</div>
   const info = TABS.find(([k]) => k === tab)
   return (
     <div>
       <div className="card">
         <h2 style={{ margin: '0 0 2px' }}>Bond Desk</h2>
-        <div className="small muted">Bonds you can buy on NSE through any stock broker, like a share. NSE time {d.as_of || '—'}{d.market ? ` · ${d.market}` : ''} · read {d.built} <button className="btn ghost" style={{ marginLeft: 6, padding: '2px 8px' }} onClick={() => load(true)}>Refresh</button></div>
+        <div className="small muted">Bonds you can buy on NSE through any stock broker, like a share. As of {d.as_of || '—'}{d.market ? ` · ${d.market}` : ''} · read {d.built} <button className="btn ghost" style={{ marginLeft: 6, padding: '2px 8px' }} onClick={() => load(true)}>Refresh</button></div>
         {d.stale && <div className="small t-warn" style={{ marginTop: 4 }}>{d.stale}</div>}
       </div>
       {curve.length > 2 && (
@@ -97,11 +99,11 @@ export default function BondDesk() {
         </div>
         <Table rows={rows} kind={tab} />
         <Why>
-          {tab === 'tbill' ? 'Yield is the yearly return if you buy at this price and hold to maturity. * Under 30 days left: a 10-paise price change moves the yield by whole percent, so treat it loosely.' : <>Current yield = yearly coupon ÷ price: the interest you get each year on the money you pay today. It is not the full return to maturity, which also includes the gain (price below face value) or loss (price above face value) at repayment. {tab === 'corp' ? "The full yield to maturity is not shown because NSE's file does not say how often each company bond pays interest." : <> <b>Yield to maturity</b> is the full yearly return if you buy at today's price and hold to the end: every half-yearly coupon plus the ₹100 back, worked out from the exact maturity day in NSE's own quote for the bond (shown for bonds traded today). It assumes NSE's price is the clean price, with accrued interest (shown) paid on top, as G-Sec trades settle.</>}</>}
+          {tab === 'tbill' ? 'Yield is the yearly return if you buy at this price and hold to maturity. * Under 30 days left: a 10-paise price change moves the yield by whole percent, so treat it loosely.' : <>Current yield = yearly coupon ÷ price: the interest you get each year on the money you pay today. It is not the full return to maturity, which also includes the gain (price below face value) or loss (price above face value) at repayment. {tab === 'corp' ? "The full yield to maturity is not shown when coupon frequency is unavailable." : <> <b>Yield to maturity</b> is the full yearly return if you buy at today's price and hold to the end: every half-yearly coupon plus the ₹100 back, worked out from the exact maturity day in the bond terms (shown for bonds traded today). It assumes the quoted price is the clean price, with accrued interest (shown) paid on top, as G-Sec trades settle.</>}</>}
           {' '}Many bonds trade only a few units a day, so one small trade can set a strange price — check the traded amount before trusting a price.
         </Why>
       </div>
-      <p className="disclaimer">From NSE's "Bonds traded in Capital Market" list; yields worked out by EquityLens as explained above. Research aid, not investment advice.</p>
+      <p className="disclaimer">Research aid, not investment advice.</p>
     </div>
   )
 }

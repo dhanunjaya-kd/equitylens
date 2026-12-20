@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import PdfButton from '../components/PdfButton'
 import { useEffect, useMemo, useState, Fragment } from 'react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -17,7 +18,7 @@ function Why({ children }) {
   return <div className="small" style={{ background: 'var(--card2)', borderRadius: 8, padding: '8px 10px', marginTop: 8 }}><b>How to read it:</b> {children}</div>
 }
 
-export function Search({ initial = '', onPick = null, label = 'Search any mutual fund — name, fund house or AMFI scheme code', id = 'fund-q' }) {
+export function Search({ initial = '', onPick = null, label = 'Search any mutual fund — name, fund house or scheme code', id = 'fund-q' }) {
   const [q, setQ] = useState(initial), [rows, setRows] = useState([]), [err, setErr] = useState('')
   useEffect(() => {
     if (q.trim().length < 2) { setRows([]); return undefined }
@@ -359,9 +360,9 @@ function Cost({ d }) {
           <div className="small" style={{ marginTop: 8 }}>
             Direct: <b>{rupees((amt * (t.direct || 0)) / 100)}</b> a year{t.regular != null && t.direct != null && <> · Regular: <b>{rupees((amt * t.regular) / 100)}</b> a year, <b>{rupees((amt * (t.regular - t.direct)) / 100)}</b> more</>}
           </div>
-          <div className="small muted" style={{ marginTop: 6 }}>AMFI's table for {t.month} ({t.name}). <span className="src-note">Source: AMFI TER of MF schemes.</span></div>
+          <div className="small muted" style={{ marginTop: 6 }}>{t.month} · {t.name}</div>
         </>
-      ) : <div className="small muted">This scheme wasn't found in AMFI's latest expense-ratio table, so no cost is shown.</div>}
+      ) : <div className="small muted">This scheme wasn't found in the latest expense-ratio table, so no cost is shown.</div>}
     </div>
   )
 }
@@ -421,7 +422,7 @@ function Deals({ d, matched }) {
           </table>
         </div>
       ) : <div className="small muted">No bulk or block deals by this fund house in the days EquityLens has kept so far (Smart Money keeps every day's deals from the first time it is opened).</div>}
-      <Why>NSE names the fund <i>house</i>, not the scheme, so a deal may be for another of its funds. {hasMatch
+      <Why>The trade identifies the fund <i>house</i> only, so a deal may be for another of its funds. {hasMatch
         ? <>“In this fund?” checks each stock against this fund's latest monthly holdings: “Yes” means this scheme held the stock at month end (its weight shown), so the deal could be for it; “Not held” means the deal was for another scheme, or the stock was bought after month end.</>
         : <>Once this fund's monthly holdings load (below), each deal is checked against them.</>}</Why>
     </div>
@@ -465,8 +466,8 @@ function Holdings({ h, err, d }) {
           <Fact k="In shares" v={`${h.totals.equity.toFixed(1)}%`} sub={`rest ${h.totals.other.toFixed(1)}%: cash, debt, others`} />
           <Fact k="Top 10 together" v={`${h.top10_pct.toFixed(1)}%`} sub={h.top10_pct > 60 ? 'concentrated' : h.top10_pct < 35 ? 'widely spread' : 'moderate'} />
           {(mix.foreign || 0) > 50
-            ? <Fact k="Foreign shares" v={`${(mix.foreign || 0).toFixed(1)}%`} sub="outside AMFI's Indian large / mid / small list" />
-            : <Fact k="Large / Mid / Small" v={h.cap_source ? `${(mix.large || 0).toFixed(0)} / ${(mix.mid || 0).toFixed(0)} / ${(mix.small || 0).toFixed(0)}` : '—'} sub={h.cap_source ? `% of the fund${(mix.foreign || 0) >= 1 ? ` · foreign ${(mix.foreign || 0).toFixed(1)}%` : ''}` : 'AMFI list not loaded'} />}
+            ? <Fact k="Foreign shares" v={`${(mix.foreign || 0).toFixed(1)}%`} sub="outside the domestic size groups" />
+            : <Fact k="Large / Mid / Small" v={h.has_caps ? `${(mix.large || 0).toFixed(0)} / ${(mix.mid || 0).toFixed(0)} / ${(mix.small || 0).toFixed(0)}` : '—'} sub={h.has_caps ? `% of the fund${(mix.foreign || 0) >= 1 ? ` · foreign ${(mix.foreign || 0).toFixed(1)}%` : ''}` : 'Size groups unavailable'} />}
         </div>
         <div className="row" style={{ gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
           <div style={{ flex: '2 1 460px', minWidth: 0 }}>
@@ -496,9 +497,9 @@ function Holdings({ h, err, d }) {
                 <span style={{ flex: 1 }}>{x.name}</span><b>{x.pct.toFixed(1)}%</b></div>))}</div>
           </div>
         </div>
-        {h.cap_source && (
+        {h.has_caps && (
           <div style={{ marginTop: 12 }}>
-            <div className="small"><b>Company size</b> (AMFI's list: top 100 companies by market value are large, 101–250 mid, the rest small)</div>
+            <div className="small"><b>Company size</b> (top 100 companies by market value are large, 101–250 mid, the rest small)</div>
             <ResponsiveContainer width="100%" height={60}>
               <BarChart data={capRow} layout="vertical" margin={{ left: 0, right: 0 }}>
                 <XAxis type="number" hide domain={[0, 100]} /><YAxis type="category" dataKey="name" hide />
@@ -560,7 +561,7 @@ function LabelCheck({ h, d }) {
       <h3>Label Check — is it really {(() => { const c = (d.scheme.category?.split('-').pop()?.trim() || 'fund of its kind').replace(/Funds$/, 'Fund'); return `${/^[AEIOU]/i.test(c) ? 'an' : 'a'} ${c}` })()}?</h3>
       {!l ? <div className="small muted">SEBI's rule for this category is not a share-size rule, so there is nothing to check here.</div> : (
         <>
-          <div className={l.ok ? 't-good' : l.ok === false ? 't-bad' : ''} style={{ fontWeight: 600 }}>{l.ok ? 'Meets SEBI’s rule for its category' : l.ok === false ? 'Below SEBI’s rule for its category this month' : 'Cannot be settled from AMFI’s list alone (see the note)'}</div>
+          <div className={l.ok ? 't-good' : l.ok === false ? 't-bad' : ''} style={{ fontWeight: 600 }}>{l.ok ? 'Meets SEBI’s rule for its category' : l.ok === false ? 'Below SEBI’s rule for its category this month' : 'Cannot be settled from size groups alone (see the note)'}</div>
           <table className="tbl" style={{ marginTop: 6 }}><tbody>{l.checks.map((c) => (<Fragment key={c.what}>
             <tr><td style={{ textAlign: 'left' }}>{c.what}</td><td><b>{c.what.includes('stocks') ? c.actual : `${c.actual}%`}</b></td><td className={c.ok ? 't-good' : c.ok === false ? 't-bad' : 't-warn'}>{c.ok ? '✓' : c.ok === false ? '✗' : '?'}</td></tr>
             {c.note && <tr><td colSpan={3} className="small muted" style={{ textAlign: 'left' }}>{c.note}</td></tr>}</Fragment>
@@ -649,8 +650,7 @@ function Managers({ d }) {
             </div>
           ))}
           {m.house_failed > 0 && <div className="small t-warn" style={{ marginTop: 6 }}>{m.house_failed} of {m.house_total} {d.scheme.amc} schemes could not be checked this time, so a manager's list may be short.</div>}
-          <Why>Each row is worked out here from the fund's own daily NAVs; "index" is the NSE Total Return Index for that fund's category, over the same dates. {m.note} Funds with a different benchmark style (debt, hybrid, international) have no index shown.</Why>
-          <div className="small muted src-note" style={{ marginTop: 4 }}>Manager names: Kuvera's public scheme file (NAV date {day(m.kuvera_nav_date)}), read {m.built}.</div>
+          <Why>Each row is worked out here from the fund's own daily NAVs; "index" is the Total Return Index for that fund's category, over the same dates. {m.note} Funds with a different benchmark style (debt, hybrid, international) have no index shown.</Why>
         </>
       )}
     </div>
@@ -660,6 +660,9 @@ function Managers({ d }) {
 function Fund({ code }) {
   const [d, setD] = useState(null), [err, setErr] = useState('')
   const [h, herr] = useHoldings(code)
+  useRefresh(() => api(`/api/funds/scheme/${code}`).then((x) => {
+    if (String(x.scheme?.code) === String(code)) { setD(x); setErr('') }
+  }).catch(() => {}), 900000)
   useEffect(() => { setD(null); setErr(''); api(`/api/funds/scheme/${code}`).then(setD).catch((e) => setErr(e.message)) }, [code])
   if (err) return <div className="card"><Search /><div className="t-bad" style={{ marginTop: 10 }}>{err}</div></div>
   if (!d) return <div className="card"><div className="small muted">Loading the fund… The first time a benchmark is opened, its full history since 2013 is downloaded once (about half a minute).</div></div>
@@ -676,7 +679,7 @@ function Fund({ code }) {
         <div className="row" style={{ gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <h2 style={{ margin: '8px 0 2px' }}>{s.name}</h2><WatchButton code={s.code} /> <a className="btn ghost small" href={`#/fundcompare/${s.code}`}>Compare with…</a> {s.category && <a className="btn ghost small" href={`#/fundleaders/${encodeURIComponent(s.category)}`}>Category ranking</a>} <PdfButton url={`/api/report/fund/${s.code}`} title="Download a detailed PDF report: returns, consistency, SIP replay, risk, portfolio, changes, managers" />
         </div>
-        <div className="small muted">{s.amc} · AMFI code {s.code}{s.isin ? ` · ISIN ${s.isin}` : ''} · NAV history {day(d.history.from)} to {day(d.history.to)}</div>
+        <div className="small muted">{s.amc} · Scheme code {s.code}{s.isin ? ` · ISIN ${s.isin}` : ''} · NAV history {day(d.history.from)} to {day(d.history.to)}</div>
         {!d.direct_growth && <div className="small t-warn" style={{ marginTop: 6 }}>This is not a Direct-Growth plan. Search the same fund to open its Direct-Growth plan for the lowest cost.</div>}
         {d.benchmark?.note && <div className="small muted" style={{ marginTop: 6 }}>{d.benchmark.note}</div>}
         {d.benchmark?.index && <div className="small muted" style={{ marginTop: 4 }}>Benchmark used here: {d.benchmark.name}, the NSE index for this category. The fund's own official benchmark may be a different index.</div>}
@@ -686,7 +689,7 @@ function Fund({ code }) {
         <Fact k="1 year" v={<span className={tone(p['1Y']?.fund)}>{pct(p['1Y']?.fund)}</span>} sub={p['1Y']?.bench != null ? `index ${pct(p['1Y'].bench)}` : null} />
         <Fact k="3 years, a year" v={<span className={tone(p['3Y']?.fund)}>{pct(p['3Y']?.fund)}</span>} sub={p['3Y']?.bench != null ? `index ${pct(p['3Y'].bench)}` : null} />
         <Fact k="5 years, a year" v={<span className={tone(p['5Y']?.fund)}>{pct(p['5Y']?.fund)}</span>} sub={p['5Y']?.bench != null ? `index ${pct(p['5Y'].bench)}` : null} />
-        <Fact k="Expense ratio" v={d.ter?.direct != null ? `${d.ter.direct}%` : '—'} sub={d.ter ? `Direct · ${d.ter.month}` : 'not in AMFI table'} />
+        <Fact k="Expense ratio" v={d.ter?.direct != null ? `${d.ter.direct}%` : '—'} sub={d.ter ? `Direct · ${d.ter.month}` : 'unavailable'} />
         <Fact k="Worst fall" v={<span className="t-bad">{pct(d.drawdowns?.top?.[0]?.depth)}</span>} sub={d.drawdowns?.top?.[0] ? day(d.drawdowns.top[0].bottom) : null} />
       </div>
       <Summary d={d} />
@@ -702,7 +705,6 @@ function Fund({ code }) {
       <Overlap d={d} />
       <p className="disclaimer">
         Worked out by EquityLens from daily NAVs and Total Return Indices; built {d.built}. Research aid, not investment advice. Past returns do not guarantee future returns.
-        <span className="src-note"> Sources: AMFI NAVAll and mfapi.in (AMFI NAV history), niftyindices.com Total Return Indices, AMFI TER of MF schemes, NSE bulk and block deals, Kuvera scheme file (manager names){h?.status === 'ready' ? <>, {h.house_label}'s monthly portfolio file ({h.source_url}){h.cap_source ? <>, AMFI large/mid/small list for the six months to {day(h.cap_source.period)}</> : null}</> : null}.</span>
       </p>
     </div>
   )

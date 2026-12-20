@@ -171,13 +171,6 @@ def _build(c):
     if c.get("holdings_pending"):
         st.append(Paragraph(f"Portfolio not read yet for {', '.join(nm.get(x, x) for x in c['holdings_pending'])}, so overlap with it is not shown.", S["small"]))
     st += [Spacer(1, 8 * mm), CondPageBreak(110 * mm)]
-    st += links_page([["NAV history of every scheme (AMFI)", "https://www.amfiindia.com/net-asset-value/nav-history"],
-                      ["Expense ratio (TER) of every scheme (AMFI)", "https://www.amfiindia.com/ter-of-mf-schemes"],
-                      ["SEBI categories of mutual fund schemes (AMFI explainer)", "https://amfiindia.com/investor-corner/knowledge-center/SEBI-categorization-of-mutual-fund-schemes.html"],
-                      ["AMFI investor centre: NAVs, factsheets, CAS, complaints", "https://www.amfiindia.com/investor-corner/online-center/NAV-info.html"],
-                      ["SEBI investor education", "https://investor.sebi.gov.in/"]],
-                     "NAVs are as published by AMFI each evening; expense ratios from AMFI's TER file.")
-    st += [Spacer(1, 8 * mm), CondPageBreak(110 * mm)]
     st += disclaimer_page(MF_RISK)
     doc.build(st)
     return buf.getvalue()

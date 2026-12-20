@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ago, api, cr, getMarket, go, ok, rs, signed } from '../util'
 import { Logo, useUsUniv } from '../components/ui'
@@ -109,7 +110,7 @@ function Details({ r, tf, phone, onClose, pos }) {
         {TFS.map((k) => <div key={k} style={k === tf ? { color: 'var(--accent)' } : undefined}><div className="muted">{k}</div><b style={{ color: (r.ret?.[k] ?? 0) >= 0 ? 'var(--good)' : 'var(--bad)' }}>{signed(r.ret?.[k], 1, '%')}</b></div>)}
       </div>
       <div className="small" style={{ marginTop: 8, lineHeight: 1.5 }}>
-        Market cap {r.mcap ? <>{cr(r.mcap)}{r.mcap_src === 'nse_shares' ? <span className="muted"> (NSE issued shares × last close)</span> : r.mcap_src === 'sec_shares' ? <span className="muted"> (shares from its SEC filing × last close)</span> : r.mcap_src === 'nasdaq' ? <span className="muted"> (as stated by Nasdaq)</span> : null}</> : <span className="muted">not known yet</span>}
+        Market cap {r.mcap ? cr(r.mcap) : 'unavailable'}
         {r.from_hi !== null && r.from_hi !== undefined && <> · {Math.abs(r.from_hi).toFixed(1)}% below its 52-week high</>}
         {r.above200 !== null && r.above200 !== undefined && <> · {r.above200 ? 'above' : 'below'} its 200-day</>}
         {r.score !== null && r.score !== undefined && <> · EquityLens score {Math.round(r.score)}</>}
@@ -326,16 +327,9 @@ export default function Heatmap({ sector }) {
   useEffect(() => { try { localStorage.setItem('eql_heatmap', JSON.stringify({ tf, size, univ, fno: fnoOnly, group })) } catch { /* private mode */ } }, [tf, size, univ, fnoOnly, group])
   const [d, setD] = useState(null)
   const [ref, width] = useWidth()
-  const poll = useRef(null)
   const load = () => api(`/api/heatmap?market=${mk}&tf=${tf}&universe=${mk === 'IN' ? univ : uu}`).then(setD).catch(() => setD({ rows: [], sectors: [], status: {} }))
   useEffect(() => { load() }, [mk, tf, univ, uu]) // eslint-disable-line react-hooks/exhaustive-deps
-  const filling = !!d?.sector_fill?.running || !!d?.us_shares?.running
-  useEffect(() => {
-    clearInterval(poll.current)
-    if (d?.status?.running) poll.current = setInterval(load, 4000)
-    else if (filling) poll.current = setInterval(load, 20000)
-    return () => clearInterval(poll.current)
-  }, [d?.status?.running, filling]) // eslint-disable-line react-hooks/exhaustive-deps
+  useRefresh(load)
   const phone = width > 0 && width < PHONE
   // F&O-only list and the "Up vs down" grouping, worked out from the same rows
   const view = useMemo(() => {
@@ -354,7 +348,6 @@ export default function Heatmap({ sector }) {
     if (!(mk === 'IN' && fnoOnly)) return { rows, sectors: d.sectors, grouped: false }
     return { rows, sectors: [...new Set(rows.map((r) => r.sector))].map((n) => stat(n, rows.filter((r) => r.sector === n), rows.length)), grouped: false }
   }, [d, fnoOnly, group, tf, mk])
-  const st = d?.status || {}
   const noMcapAll = d && d.rows.length > 0 && d.no_mcap === d.rows.length
   const list = mk === 'US' ? ({ SP500: 'S&P 500', NDX: 'Nasdaq-100', ALL: 'All US stocks' }[d?.universe] || 'S&P 500') : univ === 'ALL' && d?.universe === 'ALL' ? 'All NSE stocks' : 'NIFTY 500'
   return (
@@ -363,7 +356,7 @@ export default function Heatmap({ sector }) {
         <div className="row between" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'baseline' }}>
           <div>
             <h2 style={{ margin: 0 }}>🗺️ Heatmap</h2>
-            <div className="small muted">{list}{mk === 'IN' && fnoOnly ? ' · F&O stocks only' : ''} · {view?.rows?.length || 0} stocks{d?.session ? ` · ${d.live ? 'live session' : 'close of'} ${new Date(d.session + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}` : ''}{d?.updated ? ` · updated ${ago(d.updated)}` : ''} · Yahoo, may be delayed</div>
+            <div className="small muted">{list}{mk === 'IN' && fnoOnly ? ' · F&O stocks only' : ''} · {view?.rows?.length || 0} stocks{d?.session ? ` · ${d.live ? 'live session' : 'close of'} ${new Date(d.session + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}` : ''}{d?.updated ? ` · updated ${ago(d.updated)}` : ''} · Prices may be delayed</div>
           </div>
           <Legend tf={tf} />
         </div>
@@ -393,31 +386,18 @@ export default function Heatmap({ sector }) {
             {mk === 'IN' && <Chips list={[['all', 'Every stock'], ['fno', 'F&O stocks']]} value={fnoOnly ? 'fno' : 'all'} onPick={(k) => setFnoOnly(k === 'fno')} label="Show" />}
           </div>
         )}
-        {mk === 'IN' && univ === 'ALL' && d && d.universe !== 'ALL' && !st.running && (
-          <div className="small" style={{ marginTop: 8 }}>Prices are loaded for the NIFTY 500 only. <button className="btn small primary" onClick={async () => { await api('/api/movers/refresh?market=IN&universe=ALL', { method: 'POST' }); load() }}>Load all NSE stocks</button> <span className="muted">(about 10–15 min in the background)</span></div>
-        )}
-        {mk === 'US' && uu === 'ALL' && tf !== '1D' && <div className="small muted" style={{ marginTop: 8 }}>US stocks below the market-cap floor for daily history come from Nasdaq's daily snapshot, which has only the 1D move: switch to 1D to see them.</div>}
-        {st.running && <><div className="small" style={{ marginTop: 8 }}>Loading prices {st.done}/{st.total}…</div><div className="progress"><div style={{ width: `${st.total ? (st.done / st.total) * 100 : 0}%` }} /></div></>}
-        {d?.us_shares?.running && <div className="small" style={{ marginTop: 8 }}>Getting shares outstanding from SEC filings for every company (one time, about a minute) so boxes can be sized by market cap…</div>}
-        {d?.us_shares && !d.us_shares.running && d.us_shares.error && d.no_mcap > d.rows.length / 2 && <div className="small" style={{ marginTop: 8, color: 'var(--warn)' }}>Could not get shares from SEC ({d.us_shares.error}). Use <b>Box size → Traded value</b> meanwhile.</div>}
-        {d?.sector_fill?.running && (
-          <>
-            <div className="small" style={{ marginTop: 8 }}>Getting each stock's NSE sector and issued shares (for market cap): {d.sector_fill.done.toLocaleString('en-IN')} of {d.sector_fill.total.toLocaleString('en-IN')} · one time only, about {Math.max(1, Math.round((d.sector_fill.total - d.sector_fill.done) / 60))} min left in the background · the map fills in as it goes</div>
-            <div className="progress"><div style={{ width: `${d.sector_fill.total ? (d.sector_fill.done / d.sector_fill.total) * 100 : 0}%` }} /></div>
-          </>
-        )}
+        {mk === 'US' && uu === 'ALL' && tf !== '1D' && <div className="small muted" style={{ marginTop: 8 }}>US stocks below the market-cap floor for daily history only have a 1D move. Switch to 1D to see them.</div>}
         {size === 'mcap' && d?.no_mcap > 0 && !noMcapAll && <div className="small muted" style={{ marginTop: 8 }}>{d.no_mcap.toLocaleString('en-IN')} stock{d.no_mcap === 1 ? '' : 's'} with no market cap yet: shown at the smallest size, not a guessed one.</div>}
-        {size === 'mcap' && noMcapAll && <div className="small" style={{ marginTop: 8, color: 'var(--warn)' }}>No market caps yet{filling ? ' (being fetched from NSE)' : ''}, so every box is the same size for now. <b>Box size → Traded value</b> works straight away.</div>}
-        {d?.sector_fill?.unknown > 0 && !filling && <div className="small muted" style={{ marginTop: 4 }}>{d.sector_fill.unknown} stock{d.sector_fill.unknown === 1 ? '' : 's'} NSE gives no sector for are grouped as "Sector not known yet".</div>}
+        {size === 'mcap' && noMcapAll && <div className="small" style={{ marginTop: 8, color: 'var(--warn)' }}>No market caps yet, so every box is the same size for now. <b>Box size → Traded value</b> works straight away.</div>}
       </div>
       {!d && <div className="card empty">Loading…</div>}
-      {d && !d.rows.length && <div className="card empty">{st.running ? 'Fetching prices for the whole list. The first load takes 1–3 minutes, after that it’s instant.' : 'No prices yet.'}</div>}
+      {d && !d.rows.length && <div className="card empty">No prices available yet.</div>}
       {d && d.rows.length > 0 && width > 0 && (sector
         ? <SectorView name={sector} d={d} tf={tf} size={size} phone={phone} width={width} />
         : phone ? <MapPhone rows={view.rows} sectors={view.sectors} tf={tf} size={size} width={width} grouped={view.grouped} />
           : <MapWeb rows={view.rows} sectors={view.sectors} tf={tf} size={size} width={width} grouped={view.grouped} />)}
       {d && view?.grouped && <div className="small muted" style={{ marginTop: 6 }}>Bullish = up over {tf}, Bearish = down, Unchanged = moved less than 0.1% (or no price).</div>}
-      <p className="disclaimer">Box size = {SIZES.find((x) => x[0] === size)[1].toLowerCase()} · colour = % change over {tf} (full colour at ±{SCALE[tf]}%) · grey = no price.<span className="src-note"> Prices: Yahoo Finance via Market Movers; sectors: NSE's own classification; market cap: the EquityLens scan, or the shares from NSE (India) or the company's SEC filing (US) × last close; score: the EquityLens scan; logos: the company's own logo, or its initials when none is found.</span></p>
+      <p className="disclaimer">Box size = {SIZES.find((x) => x[0] === size)[1].toLowerCase()} · colour = % change over {tf} (full colour at ±{SCALE[tf]}%) · grey = no price.</p>
     </div>
   )
 }

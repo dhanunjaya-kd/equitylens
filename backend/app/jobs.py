@@ -96,7 +96,8 @@ def _rules_version(name: str):
 def auto_settings() -> dict:
     hit = store.get_company(AUTO_KEY)
     s = hit[1] if hit else {}
-    return {"enabled": {n: s.get("enabled", {}).get(n, True) for n in JOBS}, "last_try": s.get("last_try", {})}
+    toggles = s.get("enabled", {}) if s.get("v") == 2 else {}
+    return {"v": 2, "enabled": {n: toggles.get(n, True) for n in JOBS}, "last_try": s.get("last_try", {})}
 
 
 def set_auto(name: str, on: bool) -> dict:

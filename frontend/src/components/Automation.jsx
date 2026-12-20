@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
-import { ago, api, go } from '../util'
+import { ago, api } from '../util'
 import { post } from './EntryCard'
 import ScanBreak, { scanBenefit } from './ScanBreak'
 
-const toScans = () => go('settings/scans')
 const mins = (s) => (s == null ? null : s < 90 ? `~${Math.max(1, Math.round(s))} s left` : s < 5400 ? `~${Math.round(s / 60)} min left` : `~${Math.round(s / 3600)} h left`)
 
 function Bar({ done, total }) {
@@ -46,8 +45,8 @@ export default function Automation() {
       </div>
       <p className="small muted" style={{ margin: '6px 0 10px' }}>
         {st.mode === 'auto'
-          ? 'Auto: each scan runs once after every market close: the first time the app is open after NSE (India) or New York (US) closes. Opening it again the same evening, on Saturday, Sunday, a market holiday or during market hours starts nothing; the saved values stay. A scan cut short by closing the app carries on the next time. Heavy scans run one at a time (the rest wait in the queue). News keeps updating all day.'
-          : 'Manual: nothing starts by itself, not even when you open a page. Press Run now on a scan, or Run all.'}
+          ? 'EquityLens checks for new trading sessions while it runs. It catches up after a break, retries incomplete work and runs one heavy task at a time. News updates separately throughout the day.'
+          : 'Use Run now for one task or Run all for the list. News and other scheduled feeds continue independently.'}
       </p>
       {err && <p className="small" role="status">Could not refresh scan status. {err}</p>}
       <div className="scan-all">
@@ -78,68 +77,6 @@ export default function Automation() {
       <div className="small muted" style={{ marginTop: 10 }}>
         <b>Always on</b> (light, no switch): {st.always.map((a) => `${a.name} (${a.schedule}${a.last ? `, last ${ago(a.last)}` : ''})`).join(' · ')}
       </div>
-    </div>
-  )
-}
-
-// Top bar: one small ring with the combined percentage of everything running. Hover for the list; click -> Settings -> Scans.
-export function ScanIndicator() {
-  const [r, setR] = useState(null)
-  useEffect(() => {
-    // every 8 s while something runs, every 45 s when idle; nothing while the app is in the background
-    let stop = false, timer = null
-    const next = (x) => { if (!stop) timer = setTimeout(load, x?.overall?.running || x?.queued?.length ? 8000 : 45000) }
-    const load = () => {
-      if (document.hidden) return next(null)
-      api('/api/automation/running').then((x) => { if (!stop) { setR(x); next(x) } }).catch(() => { if (!stop) { setR(null); next(null) } })
-    }
-    const wake = () => { if (!document.hidden) { clearTimeout(timer); load() } }
-    load()
-    document.addEventListener('visibilitychange', wake)
-    return () => { stop = true; clearTimeout(timer); document.removeEventListener('visibilitychange', wake) }
-  }, [])
-  if (!r || !r.overall?.running) return null
-  const p = r.overall.pct
-  const C = 2 * Math.PI * 9
-  const tip = r.running.map((x) => `${x.name}: ${x.progress?.total ? `${Math.round((x.progress.done / x.progress.total) * 100)}%` : 'running'}`).join('\n')
-    + (r.queued.length ? `\nNext: ${r.queued.join(', ')}` : '')
-  return (
-    <button className="scan-ind" title={tip} aria-label={`Scans running${p != null ? `, ${p}% done` : ''}`} onClick={toScans}>
-      <svg viewBox="0 0 24 24" width="22" height="22" className={p == null ? 'spin' : ''}>
-        <circle cx="12" cy="12" r="9" fill="none" stroke="var(--line)" strokeWidth="3" />
-        <circle cx="12" cy="12" r="9" fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round"
-          strokeDasharray={`${p == null ? C * 0.3 : (C * p) / 100} ${C}`} transform="rotate(-90 12 12)" />
-      </svg>
-      {p != null && <b>{p}%</b>}
-    </button>
-  )
-}
-
-// Home dashboard: what is running now (hidden when nothing runs).
-export function RunningCard() {
-  const [r, setR] = useState(null)
-  const [playing, setPlaying] = useState(false)
-  useEffect(() => {
-    let stop = false
-    const load = () => api('/api/automation/running').then((x) => !stop && setR(x)).catch(() => !stop && setR(null))
-    load()
-    const t = setInterval(load, 8000)
-    return () => { stop = true; clearInterval(t) }
-  }, [])
-  const active = Boolean(r?.running.length || r?.queued.length)
-  if (!active && !playing) return null
-  return (
-    <div className="card running-card">
-      {active && <div className="row between"><b>{r.running.length > 0 ? <><span className="scan-spin" /> Running now</> : 'Scans queued'}</b><button className="btn small" onClick={toScans}>All scans</button></div>}
-      {r?.running.map((x) => (
-        <div key={x.id} style={{ marginTop: 8 }}>
-          <div className="row between small"><span>{x.name}</span><span className="muted">{x.progress?.total ? `${x.progress.done} / ${x.progress.total}` : 'running'}{x.eta_s ? ` · ${mins(x.eta_s)}` : ''}</span></div>
-          <Bar done={x.progress?.done} total={x.progress?.total} />
-          <div className="small muted">{scanBenefit(x)}</div>
-        </div>
-      ))}
-      {r?.queued.length > 0 && <div className="small muted" style={{ marginTop: 8 }}>Next in the queue: {r.queued.join(', ')}</div>}
-      <ScanBreak active={active} tasks={r?.running || []} playing={playing} setPlaying={setPlaying} unavailable={!r} />
     </div>
   )
 }

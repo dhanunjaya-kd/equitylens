@@ -84,7 +84,7 @@ export function KeyPoints({ d }) {
       <h3>🗝️ Key points from the company</h3>
       <div className={`kp ${open ? 'open' : ''}`}><Md text={md} /></div>
       <button className="btn small" style={{ marginTop: 8 }} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Read more'}</button>
-      <div className="small muted" style={{ marginTop: 6 }}>Business segments, capacity, capex and targets as summarised on the source page.</div>
+      <div className="small muted" style={{ marginTop: 6 }}>Business segments, capacity, capex and targets.</div>
     </div>
   )
 }
@@ -150,7 +150,7 @@ export function PeerRank({ d }) {
           </div>
         </div>
       ))}
-      <div className="small muted">Peers are as grouped by the source and may include companies in adjacent businesses.</div>
+      <div className="small muted">Peers may include companies in adjacent businesses.</div>
     </div>
   )
 }

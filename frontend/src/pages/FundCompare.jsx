@@ -138,7 +138,7 @@ export default function FundCompare({ codes: initial = '' }) {
                 <Row label="Ups and downs (volatility)" vals={F.map((f) => f.risk?.vol)} high={false} sub="yearly, from month-end NAVs" />
                 <Row label="Worst month" vals={F.map((f) => f.risk?.worst_month)} />
                 <Row label="Months that went up" vals={F.map((f) => f.risk?.up_months)} fmt={(v) => `${v}%`} />
-                <Row label="Expense ratio" vals={F.map((f) => f.ter)} fmt={(v) => `${v}%`} high={false} sub={F[0]?.ter_month ? `AMFI, ${F[0].ter_month}` : 'AMFI'} />
+                <Row label="Expense ratio" vals={F.map((f) => f.ter)} fmt={(v) => `${v}%`} high={false} sub={F[0]?.ter_month ? F[0].ter_month : ''} />
               </tbody>
             </table></div>
             <Why>Green marks the best in each row (highest return, smallest fall, lowest volatility and cost). A fund that wins on return but also has the deepest fall made its money with bigger swings — ask whether you would have held through that fall.</Why>
@@ -163,7 +163,7 @@ export default function FundCompare({ codes: initial = '' }) {
             {d.holdings_pending.length > 0 && <div className="small muted" style={{ marginTop: 4 }}>Holdings not read yet for {d.holdings_pending.map(name).join(', ')}. Open {d.holdings_pending.length > 1 ? 'their fund pages' : 'its fund page'} once (or the fund house's file isn't read by EquityLens), then come back.</div>}
             <Why>Overlap adds up, for each stock both funds own, the smaller of the two weights. Above about 50%, owning both adds little spread.</Why>
           </div>
-          <p className="disclaimer">From AMFI NAVs and AMFI's expense-ratio table, worked out by EquityLens. Past returns do not guarantee future returns. Research aid, not investment advice.</p>
+          <p className="disclaimer">Past returns do not guarantee future returns. Research aid, not investment advice.</p>
         </>
       )}
     </div>

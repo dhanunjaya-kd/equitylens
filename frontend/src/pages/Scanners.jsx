@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useMemo, useState } from 'react'
 import { FnoBadge, Logo, UniverseChips, UsUniverseChips, useFno, useUniv, useUsUniv } from '../components/ui'
 import { api, getMarket, go, num, ok, signed, ticker } from '../util'
@@ -183,7 +184,7 @@ export default function Scanners() {
   const which = mk === 'IN' ? (fno ? 'ALL' : univ) : uu
   const load = () => api(`/api/scanners?market=${mk}&universe=${which}`).then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
   useEffect(() => { setD(null); load() }, [mk, which])
-  useEffect(() => { const r = d?.status?.running; if (!r) return undefined; const t = setTimeout(load, 8000); return () => clearTimeout(t) }, [d])
+  useRefresh(load)
   useEffect(() => { try { localStorage.setItem('eql_scan_sel', JSON.stringify(sel)) } catch { /* ignore */ } }, [sel])
   useEffect(() => { try { localStorage.setItem('eql_scan_view', view) } catch { /* ignore */ } }, [view])
   useEffect(() => setLimit(40), [sel, view, which])
@@ -227,7 +228,6 @@ export default function Scanners() {
             <h2 style={{ margin: '2px 0' }}>🔎 Scanners</h2>
             <div className="small muted">{list} · {d ? `${num(d.rows.length, 0)} stocks with daily history` : 'loading…'}{d?.session ? ` · session ${d.session}` : ''} · every scanner is one written rule; tick several to combine them</div>
           </div>
-          {d?.status?.running && <div className="small">Loading prices {d.status.done}/{d.status.total}…</div>}
         </div>
         <div style={{ marginTop: 10 }}>{mk === 'IN' ? <UniverseChips fnoChip /> : <UsUniverseChips />}</div>
         {mk === 'US' && which === 'ALL' && <div className="small muted" style={{ marginTop: 6 }}>Scanners need daily history, which the app keeps for the S&P 500, the Nasdaq-100 and every US stock with a market cap of ${num(d?.us_min_cap ?? 300, 0)} M or more; smaller stocks have only Nasdaq's daily snapshot.</div>}
@@ -306,7 +306,7 @@ export default function Scanners() {
           )}
           <div className="small muted" style={{ marginTop: 8 }}>
             {Object.entries(d.indicators || {}).map(([k, t]) => <div key={k}>{t}</div>)}
-            <div>M.cap in {mk === 'US' ? '$ M' : '₹ Cr'} (from the company scan, or Nasdaq for US); Turnover in {unitL}, 20-day average. Signals are as of the last session's close.</div>
+            <div>M.cap in {mk === 'US' ? '$ M' : '₹ Cr'}; Turnover in {unitL}, 20-day average. Signals are as of the last session's close.</div>
           </div>
         </div>
       )}

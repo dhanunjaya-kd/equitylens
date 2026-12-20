@@ -53,11 +53,9 @@ def test_endpoints():
 
 
 def test_scan_and_rankings():
-    C.post("/api/scan/start?limit=2")
-    for _ in range(50):
-        if not C.get("/api/scan/status").json()["running"]:
-            break
-        time.sleep(0.1)
+    from app import service
+    assert C.post("/api/scan/start?limit=2").status_code == 403
+    service.start_scan(limit=2, block=True)
     rows = C.get("/api/rankings?sort=overall").json()["rows"]
     assert {r["symbol"] for r in rows} >= {"TESTCO", "TESTBANK"}
     assert all("piotroski" in r and "fair_value_upside" in r for r in rows)
@@ -79,11 +77,9 @@ def test_stock_report_shape():
 
 def test_movers_endpoints():
     for mk in ("IN", "US"):
-        C.post(f"/api/movers/refresh?market={mk}")
-        for _ in range(100):
-            if not C.get(f"/api/movers?market={mk}").json()["status"]["running"]:
-                break
-            time.sleep(0.1)
+        from app import movers
+        assert C.post(f"/api/movers/refresh?market={mk}").status_code == 403
+        movers.refresh(mk, block=True)
         for tf in ("1D", "1W", "1M", "3M", "1Y", "bogus"):
             d = C.get(f"/api/movers?market={mk}&tf={tf}").json()
             assert d["rows"] and d["mood"] and d["sectors"] and d["tf"] in ("1D", "1W", "1M", "3M", "1Y")
@@ -95,7 +91,7 @@ def test_calendar_and_logo_endpoints():
     for mk in ("IN", "US"):
         e = C.get(f"/api/calendar/earnings?market={mk}&days=7").json()
         c = C.get(f"/api/calendar/economy?market={mk}&days=7").json()
-        assert "rows" in e and "events" in c and c["source"]
+        assert "rows" in e and "events" in c and "source" not in c
         assert C.post(f"/api/ai/calendar?market={mk}").status_code == 200
     assert C.get("/api/calendar/earnings?start=bad").status_code == 400
     assert C.get("/api/calendar/next/TESTCO").status_code == 200

@@ -638,7 +638,7 @@ export function Chart({ sym, frame, setFrame, name, live, ltp, onAlert, expanded
       <div className="tx-bottom">
         {RANGES.map((rg) => <button key={rg[0]} className={rangeK === rg[0] ? 'on' : ''} onClick={() => pickRange(rg)}>{rg[0]}</button>)}
         <span className="tv-sep" />
-        <span className="small muted tx-src">{err ? <span style={{ color: 'var(--bad)' }}>{err}</span> : d ? <span className="src-note">{`${d.source} · ${d.yahoo}${pivotCaption(d)}${ind.vwap && !daily ? ' · VWAP from these candles' : ''}${ind.ichimoku ? ' · Ichimoku spans are not drawn beyond the last candle' : ''}`}</span> : 'Loading candles…'}</span>
+        <span className="small muted tx-src">{err ? <span style={{ color: 'var(--bad)' }}>{err}</span> : d ? <span>{`Prices may be delayed${pivotCaption(d)}${ind.vwap && !daily ? ' · VWAP from these candles' : ''}${ind.ichimoku ? ' · Ichimoku spans are not drawn beyond the last candle' : ''}`}</span> : 'Loading candles…'}</span>
         <span className="grow" />
         <span className={`tx-mkt ${live ? 'on' : ''}`}><i />{usOpenNow ? (live ? 'US open' : 'US closed') : live ? 'NSE open' : 'NSE closed'}</span>
         <Clock us={usOpenNow} />
@@ -665,13 +665,13 @@ function Stats({ sym, q, t, y, list }) {
     return [['Open', px(today[0]?.o, cur)], ['High', px(today.length ? Math.max(...today.map((b) => b.h)) : null, cur)], ['Low', px(today.length ? Math.min(...today.map((b) => b.l)) : null, cur)], ['Prev close', px(y.prev, cur)]]
   })() : []
   if (!items.length) return list ? <div className="small muted tx-pad">Loading prices…</div> : null
-  if (list) return <div className="tx-pad">{items.map(([k, v]) => <div key={k} className="term-r"><span>{k}</span><b>{v}</b></div>)}<div className="small muted src-note" style={{ marginTop: 6 }}>{q ? 'NSE quote' : 'Yahoo candles (today)'}</div></div>
+  if (list) return <div className="tx-pad">{items.map(([k, v]) => <div key={k} className="term-r"><span>{k}</span><b>{v}</b></div>)}<div className="small muted" style={{ marginTop: 6 }}>{q ? 'Quote' : 'Today’s candles'}</div></div>
   return <div className="tv-stats">{items.map(([k, v]) => <div key={k}><span>{k}</span><b>{v}</b></div>)}</div>
 }
 
 function Depth({ t, q }) {
   const dep = t?.depth
-  if (!dep) return <div className="small muted">{t ? 'NSE shows no order book now (market closed or pre-open).' : 'Market depth is shown for NSE stocks.'}</div>
+  if (!dep) return <div className="small muted">{t ? 'Order book unavailable (market closed or pre-open).' : 'Market depth is shown for NSE stocks.'}</div>
   if (!dep.ok) return <div className="small" style={{ color: 'var(--warn)' }}>Left out: {dep.why}</div>
   const maxQ = Math.max(1, ...dep.bids.map((b) => b.qty || 0), ...dep.asks.map((a) => a.qty || 0))
   return (
@@ -696,7 +696,7 @@ function Depth({ t, q }) {
           <span className="small"><b style={{ color: 'var(--good)' }}>{big(dep.total_buy)}</b> pending to buy ({num((dep.total_buy / (dep.total_buy + dep.total_sell)) * 100, 1)}%) · <b style={{ color: 'var(--bad)' }}>{big(dep.total_sell)}</b> pending to sell</span>
         </div>
       )}
-      <div className="small muted src-note" style={{ marginTop: 6 }}>NSE order book{q?.time ? ` · as of ${q.time}` : ''}</div>
+      <div className="small muted" style={{ marginTop: 6 }}>Order book{q?.time ? ` · as of ${q.time}` : ''}</div>
     </div>
   )
 }
@@ -709,7 +709,7 @@ function Chain({ sym, live, noFutures }) {
   usePoll(() => api(`/api/term/fno/${encodeURIComponent(sym)}${exp ? `?expiry=${encodeURIComponent(exp)}` : ''}`).then(setD).catch(() => {}), live ? 15000 : 120000, [sym, exp, live])
   if (!d) return <div className="small muted">Loading option chain…</div>
   const c = d.chain
-  if (!c) return <div className="small" style={{ color: 'var(--bad)' }}>Option chain not available: {d.sources?.[0]?.error}</div>
+  if (!c) return <div className="small" style={{ color: 'var(--bad)' }}>Option chain unavailable.</div>
   const i = c.rows.findIndex((r) => r.strike === c.atm)
   const rows = i < 0 ? c.rows : c.rows.slice(Math.max(0, i - width), i + width + 1)
   const maxOi = Math.max(1, ...rows.map((r) => Math.max(r.ce_oi || 0, r.pe_oi || 0)))
@@ -720,11 +720,11 @@ function Chain({ sym, live, noFutures }) {
         <select value={c.expiry || ''} onChange={(e) => setExp(e.target.value)}>{(c.expiries || []).map((e) => <option key={e} value={e}>{e}</option>)}</select>
         <select value={width} onChange={(e) => setWidth(+e.target.value)}>{[5, 10, 15, 25].map((w) => <option key={w} value={w}>±{w} strikes</option>)}</select>
         <span className="chip">Spot <b>{f(c.spot, 2)}</b></span>
-        <span className="chip" title="put OI ÷ call OI, worked out from NSE's open interest">PCR <b>{f(c.pcr, 2)}</b></span>
-        <span className="chip" title="strike where option buyers' total value is smallest, worked out from NSE's open interest">Max pain <b>{f(c.max_pain)}</b></span>
+        <span className="chip" title="put OI ÷ call OI">PCR <b>{f(c.pcr, 2)}</b></span>
+        <span className="chip" title="strike where option buyers' total value is smallest">Max pain <b>{f(c.max_pain)}</b></span>
         {ok(c.straddle) && <span className="chip ipo-on" title="ATM Call + ATM Put premium">ATM Straddle <b>{num(c.straddle, 2)}</b>{ok(c.expected_move_pct) ? ` · ±${num(c.expected_move_pct, 2)}%` : ''}</span>}
         <span className="chip">Call OI <b>{big(c.ce_oi)}</b></span><span className="chip">Put OI <b>{big(c.pe_oi)}</b></span>
-        <span className="small muted">{c.time ? `as of ${c.time}` : ''}<span className="src-note"> · NSE</span></span>
+        <span className="small muted">{c.time ? `as of ${c.time}` : ''}</span>
       </div>
       {isIdx(sym) && expDay(c.expiry) === istDay() && istDay() >= NEW_TIMES && (() => {
         const d = ist(), m = d.getHours() * 60 + d.getMinutes()
@@ -783,8 +783,8 @@ function Chain({ sym, live, noFutures }) {
         </div>
       )}
       </div>
-      <div className="small muted" style={{ marginTop: 6 }}>Shaded = in the money. OI = open interest (contracts as NSE reports them). PCR, straddle and max pain are worked out from NSE's open interest.</div>
-      {!noFutures && <Futures d={d.deriv} err={d.sources?.[1]?.error} />}
+      <div className="small muted" style={{ marginTop: 6 }}>Shaded = in the money. OI = open interest (contracts). PCR, straddle and max pain are worked out from NSE's open interest.</div>
+      {!noFutures && <Futures d={d.deriv} />}
     </div>
   )
 }
@@ -801,7 +801,7 @@ function Futures({ d, err }) {
             <td style={{ color: tone(f.basis) }}>{signed(f.basis, 2)}</td><td>{big(f.oi)}</td><td style={{ color: tone(f.oi_change) }}>{big(f.oi_change)}</td><td>{big(f.volume)}</td></tr>
         ))}
       </tbody></table></div>
-      <div className="small muted" style={{ marginTop: 4 }}>Basis = futures price − spot ({px(d.spot)}){d.time ? ` · as of ${d.time}` : ''}<span className="src-note"> · NSE</span></div>
+      <div className="small muted" style={{ marginTop: 4 }}>Basis = futures price − spot ({px(d.spot)}){d.time ? ` · as of ${d.time}` : ''}</div>
     </div>
   )
 }
@@ -872,7 +872,7 @@ function FuturesPanel({ sym, live }) {
   const [d, setD] = useState(null)
   usePoll(() => api(`/api/term/fno/${encodeURIComponent(sym)}`).then(setD).catch(() => {}), live ? 15000 : 120000, [sym, live])
   if (!d) return <div className="small muted tx-pad">Loading futures…</div>
-  return <div className="tx-pad"><Futures d={d.deriv} err={d.sources?.[1]?.error} /></div>
+  return <div className="tx-pad"><Futures d={d.deriv} /></div>
 }
 
 function SymbolPicker({ sym, head, cur, watch, addSym, add, setAdd, addErr, setSym, wq, mk }) {
@@ -1019,7 +1019,7 @@ export default function Terminal() {
   usePoll(() => api(`/api/term/watch?symbols=${encodeURIComponent(watch.join(','))}`).then((x) => setWq(Object.fromEntries(x.rows.map((r) => [r.symbol, r])))).catch(() => {}), 15000, [watch.join(',')])
   const q = nseq?.quote
   const head = q ? { ltp: q.ltp, change: q.change, pchange: q.pchange, name: q.name, time: q.time, src: 'NSE', fno: q.fno }
-    : yq ? { ltp: yq.price, change: yq.change, pchange: yq.pchange, name: yq.name, time: yq.time ? new Date(yq.time * 1000).toLocaleTimeString('en-IN') : null, src: 'Yahoo' } : null
+    : yq ? { ltp: yq.price, change: yq.change, pchange: yq.pchange, name: yq.name, time: yq.time ? new Date(yq.time * 1000).toLocaleTimeString('en-IN') : null, src: 'Candles' } : null
   // price alerts: checked against every quote and watchlist update
   useEffect(() => {
     const prices = { ...Object.fromEntries(Object.entries(wq).map(([k, v]) => [k, v.price])), ...(head?.ltp ? { [sym]: head.ltp } : {}) }
@@ -1054,7 +1054,7 @@ export default function Terminal() {
   const why = { chain: hasChain ? null : 'Option chain is for indices and F&O stocks', futures: hasChain ? null : 'Futures are for indices and F&O stocks', depth: nse ? null : 'Market depth is shown for NSE stocks' }
   const p = panel && !why[panel] ? panel : null
   const title = PANELS.find((x) => x[0] === p)?.[1]
-  const liveTag = <span className={`tx-live ${sseOn || live ? 'on' : ''}`}><i />{sseOn ? 'Live · SSE' : mk === 'US' ? (live ? 'US open' : 'Last prices') : live ? 'Live · 3 s' : 'Last prices'}{head?.time ? <small className="src-note"> {head.src} {head.time}</small> : null}</span>
+  const liveTag = <span className={`tx-live ${sseOn || live ? 'on' : ''}`}><i />{sseOn ? 'Live · SSE' : mk === 'US' ? (live ? 'US open' : 'Last prices') : live ? 'Live · 3 s' : 'Last prices'}{head?.time ? <small> {head.time}</small> : null}</span>
   return (
     <div className={`tx ${expanded ? 'expanded' : ''}`} ref={root} style={h && !expanded ? { height: h } : null}>
       <div className="tx-grid">
@@ -1091,7 +1091,6 @@ export default function Terminal() {
                       </div>
                     )
                   })}
-                  <div className="small muted src-note tx-pad">Watchlist prices: Yahoo, every 15 s</div>
                 </div>
               )}
               {p === 'data' && <Stats sym={sym} q={q} t={nseq?.trade} y={!q ? yq : null} list />}

@@ -24,25 +24,19 @@ const pct = (x) => (x === null || x === undefined ? '—' : `${(+x).toFixed(1)}%
 const num = (x) => (x === null || x === undefined ? '—' : (+x).toLocaleString('en-IN'))
 const SIDE = { support: { title: 'Support zones', verb: 'price bounced', more: 'moved up' }, resistance: { title: 'Resistance zones', verb: 'price turned down', more: 'moved down' } }
 
-function SettingsLink({ text }) {
-  return <button className="btn small" onClick={() => go('settings/ai')}>{text}</button>
-}
-
 function ZoneEvidence({ tr }) {
   const [open, setOpen] = useState(false)
   if (!tr) {
     return (
       <div className="pmap-ev">
         <b>Reliability check: not run yet.</b> These zones come from this stock's own history. Whether zones like these usually hold has not been checked yet, so treat them as a map only.
-        <div style={{ marginTop: 6 }}><SettingsLink text="Run it in Settings → Data checks" /></div>
       </div>
     )
   }
   if (tr.stale) {
     return (
       <div className="pmap-ev">
-        <b>Reliability check is out of date</b> (it was run on older zone rules, {tr.built}). Run it again to check the zones shown here.
-        <div style={{ marginTop: 6 }}><SettingsLink text="Run it in Settings → Data checks" /></div>
+        <b>Reliability check is out of date</b> (it was run on older zone rules, {tr.built}). Treat these levels as provisional.
       </div>
     )
   }
@@ -51,7 +45,7 @@ function ZoneEvidence({ tr }) {
     if (!b) return null
     const S = SIDE[side]
     let chance
-    if (!tr.has_chance) chance = <span className="muted"> Not yet compared with random prices: run the check again in Settings.</span>
+    if (!tr.has_chance) chance = <span className="muted"> Not yet compared with random prices.</span>
     else if (b.beats_chance === true) chance = <> At random prices of the same width and distance it was {pct(b.random?.held_pct)}: <b style={{ color: 'var(--good)' }}>real zones beat chance by {b.edge_pts} points</b>.</>
     else if (b.beats_chance === false) chance = <> At random prices of the same width and distance it was {pct(b.random?.held_pct)}: <b style={{ color: 'var(--bad)' }}>real zones did not clearly beat chance</b> ({b.edge_pts} points).</>
     else chance = <span className="muted"> Too few tests to compare with random prices.</span>
@@ -270,7 +264,7 @@ function Sector({ s, sym, m }) {
       {!ix && <div className="small muted" style={{ marginTop: 6 }}>No sector index matches “{(s.path || []).join(' › ')}”, so peers only.</div>}
       {s.peers?.length > 0 && (
         <div style={{ overflowX: 'auto', marginTop: 10 }}>
-          <div className="small muted">How sector stocks are moving · {s.peers_with_prices} of {s.peers_asked} peers with prices, from {s.peer_source}</div>
+          <div className="small muted">How sector stocks are moving · {s.peers_with_prices} of {s.peers_asked} peers with prices</div>
           <table className="pm-table" style={{ minWidth: 420 }}>
             <thead><tr><th>Stock</th><th>From 52-week high</th><th>Last 3 months</th><th>Above 50-day</th></tr></thead>
             <tbody>{s.peers.slice(0, 12).map((p) => (
@@ -280,7 +274,7 @@ function Sector({ s, sym, m }) {
           </table>
         </div>
       )}
-      <div className="small muted" style={{ marginTop: 6 }}>India uses the closest NSE sector index; US uses the closest sector fund, matched on the SEC industry.</div>
+      <div className="small muted" style={{ marginTop: 6 }}>India uses the closest sector index; US uses the closest sector fund, matched on industry.</div>
     </div>
   )
 }
@@ -318,7 +312,6 @@ function ValueFloor({ v, cur, price }) {
           ) : (
             <div style={{ marginTop: 6 }}>
               <div className="small" style={{ color: 'var(--warn)', marginBottom: 6 }}>{v.record_note}</div>
-              {v.record_note?.includes('Not tested') && <SettingsLink text="Run it in Settings → Data checks" />}
             </div>
           )}
         </>
@@ -425,7 +418,7 @@ function PriceMapAI({ sym, date }) {
           {r.why_it_fell.length > 0 && (
             <div className="tile" style={{ marginTop: 10 }}><div className="k">Why it may have fallen (from the data only)</div>
               {r.why_it_fell.map((x, i) => (
-                <div key={i} style={{ marginTop: 8 }}><b style={{ fontSize: 13.5 }}>{x.point}</b> <span className="chip" style={{ fontSize: 10.5, padding: '1px 6px' }}>{x.source}</span><div className="small muted">{x.evidence}</div><Unverified list={x.unverified} /></div>))}
+                <div key={i} style={{ marginTop: 8 }}><b style={{ fontSize: 13.5 }}>{x.point}</b><div className="small muted">{x.evidence}</div><Unverified list={x.unverified} /></div>))}
             </div>
           )}
           <div className="grid2" style={{ marginTop: 10 }}>
@@ -476,7 +469,7 @@ export default function PriceMap({ symbol }) {
       <details className="card small">
         <summary style={{ cursor: 'pointer' }}>How every number here is measured</summary>
         <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, marginTop: 8 }}>{d.rules}</pre>
-        <div className="muted"><span className="src-note">Prices: {d.price_source}{d.real_ohlc ? '' : ' (closes only: highs and lows are closes)'} · </span>{d.bars_n} sessions from {d.bars_from} to {w.date}. <button className="btn small" onClick={() => load(true)}>↻ Re-measure</button></div>
+        <div className="muted"><span>{d.real_ohlc ? '' : 'Closes only'} </span>{d.bars_n} sessions from {d.bars_from} to {w.date}. <button className="btn small" onClick={() => load(true)}>↻ Re-measure</button></div>
       </details>
       <div className="small muted">Research aid, not investment advice. Levels and odds describe this stock's past, not a promise.</div>
     </>

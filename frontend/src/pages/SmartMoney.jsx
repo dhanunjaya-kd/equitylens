@@ -93,7 +93,7 @@ export function StockMoney({ data }) {
         </div>
       )}
       <div className="card">
-        <h3>👔 Insider trades {us ? '(SEC Form 4, last 6 months)' : '(promoters, directors, KMP · last 90 days)'}</h3>
+        <h3>👔 Insider trades {us ? '(Form 4, last 6 months)' : '(promoters, directors, KMP · last 90 days)'}</h3>
         {err.insiders && <div className="small t-warn">⚠️ {err.insiders}</div>}
         <Summary s={d.insiders?.summary} us={us} />
         {d.insiders?.summary?.cluster && <div className="small t-good" style={{ marginBottom: 8 }}>✅ Cluster buying: 2+ insiders bought in the last 30 days — historically one of the stronger insider signals.</div>}
@@ -137,7 +137,7 @@ function Delivery() {
         <div className="small muted" style={{ marginTop: 6 }}>{L.find((x) => x[0] === list)[2]}{d ? ` · session ${fmtDate(d.date)}` : ''}.</div>
       </div>
       {err && <div className="card t-bad">⚠️ {err}</div>}
-      {!d && !err && <div className="card empty">Downloading NSE delivery files (first time ~15 s)…</div>}
+      {!d && !err && <div className="card empty">Loading delivery figures…</div>}
       {d && (
         <div className="card" style={{ padding: 0 }}>
           {rows.length === 0 && <div className="empty">Nothing qualifies today.</div>}
@@ -154,7 +154,6 @@ function Delivery() {
           ))}
         </div>
       )}
-      {d && <div className="small muted src">Source: {d.source}. Published by NSE after market close (~6 PM).</div>}
     </>
   )
 }
@@ -189,7 +188,6 @@ function Deals() {
           ))}
         </div>
       )}
-      {d && <div className="small muted src">Source: {d.source}.</div>}
     </>
   )
 }
@@ -240,9 +238,8 @@ function Insiders({ mk }) {
         </div>
       )}
       {err && <div className="card t-bad">⚠️ {err}</div>}
-      {!d && !err && <div className="card empty">Loading insider trades{mk === 'US' ? ' from SEC (first time can take a minute)' : ''}…</div>}
+      {!d && !err && <div className="card empty">Loading insider trades{mk === 'US' ? ' (first time can take a minute)' : ''}…</div>}
       {d && <div className="card" style={{ padding: 0 }}><InsiderTable rows={rows} us={mk === 'US'} showCo /></div>}
-      {d && <div className="small muted src">Source: {d.source}.</div>}
     </>
   )
 }
@@ -259,7 +256,7 @@ function Surveillance() {
         <div className="small muted">Stocks under NSE surveillance: GSM / ASM / ESM stages, insolvency, defaults, high pledge, loss-making, BZ series… Being on this list is a reason for extra care, not automatically a sell.{d?.date ? ` File of ${fmtDate(d.date)}.` : ''}</div>
       </div>
       {err && <div className="card t-bad">⚠️ {err}</div>}
-      {!d && !err && <div className="card empty">Loading NSE surveillance file…</div>}
+      {!d && !err && <div className="card empty">Loading surveillance flags…</div>}
       {d && (
         <div className="card" style={{ padding: 0 }}>
           {rows.length === 0 && <div className="empty">{univ === 'ALL' ? 'No stocks flagged.' : 'No stocks flagged in this list. Pick "All NSE" to see every flagged company.'}</div>}
@@ -274,7 +271,6 @@ function Surveillance() {
           ))}
         </div>
       )}
-      {d && <div className="small muted src">Source: {d.source}.</div>}
     </>
   )
 }
@@ -291,7 +287,7 @@ export default function SmartMoney({ tab }) {
           <h3 style={{ margin: 0 }}>{mk === 'US' ? '🇺🇸' : '🇮🇳'} Smart Money</h3>
           <button className="btn small" onClick={() => go('fiidii')}>🏦 {mk === 'US' ? 'Big money in futures' : 'FII / DII'}</button>
         </div>
-        <div className="small muted">{mk === 'US' ? 'Where money is flowing, and what company insiders are doing with their own shares (SEC Form 4).' : 'Where money is flowing and who is really buying: delivery, big-investor deals, insider trades and exchange red flags. Official NSE data.'}</div>
+        <div className="small muted">{mk === 'US' ? 'Where money is flowing, and what company insiders are doing with their own shares (Form 4).' : 'Where money is flowing and who is really buying: delivery, big-investor deals, insider trades and exchange red flags. Official NSE data.'}</div>
         <div className="list-chips" style={{ marginTop: 10 }}>{tabs.map(([k, l]) => <button key={k} className={`tab ${t === k ? 'on' : ''}`} onClick={() => go(`money/${k}`)}>{l}</button>)}</div>
         {mk === 'IN' && t !== 'flow' && <div className="row wrapflex" style={{ gap: 8, marginTop: 10 }}><UniverseChips /><FnoToggle /></div>}
       </div>

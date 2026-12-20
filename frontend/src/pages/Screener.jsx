@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useMemo, useState } from 'react'
 import { FnoBadge, FnoToggle, Logo, ScoreRing, UniverseChips, useFno, useUniv } from '../components/ui'
 import FnoScanner from '../components/FnoScanner'
@@ -100,7 +101,9 @@ export default function Screener() {
   const mk = getMarket()
   const [fno] = useFno()
   const [univ] = useUniv()
-  useEffect(() => { api(`/api/rankings?market=${mk}`).then((d) => setRows(d.rows || [])).catch(() => setRows([])) }, [mk])
+  const load = () => api(`/api/rankings?market=${mk}`).then((d) => setRows(d.rows || [])).catch(() => setRows((prev) => prev || []))
+  useEffect(() => { load() }, [mk])
+  useRefresh(load)
   const base = useMemo(() => (rows || []).filter((r) => mk === 'US' || ((!fno || r.fno) && inUniv(r, univ))), [rows, fno, mk, univ])
   const sigRules = (p) => (mk === 'US' && p.rulesUS ? p.rulesUS : p.rules)
   const count = (rs) => base.filter((r) => rs.every((ru) => pass(r, ru))).length
@@ -129,17 +132,17 @@ export default function Screener() {
           <h3 style={{ margin: 0 }}>{mk === 'US' ? '🇺🇸' : '🇮🇳'} Screener</h3>
           <div className="row wrapflex" style={{ gap: 8 }}><UniverseChips /><FnoToggle count={fno && rows ? base.length : undefined} /></div>
         </div>
-        <div className="small muted" style={{ margin: '4px 0 12px' }}>Start with an EquityLens signature scan, or pick a ready-made screen and tweak the rules below.</div>
+        <div className="small muted" style={{ margin: '4px 0 12px' }}>Start with an EquityLens signature screen, or pick a ready-made screen and tweak the rules below.</div>
         <div className="sig-grid">
           {SIGNATURE.map((p) => {
             const rs = sigRules(p)
-            const missing = (rows || []).length > 0 && ((p.needs === 'Movers' && !hasLive) || (p.needs === 'Money' && !hasMoney))     // no companies yet: the page says to scan Top Picks first
+            const missing = (rows || []).length > 0 && ((p.needs === 'Movers' && !hasLive) || (p.needs === 'Money' && !hasMoney))
             return (
               <div key={p.name} className={`sig-card sig-${p.tone} ${active === p.name ? 'on' : ''}`} onClick={() => usePreset({ ...p, rules: rs })}>
                 <div className="row between"><b className="sig-title">{p.emoji} {p.name}</b>{rows && <span className="sig-count">{count(rs)}</span>}</div>
                 <div className="small">{p.what}</div>
                 <div className="small muted sig-why">💡 {p.why}</div>
-                {missing && <div className="small t-warn">Needs live data: open {p.needs === 'Movers' ? 'Market Movers' : mk === 'US' ? 'Smart Money' : 'Smart Money → Delivery'} once.</div>}
+                {missing && <div className="small t-warn">Some market figures are unavailable.</div>}
                 {active === p.name && <div className="small sig-next">👉 {p.next}</div>}
               </div>
             )
@@ -190,13 +193,13 @@ export default function Screener() {
 
       <div className="card" style={{ padding: 0 }}>
         <div className="row between" style={{ padding: '12px 14px' }}>
-          <b>{rows ? `${res.length} match${res.length === 1 ? '' : 'es'}` : 'Loading…'} <span className="small muted">of {base.length}{mk === 'IN' ? ` scanned ${univ === 'ALL' ? '' : univLabel(univ) + ' '}${fno ? 'F&O ' : ''}stocks` : ''}</span></b>
+          <b>{rows ? `${res.length} match${res.length === 1 ? '' : 'es'}` : 'Loading…'} <span className="small muted">of {base.length}{mk === 'IN' ? ` ${univ === 'ALL' ? '' : univLabel(univ) + ' '}${fno ? 'F&O ' : ''}stocks` : ''}</span></b>
           <select value={sort} onChange={(e) => setSort(e.target.value)} style={{ maxWidth: 190 }}>
             {fieldsFor(mk).filter((f) => f[3] !== 'bool').map(([k, l]) => <option key={k} value={k}>Sort: {l}</option>)}
           </select>
         </div>
-        {stale && <div className="small t-warn" style={{ padding: '0 14px 10px' }}>Most stocks were scanned before forensic and valuation fields existed. Run a new scan on Top Picks to fill them.</div>}
-        {rows && rows.length === 0 && <div className="empty">No scanned stocks yet. Run a scan on <a href="#/rankings">Top Picks</a> first.</div>}
+        {stale && <div className="small t-warn" style={{ padding: '0 14px 10px' }}>Some valuation and accounting metrics are unavailable.</div>}
+        {rows && !rows.length && <div className="empty">Company scores are not available yet.</div>}
         {res.slice(0, 200).map((r) => (
           <div key={r.symbol} className="rank-item" onClick={() => go(`stock/${r.symbol}`)}>
             <div className="ring-sm"><ScoreRing value={r.overall} size={44} /></div>
@@ -211,7 +214,7 @@ export default function Screener() {
         ))}
       </div>
       {res.length > 0 && <ExplainList symbols={res.map((r) => r.symbol)} title={`Screen: ${active}`} />}
-      <p className="disclaimer">Screens filter scanned stocks only. A match is a starting point for research, not a recommendation.</p>
+      <p className="disclaimer">Screens filter rated stocks only. A match is a starting point for research, not a recommendation.</p>
     </>
   )
 }

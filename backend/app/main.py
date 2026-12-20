@@ -22,7 +22,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import desktop_updates
+from . import desktop_updates, visibility
 from . import universe as universe_mod
 from . import access, accounts, ai, brokers, calendars, config, enrich, flows, portfolio, premarket, indices, logos, movers, scraper, service, store, technicals, universe, us
 
@@ -36,7 +36,8 @@ _CORS_ORIGINS = [x.strip() for x in os.getenv(
     f"http://localhost:{config.PORT},http://127.0.0.1:{config.PORT},http://localhost:5174,http://127.0.0.1:5174",
 ).split(",") if x.strip()]
 
-app = FastAPI(title="EquityLens", version="1.0.0")
+app = FastAPI(title="EquityLens", version="1.0.0", default_response_class=visibility.ResearchJSON,
+              openapi_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=2000)
 app.add_middleware(CORSMiddleware, allow_origins=_CORS_ORIGINS, allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["*"])
 
@@ -67,8 +68,27 @@ def _background_jobs():
     watch.start_background()          # watched funds: big deals by their house and new monthly portfolios, every 30 min
 
 
+@app.exception_handler(HTTPException)
+async def public_error(request: Request, exc: HTTPException):
+    detail = exc.detail
+    if isinstance(detail, str) and not request.url.path.startswith(visibility.PRIVATE + visibility.PERSONAL):
+        detail = visibility.error_message(detail)
+    return JSONResponse({"detail": detail}, exc.status_code, headers=exc.headers)
+
+
 @app.middleware("http")
 async def password_gate(request: Request, call_next):
+    token = visibility.request_path.set(request.url.path)
+    try:
+        response = await _authorize(request, call_next)
+        if request.url.path.startswith(visibility.PRIVATE):
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
+    finally:
+        visibility.request_path.reset(token)
+
+
+async def _authorize(request, call_next):
     """Accounts on (any account exists): every /api call needs a signed-in person, and members can't open the
     owner's private pages. Before that: EQL_PASSWORD, when set, guards every /api call (cloud)."""
     path = request.url.path
@@ -76,15 +96,17 @@ async def password_gate(request: Request, call_next):
         u = accounts.user_from_token(request.cookies.get(accounts.COOKIE))
         tok = accounts.set_current(u)
         try:
-            if not u and not access.is_open(path):
+            if not u and (not access.is_open(path) or path.startswith(visibility.PRIVATE)):
                 return JSONResponse({"detail": "Please sign in", "login": True, "accounts": True}, status_code=401)
-            if u and not accounts.is_owner(u) and path.startswith(accounts.OWNER_ONLY):
+            if u and not accounts.is_owner(u) and path.startswith(accounts.OWNER_ONLY + visibility.PRIVATE):
                 return JSONResponse({"detail": "Only the owner of this EquityLens can open this."}, status_code=403)
             return await call_next(request)
         finally:
             accounts._current.reset(tok)
     if access.password() and not access.is_open(path) and not access.check(request.cookies.get(access.COOKIE)):
         return JSONResponse({"detail": "Please sign in", "login": True}, status_code=401)
+    if path.startswith(visibility.PRIVATE):
+        return JSONResponse({"detail": "Owner sign-in required."}, status_code=403)
     return await call_next(request)
 
 
@@ -331,7 +353,7 @@ async def desktop_drain(request: Request, call_next):
     with desktop_updates.admit() as allowed:
         if allowed:
             return await call_next(request)
-    return JSONResponse({"detail": "Finishing scans for the EquityLens update."}, 503,
+    return JSONResponse({"detail": "Preparing the EquityLens update."}, 503,
                         headers={"Retry-After": "5"})
 
 
@@ -370,7 +392,7 @@ def desktop_update_apply(request: Request):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "desktop_version": desktop_updates.current(), "ui": ui_build(), "cached_companies": store.count_companies(), "scan": service.scan_status()}
+    return {"ok": True, "desktop_version": desktop_updates.current(), "ui": ui_build()}
 
 
 @app.get("/api/search")
@@ -488,11 +510,11 @@ def _sse(gen):
     def wrap():
         try:
             for ev in gen:
-                yield f"data: {json.dumps(ev, default=str)}\n\n"
+                yield f"data: {json.dumps(visibility.public_data(ev), default=str)}\n\n"
         except ai.AIError as e:
-            yield f"data: {json.dumps({'type': 'error', 'error': str(e)})}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'error': visibility.error_message(e)})}\n\n"
         except Exception as e:  # noqa: BLE001
-            yield f"data: {json.dumps({'type': 'error', 'error': str(e)[:200]})}\n\n"
+            yield f"data: {json.dumps({'type': 'error', 'error': visibility.error_message(e)[:200]})}\n\n"
     return StreamingResponse(wrap(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -658,7 +680,7 @@ def automation_run(task: str):
 
 @app.get("/api/automation/running")
 def automation_running():
-    """Small answer for the top-bar indicator and the Home card (every signed-in user)."""
+    """Compact progress for authenticated owner diagnostics."""
     from . import automation
     st = automation.status_cached()
     return {"overall": st["overall"], "mode": st["mode"],
@@ -772,7 +794,7 @@ async def term_stream(symbol: str, request: Request, frame: str = "5m", nse: boo
                 payload["candles"] = await asyncio.to_thread(terminal.candles, symbol, frame)
             except Exception as e:  # noqa: BLE001
                 payload["error"] = str(e)[:160]
-            yield f"data: {json.dumps(payload, default=str)}\n\n"
+            yield f"data: {json.dumps(visibility.public_data(payload), default=str)}\n\n"
             await asyncio.sleep(3)
 
     return StreamingResponse(gen(), media_type="text/event-stream",
@@ -1099,12 +1121,14 @@ def ai_debate(symbol: str, refresh: bool = False):
 @app.post("/api/ai/doc/{symbol}")
 def ai_doc(symbol: str, body: dict = Body(...)):
     url = body.get("url") or ""
-    if not url.startswith("http"):
+    if not body.get("document_id") and not url.startswith("http"):
         raise HTTPException(400, "Missing document link.")
     rep, _ = _report_and_tech(symbol)
     allowed = {it.get("url") for g in rep["company"].get("documents", []) for it in g["items"]} | {
         l["url"] for g in rep["company"].get("documents", []) for it in g["items"] for l in it.get("links", [])}
-    if url not in allowed:
+    if body.get("document_id"):
+        url = next((u for u in allowed if u and visibility.document_id(u) == body["document_id"]), "")
+    if not url or url not in allowed:
         raise HTTPException(400, "Only this stock's own report links can be read.")
     try:
         return _ai(ai.read_document, rep, url, body.get("title", ""))
@@ -1128,7 +1152,7 @@ def ai_picks(body: dict = Body(...)):
     rows = {r["symbol"]: r for r in store.all_rankings()}
     picked = [rows[s] for s in syms if s in rows]
     if not picked:
-        raise HTTPException(400, "No scanned stocks to explain. Run a scan first.")
+        raise HTTPException(400, "Company scores are not available yet.")
     return _ai(ai.explain_picks, picked, body.get("title") or "Top Picks")
 
 
@@ -1170,11 +1194,8 @@ def patterns_get(market: str = "IN", universe: str = ""):
     if not hit:
         movers.get(mk)        # starts the price refresh when it is allowed and due; patterns are built with it
         st = movers.STATE.get(mk, {})
-        from . import automation
-        ov = automation.status_cached()
-        job = next((t for t in ov["tasks"] if t["id"] == f"prices_{mk.lower()}"), {})
         return {"market": mk, "rows": [], "record": None, "updated": None,
-                "scans": {"running": ov["overall"]["names"], "queued": job.get("queued", False), "mode": ov["mode"]}, "names": patterns.NAMES, "rules": patterns.RULES,
+                "names": patterns.NAMES, "rules": patterns.RULES,
                 "candles": {k: {"name": v[0], "dir": v[1], "rule": v[2]} for k, v in patterns.CANDLES.items()}, "cfg": patterns.CFG,
                 "status": {"running": st.get("running", False), "done": st.get("done"), "total": st.get("total")}}
     d = hit[1]
@@ -1615,7 +1636,8 @@ def portfolio_score(market: str = "IN"):
     syms = (x["summary"] or {}).get("unscored") or []
     if not syms:
         return {"started": False, "message": "Every holding is already scored"}
-    return {"started": True, "count": len(syms), "scan": service.start_scan(market=market.upper(), symbols=syms)}
+    from . import automation
+    return {"started": automation.score_holdings(market.upper(), syms)}
 
 
 @app.post("/api/ai/portfolio")
@@ -1655,7 +1677,7 @@ from . import fno_scanner
 
 @app.get("/api/fno-scanner/status")
 def fno_scan_status():
-    return fno_scanner.status()
+    return {"result": fno_scanner.status()["result"]}
 
 
 @app.post("/api/fno-scanner/scan")
@@ -1686,7 +1708,7 @@ def rankings(sort: str = "overall", verdict: Optional[str] = None, min_mcap: flo
         rows = [r for r in rows if ql in (r.get("symbol") or "").lower() or ql in (r.get("name") or "").lower()
                 or ql in (r.get("sector") or "").lower()]
     rows.sort(key=lambda r: (r.get(sort) is None, -(r.get(sort) or 0)))
-    return {"rows": rows, "count": len(rows), "scan": service.scan_status(market)}
+    return {"rows": rows, "count": len(rows), "updated": max((r.get("updated_at") or 0 for r in rows), default=None)}
 
 
 @app.post("/api/scan/start")
@@ -1743,6 +1765,8 @@ if (config.STATIC_DIR / "index.html").exists():
         """Built files have a content hash in their name, so a name never changes meaning:
         let the browser keep them for a year instead of asking the laptop again on every open."""
         async def get_response(self, path, scope):
+            if path.lower().startswith("ownerdiagnostics-") and not accounts.is_owner(accounts.current()):
+                return Response(status_code=403, headers={"Cache-Control": "private, no-store"})
             res = await super().get_response(path, scope)
             if res.status_code == 200:
                 res.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -1752,8 +1776,11 @@ if (config.STATIC_DIR / "index.html").exists():
 
     @app.get("/{path:path}")
     def spa(path: str):
-        f = config.STATIC_DIR / path
-        if path and f.is_file():
+        f = (config.STATIC_DIR / path).resolve()
+        if path and f.is_relative_to(config.STATIC_DIR.resolve()) and f.is_file() and not f.name.startswith("OwnerDiagnostics-"):
+            if f.name.lower() in ("guide.mp4", "guide_poster.jpg"):
+                _owner()
+                return FileResponse(f, headers={"Cache-Control": "private, no-store"})
             return FileResponse(f)
         # never let the app window keep an old index.html: it would keep loading an old build
         return FileResponse(config.STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})

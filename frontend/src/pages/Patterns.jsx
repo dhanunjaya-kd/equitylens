@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useMemo, useState } from 'react'
 import { FnoBadge, Logo, UniverseChips, UsUniverseChips, useFno, useUniv, useUsUniv } from '../components/ui'
 import { api, getMarket, go, num, ok, signed, ticker } from '../util'
@@ -164,12 +165,10 @@ export default function Patterns() {
   const [confOnly, setConfOnly] = useState(false)
   const [open, setOpen] = useState({})
   const [limit, setLimit] = useState(30)
-  const [wait, setWait] = useState(false)
   const which = mk === 'IN' ? (fno ? 'ALL' : univ) : uu
   const load = () => api(`/api/patterns?market=${mk}&universe=${which}`).then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
   useEffect(() => { setD(null); load() }, [mk, which])
-  // keep checking while prices load, or while waiting for a queued load to start
-  useEffect(() => { if (!d || !(d.status?.running || (!d.updated && (d.scans?.queued || wait)))) return undefined; const t = setTimeout(load, 8000); return () => clearTimeout(t) }, [d, wait]) // eslint-disable-line react-hooks/exhaustive-deps
+  useRefresh(load)
   useEffect(() => setLimit(30), [tab, view, tf, dir, type, sort, confOnly, which])
 
   const rows = useMemo(() => (d?.rows || []).filter((r) => !(fno && mk === 'IN') || r.fno), [d, fno, mk])
@@ -214,7 +213,6 @@ export default function Patterns() {
             <h2 style={{ margin: '2px 0' }}>📐 Chart patterns</h2>
             <div className="small muted">{list} · found on each stock's real daily and weekly candles by written rules · nothing is drawn unless every rule passes</div>
           </div>
-          {d?.status?.running && <div className="small">Loading prices {d.status.done}/{d.status.total}…</div>}
         </div>
         <div style={{ marginTop: 10 }}>{mk === 'IN' ? <UniverseChips fnoChip /> : <UsUniverseChips />}</div>
         <div className="tabs" style={{ marginTop: 10 }}>
@@ -225,17 +223,7 @@ export default function Patterns() {
       {!d && !err && <div className="card empty">Loading patterns…</div>}
       {d && !d.updated && (
         <div className="card empty">
-          <div>Chart patterns are found while the app loads {mk === 'US' ? 'US' : 'India'} prices (5 years per stock). They appear here when that finishes.</div>
-          {d.status?.running ? (
-            <>
-              <div style={{ marginTop: 8 }}><b>Loading prices: {d.status.done} of {d.status.total}</b></div>
-              <div className="progress" style={{ maxWidth: 420, margin: '8px auto' }}><div style={{ width: `${d.status.total ? (d.status.done / d.status.total) * 100 : 0}%` }} /></div>
-            </>
-          ) : (
-            <>
-              {!d.scans?.queued && <button className="btn primary" style={{ marginTop: 10 }} onClick={async () => { await api(`/api/automation/run/prices_${mk.toLowerCase()}`, { method: 'POST' }).catch(() => {}); setWait(true); load() }}>Load {mk === 'US' ? 'US' : 'India'} prices now</button>}
-            </>
-          )}
+          No chart patterns are available for this market yet.
         </div>
       )}
 

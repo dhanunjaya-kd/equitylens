@@ -103,7 +103,7 @@ export default function FundLeaders({ category: initial = '' }) {
             {d.bench ? <> <b>Beat index</b>: share of rolling 3-year stretches in the fund's history that it beat the {d.bench}.</> : ' No NSE index is matched to this category, so "beat index" is empty.'}
             {' '}Click a column to sort. Tick up to four funds to compare them side by side.
           </Why>
-          <div className="small muted src-note" style={{ marginTop: 4 }}>AMFI NAVs (mfapi.in), NSE Total Return Indices, AMFI expense ratios · built {d.built}</div>
+          <div className="small muted">Updated {d.built}</div>
         </div>
       )}
       <p className="disclaimer">Past returns do not guarantee future returns. Research aid, not investment advice.</p>

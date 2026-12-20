@@ -75,7 +75,7 @@ export default function AppUpdates() {
         </div>
         <div className="small muted" style={{ marginTop: 8 }}>
           EquityLens also checks by itself when it starts and every hour. When a new version is out, a ⬆ Update icon appears in the top bar.
-          Updating takes a few seconds: a running scan pauses and carries on by itself, and your data, settings and watchlists stay.
+          Updating takes a few seconds: your data, settings and watchlists stay.
         </div>
         {msg && <div className="small" style={{ color: 'var(--bad)', marginTop: 6 }}>{msg}</div>}
       </>}

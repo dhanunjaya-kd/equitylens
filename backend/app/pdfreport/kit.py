@@ -425,12 +425,12 @@ def disclaimer_page(kind_extra):
     paras = [
         ("Not investment advice", "This report is produced by EquityLens, a research tool, for information and education only. It is not an offer, solicitation or recommendation to buy, sell or hold any security, mutual fund unit or other financial product. Labels such as “Enter”, “Attractive” or “High quality” describe the output of fixed, published rules; they are not personal advice."),
         ("Not SEBI-registered", "EquityLens and the person who generated this report are not registered with the Securities and Exchange Board of India (SEBI) as an Investment Adviser or a Research Analyst. Before acting, consult a SEBI-registered Investment Adviser who can consider your goals, income, tax position and risk tolerance."),
-        ("Data", "All figures come from the third-party sources listed in this report (exchanges, AMFI, fund houses, index providers and financial-data websites) as they stood on the date shown. EquityLens computes ratios, returns and scores from that data without changing it, but the sources may contain errors, delays or later revisions. No figure is estimated or filled in; where data was missing, the report says so."),
+        ("Data", "Figures reflect the dates shown and may be delayed, incomplete or revised. EquityLens calculates ratios, returns and scores from the available information. Check the dates and assumptions before using the results."),
         ("Models and back-tests", "Valuations, scenarios, likely-range bands and rule track records are models built on past data and stated assumptions. They are not forecasts or promises. Back-tested results do not include every real-world cost and may not repeat."),
         ("Past performance", "Past performance does not guarantee future results. Prices of securities and mutual fund units can go down as well as up, and you may get back less than you invested."),
     ] + kind_extra + [
         ("No liability", "EquityLens accepts no liability for any loss arising from the use of this report. You are solely responsible for your investment decisions."),
-        ("Complaints and help", "For complaints against a registered intermediary, use SEBI SCORES (scores.sebi.gov.in). For investor education, see investor.sebi.gov.in and amfiindia.com."),
+        ("Complaints and help", "For complaints against a registered intermediary, use SEBI SCORES (scores.sebi.gov.in). For investor education, see investor.sebi.gov.in."),
     ]
     out = [SectionHead("!", "Important disclaimer", "Please read before using anything in this report."), Spacer(1, 3 * mm)]
     for t, x in paras:

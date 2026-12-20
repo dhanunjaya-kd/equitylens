@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useMemo, useState } from 'react'
 import { Area, AreaChart, CartesianGrid, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { FnoBadge, Logo, ScoreRing } from '../components/ui'
@@ -136,19 +137,18 @@ export default function Portfolio() {
   const q = new URLSearchParams((window.location.hash.split('?')[1]) || '')
   const [tab, setTab] = useState(q.get('tab') === 'watch' ? 'watch' : 'holdings')
   const [b, setB] = useState(null), [keys, setKeys] = useState(null), [x, setX] = useState(null), [ai, setAi] = useState(null), [aiBusy, setAiBusy] = useState(false), [aiErr, setAiErr] = useState(null)
-  const [scan, setScan] = useState(null), [syncing, setSyncing] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const [note, setNote] = useState(q.get('connected') ? { ok: `Connected to ${q.get('connected')} — holdings imported.` } : q.get('error') ? { err: q.get('error') } : null)
   const load = () => { api('/api/brokers').then((r) => { setB(r.brokers); setKeys(r.keys) }).catch(() => setB([])); api(`/api/portfolio?market=${mk}`).then(setX).catch(() => setX({ rows: [] })) }
   useEffect(load, [mk])
+  useRefresh(() => api(`/api/portfolio?market=${mk}`).then(setX).catch(() => {}))
   useEffect(() => {
-    if (!scan?.running) return
-    const t = setInterval(async () => { const s = await api('/api/scan/status').catch(() => null); if (s) { setScan(s); if (!s.running) load() } }, 3000)
-    return () => clearInterval(t)
-  }, [scan?.running])
+    if (tab !== 'holdings' || !x?.summary?.unscored?.length) return
+    api(`/api/portfolio/score?market=${mk}`, { method: 'POST' }).catch(() => {})
+  }, [mk, tab, x])
   const mine = (b || []).filter((k) => k.market === mk)
   const file = (b || []).find((k) => k.id === 'file')
   const syncAll = async () => { setSyncing(true); for (const k of mine.filter((k) => k.connected)) { try { await api(`/api/brokers/${k.id}/sync`, { method: 'POST' }) } catch { /* shown on the card */ } } setSyncing(false); load() }
-  const scoreAll = async () => { const r = await api(`/api/portfolio/score?market=${mk}`, { method: 'POST' }); if (r.scan) setScan(r.scan) }
   const review = async () => { setAiBusy(true); setAiErr(null); try { setAi(await api(`/api/ai/portfolio?market=${mk}`, { method: 'POST' })) } catch (e) { setAiErr(e.message) } finally { setAiBusy(false) } }
   const s = x?.summary
 
@@ -202,13 +202,7 @@ export default function Portfolio() {
             )}
             {s && (
               <>
-                {s.unscored.length > 0 && (
-                  <div className="card univ-note small">
-                    <div><b>{s.unscored.length} holding{s.unscored.length > 1 ? 's are' : ' is'} not scored yet</b> — scoring reads each company's 10-year financials (about 5 seconds each).</div>
-                    {scan?.running ? <div>Scoring {scan.current || '…'} · {scan.done}/{scan.total}<div className="progress"><div style={{ width: `${scan.total ? (scan.done / scan.total) * 100 : 0}%` }} /></div></div>
-                      : <button className="btn small primary" onClick={scoreAll}>Score my holdings</button>}
-                  </div>
-                )}
+                {s.unscored.length > 0 && <div className="card univ-note small">Scores unavailable for {s.unscored.length} holdings. These holdings are excluded from the portfolio score.</div>}
                 {(s.benchmark || s.drift?.length > 0) && (
                   <div className="pgrid">
                     {s.benchmark && (

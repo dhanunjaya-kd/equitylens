@@ -161,7 +161,8 @@ def test_scan_stops_on_the_same_failure_and_records_why():
     assert len(calls) == service.FAIL_STREAK                        # stopped, not 40 failures
     st = service.scan_status("US")
     assert "Settings → US data (SEC)" in st["last"]["stopped"]
-    assert store.get_company("SCANDONE::US")[1]["stopped"]           # no automatic retry until the next close
+    assert store.get_company("SCANRETRY::US")[1]["why"]
+    assert not store.get_company("SCANDONE::US")
     assert not st["running"]
 
 

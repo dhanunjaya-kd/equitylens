@@ -105,7 +105,7 @@ export default function DesktopUpdate() {
         </>}
         <div className="small muted" style={{ margin: '8px 0' }}>
           EquityLens restarts with the new version in a few seconds{status.packages ? ' (new Python packages install first, 1–3 minutes)' : ''}.
-          {status.busy ? ' The scan that is running pauses and carries on by itself after the restart.' : ''} Your data, settings and watchlists stay as they are.
+          Your data, settings and watchlists stay as they are.
         </div>
         <button className="btn primary small" type="button" onClick={apply}>Update &amp; restart</button>
         {error && <div className="small" role="alert" style={{ color: 'var(--bad)', marginTop: 6 }}>{error}</div>}

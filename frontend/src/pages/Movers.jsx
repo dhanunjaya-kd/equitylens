@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRefresh } from '../refresh'
+import { useEffect, useMemo, useState } from 'react'
 import { ScanBadges } from './Scanners'
 import { Badge, FnoBadge, FnoToggle, Logo, UniverseChips, UsUniverseChips, useFno, useUniv, useUsUniv } from '../components/ui'
 import { ago, api, cr, getMarket, go, isDesktop, num, ok, pct, rs, signed, ticker, watchlist } from '../util'
@@ -76,17 +77,12 @@ export default function Movers() {
   const [showF, setShowF] = useState(false)
   const [f, setF] = useState({ minPrice: '', maxPrice: '', minTurn: '', minCap: '', minScore: '', watch: false, above200: false })
   const [ai, setAi] = useState(null), [aiBusy, setAiBusy] = useState(false), [aiErr, setAiErr] = useState(null)
-  const poll = useRef()
 
   const [univ] = useUniv()
   const [uu] = useUsUniv()
-  const load = () => api(`/api/movers?market=${mk}&tf=${tf}&universe=${mk === 'IN' ? univ : uu}`).then(setD).catch(() => setD({ rows: [], status: {} }))
+  const load = () => api(`/api/movers?market=${mk}&tf=${tf}&universe=${mk === 'IN' ? univ : uu}`).then(setD).catch(() => setD((old) => old || { rows: [] }))
   useEffect(() => { load(); setAi(null) }, [tf, mk, univ, uu])
-  useEffect(() => {
-    clearInterval(poll.current)
-    if (d?.status?.running) poll.current = setInterval(load, 4000)
-    return () => clearInterval(poll.current)
-  }, [d?.status?.running])
+  useRefresh(load)
 
   const watchSet = useMemo(() => new Set(watchlist.all().map((w) => w.symbol)), [])
   const [fno] = useFno()
@@ -95,13 +91,12 @@ export default function Movers() {
     return rows.filter((x) => (!sector || x.sector === sector)
       && (f.minPrice === '' || x.price >= +f.minPrice) && (f.maxPrice === '' || x.price <= +f.maxPrice)
       && (f.minTurn === '' || (x.turnover?.[tf] || 0) >= +f.minTurn)
-      && (f.minCap === '' || (x.fund?.market_cap || x.mcap_nasdaq || 0) >= +f.minCap)
+      && (f.minCap === '' || (x.fund?.market_cap || x.listed_cap || 0) >= +f.minCap)
       && (f.minScore === '' || (x.fund?.overall || 0) >= +f.minScore)
       && (!f.watch || watchSet.has(x.symbol)) && (!f.above200 || x.above200) && (!fno || x.fno))
   }, [d, sector, f, tf, fno])
   const items = useMemo(() => build(list, filtered, tf).slice(0, 50), [list, filtered, tf])
   const counts = useMemo(() => Object.fromEntries(LISTS.map(([k]) => [k, build(k, filtered, tf).length])), [filtered, tf])
-  const st = d?.status || {}
   const mood = d?.mood
   const activeF = Object.entries(f).filter(([, v]) => v !== '' && v !== false).length + (sector ? 1 : 0)
   const money = mk === 'US' ? '$ M' : '₹ Cr'
@@ -126,29 +121,20 @@ export default function Movers() {
         <div className="row between wrapflex">
           <div><h3 style={{ margin: 0 }}>{mk === 'US' ? '🇺🇸' : '🇮🇳'} Market Movers <button className="btn small" style={{ marginLeft: 8, verticalAlign: 'middle' }} onClick={() => go('heatmap')}>🗺️ Heatmap</button><button className="btn small" style={{ marginLeft: 6, verticalAlign: 'middle' }} onClick={() => go('news')}>📰 News</button><button className="btn small" style={{ marginLeft: 6, verticalAlign: 'middle' }} onClick={() => go('ipo')}>🚀 IPOs</button><button className="btn small" style={{ marginLeft: 6, verticalAlign: 'middle' }} onClick={() => go('terminal')}>📈 Terminal</button></h3>
             <div className="small muted">{mk === 'US' ? ({ SP500: 'S&P 500', NDX: 'Nasdaq-100', ALL: 'All US stocks' }[d?.universe] || 'S&P 500') : (univ === 'ALL' && d?.universe === 'ALL' ? 'All NSE stocks' : univ === 'ALL' ? 'NIFTY 500' : univ.replace('N', 'NIFTY '))} · {d?.rows?.length || 0} stocks · {d?.session ? <>{d.live ? <b style={{ color: 'var(--good)' }}>● Live session </b> : 'Session '}{new Date(d.session + 'T12:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })} · </> : null}{d?.updated ? `updated ${ago(d.updated)}` : 'loading…'}</div></div>
-          <button className="btn small" disabled={st.running} onClick={async () => { await api(`/api/movers/refresh?market=${mk}`, { method: 'POST' }); load() }}>{st.running ? 'Refreshing…' : '↻ Refresh'}</button>
         </div>
         {mk === 'IN' && <div style={{ marginTop: 10 }}><UniverseChips /></div>}
         {mk === 'US' && <div style={{ marginTop: 10 }}><UsUniverseChips /></div>}
         {mk === 'US' && d?.snapshot && (
           <div className="univ-note small">
-            {num(d.count, 0)} stocks: {num(d.count - d.snapshot.snapshot, 0)} with daily history (S&P 500, Nasdaq-100 and every stock with a market cap of ${num(d.us_min_cap ?? 300, 0)} M or more) and {num(d.snapshot.snapshot, 0)} smaller ones from Nasdaq's daily snapshot{d.snapshot.updated ? ` (${ago(d.snapshot.updated)})` : ''}. The snapshot has the day's move, volume and market cap only, so for those smaller stocks{tf === '1D' ? ' 52-week, volume-shock and buyer/seller lists stay empty' : ` there is no ${tf} move`}.
-            {(d.snapshot.sources || []).filter((x) => !x.ok).map((x) => <div key={x.exchange} style={{ color: 'var(--bad)' }}>{x.exchange}: could not load ({x.error})</div>)}
+            {num(d.count, 0)} stocks: {num(d.count - d.snapshot.snapshot, 0)} with daily history (S&P 500, Nasdaq-100 and every stock with a market cap of ${num(d.us_min_cap ?? 300, 0)} M or more) and {num(d.snapshot.snapshot, 0)} smaller ones with daily figures only{d.snapshot.updated ? ` (${ago(d.snapshot.updated)})` : ''}. The snapshot has the day's move, volume and market cap only, so for those smaller stocks{tf === '1D' ? ' 52-week, volume-shock and buyer/seller lists stay empty' : ` there is no ${tf} move`}.
           </div>
         )}
-        {mk === 'IN' && univ === 'ALL' && d && d.universe !== 'ALL' && !st.running && (
-          <div className="univ-note small">
-            Prices are loaded for the NIFTY 500 only. <b>Load every NSE stock</b> (~2,000 companies, runs in the background for about 10–15 minutes; after that it refreshes on its own).
-            <button className="btn small primary" onClick={async () => { await api(`/api/movers/refresh?market=IN&universe=ALL`, { method: 'POST' }); load() }}>Load all NSE stocks</button>
-          </div>
-        )}
-        {st.running && <><div className="small" style={{ marginTop: 8 }}>Loading prices {st.done}/{st.total}…</div><div className="progress"><div style={{ width: `${st.total ? (st.done / st.total) * 100 : 0}%` }} /></div></>}
         <div className="row" style={{ gap: 6, marginTop: 12 }}>
           {TFS.map((t) => <button key={t} className={`tab ${tf === t ? 'on' : ''}`} style={{ flex: 1 }} onClick={() => setTf(t)}>{t}</button>)}
         </div>
       </div>
 
-      {(!d || (!d.rows.length && st.running)) && <div className="card empty">Fetching prices for the whole index. The first load takes 1–3 minutes, after that it's instant.</div>}
+      {(!d || !d.rows.length) && <div className="card empty">{d ? 'No prices available for this list yet.' : 'Loading prices…'}</div>}
 
       {d?.rows?.length > 0 && (
         <div className="movers-grid">
@@ -219,13 +205,13 @@ export default function Movers() {
                   <label className="chk"><input type="checkbox" checked={f.above200} onChange={(e) => setF({ ...f, above200: e.target.checked })} /> Only above 200-day average</label>
                   <label className="chk"><input type="checkbox" checked={f.watch} onChange={(e) => setF({ ...f, watch: e.target.checked })} /> Only my watchlist</label>
                   <button className="btn small" onClick={() => { setF({ minPrice: '', maxPrice: '', minTurn: '', minCap: '', minScore: '', watch: false, above200: false }); setSector('') }}>Clear all</button>
-                  <div className="small muted" style={{ gridColumn: '1 / -1' }}>Market cap and score filters use stocks you've scanned in Top Picks ({d.scanned} so far).</div>
+                  <div className="small muted" style={{ gridColumn: '1 / -1' }}>Market cap and score filters use companies with scores ({d.scanned} so far).</div>
                 </div>
               )}
             </div>
 
             <div className="card" style={{ padding: 0 }}>
-              {(list === 'quality' || list === 'hype') && d.scanned === 0 && <div className="empty">This list combines price moves with fundamentals.<br />Run a scan in <a href="#/rankings">Top Picks</a> first.</div>}
+              {(list === 'quality' || list === 'hype') && !d.scanned && <div className="empty">Company scores are not available yet.</div>}
               {items.length === 0 && !(list === 'quality' || list === 'hype') && <div className="empty">No stocks match {TF_WORD[tf]} with these filters.</div>}
               {items.map((x, i) => {
                 const rv = x.ret[tf]
@@ -248,7 +234,7 @@ export default function Movers() {
                 )
               })}
             </div>
-            <p className="disclaimer"><span className="src-note">Prices from Yahoo Finance. </span>Prices refresh after every market close and every 15 minutes while the market is open. "Top buyers/sellers" measure volume pressure from daily data, not live order flow.</p>
+            <p className="disclaimer">Check the session date above. Prices may be delayed. "Top buyers/sellers" measure volume pressure from daily data, not live order flow.</p>
           </div>
         </div>
       )}

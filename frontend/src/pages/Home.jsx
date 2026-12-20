@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useState } from 'react'
 import { Logo, SearchBox, ScoreRing } from '../components/ui'
 import { api, flag, getMarket, go, isDesktop, pct, recent, ticker, watchlist, signed, num, ok } from '../util'
@@ -102,7 +103,7 @@ function TodayStrip({ mk, d, moves, at }) {
             {[['Asset managers', bm.asset_mgr], ['Hedge funds', bm.lev_funds]].map(([k, g]) => (
               <div key={k} className="row between mv"><span>{k}</span><b style={{ color: tone(g.net_pct) }}>{signed(g.net_pct, 1, '%')}{ok(g.change) ? <small className="muted"> ({signed(g.change, 1, '')} wk)</small> : null}</b></div>
             ))}
-            <Sub>Net long as % of open interest (CFTC, weekly)</Sub>
+            <Sub>Net long as % of open interest (weekly)</Sub>
           </TodayTile>
         )}
         {up.length > 0 && (
@@ -127,7 +128,7 @@ function TodayStrip({ mk, d, moves, at }) {
               <div className="row between mv"><span className="ellip">{sec.worst.sector}</span><b style={{ color: tone(sec.worst.ret) }}>{signed(sec.worst.ret, 1, '%')}</b></div>
               <Sub>Top &amp; lagging sectors across {sec.count} groups</Sub>
             </>
-          ) : <Sub>Open Heatmap or Movers to refresh sector pulse</Sub>}
+          ) : <Sub>Sector figures are not available yet</Sub>}
         </TodayTile>
       </div>
     </div>
@@ -141,7 +142,9 @@ export default function Home() {
   const [at, setAt] = useState(null)
   const mk = getMarket()
   const desk = isDesktop()
-  useEffect(() => { api(`/api/rankings?sort=overall&market=${mk}`).then((d) => setTop((d.rows || []).slice(0, 5))).catch(() => {}) }, [mk])
+  const loadTop = () => api(`/api/rankings?sort=overall&market=${mk}`).then((d) => setTop((d.rows || []).slice(0, 5))).catch(() => {})
+  useEffect(() => { loadTop() }, [mk])
+  useRefresh(loadTop)
   useEffect(() => {
     const syms = watchlist.all().map((w) => w.symbol).filter((s) => (mk === 'US' ? s.startsWith('US:') : !s.startsWith('US:')))
     const load = () => {
@@ -183,7 +186,7 @@ export default function Home() {
       <div className="card guide-cta" onClick={() => go('guide')}>
         <span style={{ fontSize: 30 }}>📘</span>
         <div className="grow"><b>New to stocks? Learn to read a company in 10 minutes</b>
-          <div className="small muted">11 simple steps, a 10-question checklist, a glossary and a walkthrough video.</div></div>
+          <div className="small muted">11 steps, a 10-question checklist and a glossary. Open a sample report as you go.</div></div>
         <span className="btn small primary">Start →</span>
       </div>
 
@@ -223,7 +226,7 @@ export default function Home() {
         </div>
         {top.length === 0 ? (
           <div className="muted small" style={{ padding: '6px 14px 14px' }}>
-            No scan yet. Open <a href="#/rankings">Top Picks</a> and run a scan to rank the whole {mk === 'US' ? 'S&P 500' : 'NIFTY 500'}.
+            Rankings are not available yet. You can still search for a company.
           </div>
         ) : top.map((r, i) => (
           <div key={r.symbol} className="rank-item" onClick={() => go(`stock/${r.symbol}`)}>

@@ -24,7 +24,7 @@ import IndexStrip from './components/IndexStrip'
 import BreakingBar from './components/BreakingBar'
 import { Gate } from './components/Access'
 import DesktopUpdate from './components/DesktopUpdate'
-import { ScanIndicator } from './components/Automation'
+import { ActivePage } from './refresh'
 import OfflineBar, { PageGuard } from './components/OfflineBar'
 
 const Home = lazy(() => import('./pages/Home'))
@@ -160,12 +160,10 @@ function App() {
           {!desk && <MarketToggle market={market} onChange={changeMarket} />}
           {route.page !== 'home' || desk ? <div className="grow"><SearchBox key={market} shortcut={desk} /></div> : <div className="grow" />}
           <DesktopUpdate />
-          {!desk && <ScanIndicator />}
           {!desk && <button className="theme-btn" title="Light / dark theme" onClick={flipTheme}>{theme === 'dark' ? '☀️' : '🌙'}</button>}
           {!desk && me() && <button className="avatar-btn" title="My account" aria-label="My account" onClick={() => go('account')}>{(me().name || me().email || '?').slice(0, 1).toUpperCase()}</button>}
           {!desk && <button className="star" title="Settings" onClick={() => go('settings')}>⚙️</button>}
           {desk && <div className="small muted" style={{ whiteSpace: 'nowrap' }}>{market === 'US' ? '🇺🇸 US market · $' : '🇮🇳 Indian market · ₹'}</div>}
-          {desk && <ScanIndicator />}
           {desk && <TopActions page={route.page} theme={theme} onTheme={flipTheme} />}
         </div>
       </header>
@@ -175,7 +173,7 @@ function App() {
         {route.page !== 'settings' && <IndexStrip market={route.page === 'stock' ? (isUS(route.symbol) ? 'US' : 'IN') : market} />}
         {alive.map((p) => (
           <div key={p.key} className="page-slot" style={p.key === routeKey(route) ? undefined : { display: 'none' }}>
-            <PageGuard><Suspense fallback={<Loading text="Loading page…" />}>{renderPage(p.route)}</Suspense></PageGuard>
+            <ActivePage.Provider value={p.key === routeKey(route)}><PageGuard><Suspense fallback={<Loading text="Loading page…" />}>{renderPage(p.route)}</Suspense></PageGuard></ActivePage.Provider>
           </div>
         ))}
       </main>

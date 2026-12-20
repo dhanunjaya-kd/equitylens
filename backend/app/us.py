@@ -479,7 +479,7 @@ def build_company(ticker: str, price: Optional[float], hi52: Optional[float], lo
     dps = row(DPS, conv=lambda v: round(v * k, 4))
     adr_shares = None
     if foreign:
-        # per-share figures on the basis of the US-traded share: Nasdaq market cap ÷ US price = traded-share count
+        # per-share figures on the basis of the US-traded share: market cap ÷ US price = traded-share count
         adr_shares = nasdaq_cap * 1e6 / price if nasdaq_cap and price else None
         eps = [round(n * 1e6 / adr_shares, 2) if n is not None and adr_shares else None for n in ni]
         dps = [None] * len(years)
@@ -614,10 +614,10 @@ def build_company(ticker: str, price: Optional[float], hi52: Optional[float], lo
     about = (f"{subs.get('name') or info['name']} is a US-listed company ({exch}) in "
              f"{(subs.get('sicDescription') or 'its industry').lower()}."
              + (f" Its fiscal year ends in {dt.date(2000, int(fye[:2]), 1).strftime('%B')}." if len(fye) == 4 and fye[:2].isdigit() else "")
-             + (f" Financials are from its SEC filings ({form} annual reports"
-                + (", IFRS" if F.ns == "ifrs-full" else "") + ")." if foreign else " Financials are from its SEC filings (10-K and 10-Q).")
-             + (f" It reports in {F.cur}; amounts are shown in US$ converted at 1 {F.cur} = ${k:.6g} ({fx.get('source')}, {fx.get('date')}) for every year, so growth rates stay in {F.cur} terms." if F.cur != "USD" else "")
-             + (" Per-share figures are per US-traded share (Nasdaq market cap ÷ US price)." if foreign and adr_shares else
+             + (f" Financial statements include annual filings ({form} annual reports"
+                + (", IFRS" if F.ns == "ifrs-full" else "") + ")." if foreign else " Reports include annual (10-K) and quarterly (10-Q) filings.")
+             + (f" It reports in {F.cur}; amounts are shown in US$ converted at 1 {F.cur} = ${k:.6g} ({fx.get('date')}) for every year, so growth rates stay in {F.cur} terms." if F.cur != "USD" else "")
+             + (" Per-share figures are per US-traded share (market cap ÷ US price)." if foreign and adr_shares else
                 " Per-share figures, P/E and market cap are not shown: the US-traded share's market cap is not available yet." if foreign else ""))
 
     return {
@@ -626,7 +626,7 @@ def build_company(ticker: str, price: Optional[float], hi52: Optional[float], lo
         "currency": {"code": "USD", "symbol": "$", "unit": "M"},
         "reporting": {"currency": F.cur, "standard": "IFRS" if F.ns == "ifrs-full" else "US GAAP", "form": form,
                       "fx": fx if F.cur != "USD" else None, "foreign": foreign,
-                      "per_share": "US-traded share (Nasdaq market cap ÷ price)" if foreign and adr_shares else None},
+                      "per_share": "US-traded share (market cap ÷ price)" if foreign and adr_shares else None},
         "website": subs.get("website") or None, "about": about, "key_points": "", "key_points_md": "",
         "sector_path": [x for x in ("United States", subs.get("sicDescription")) if x],
         "ratios": ratios,

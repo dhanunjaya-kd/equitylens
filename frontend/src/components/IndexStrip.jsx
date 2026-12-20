@@ -30,7 +30,7 @@ function CommodityRow() {
         const spark = ind ? (ind.series || []).map((p) => p[1]) : (k.spark || []).map((p) => p.v)
         return (
           <div key={k.id} className="ix" onClick={() => setTip(tip === k.id ? null : k.id)} title={k.about || ''}>
-            <div className="ix-top"><span className="ix-name">{k.name}{ind ? ' · India' : ''}</span>{ind && <span className="small muted" style={{ marginLeft: 'auto' }}>IBJA {ind.session}</span>}</div>
+            <div className="ix-top"><span className="ix-name">{k.name}{ind ? ' · India' : ''}</span>{ind && <span className="small muted" style={{ marginLeft: 'auto' }}>{ind.session}</span>}</div>
             {k.error && !ind ? <div className="small muted">not available</div> : (
               <div className="ix-row">
                 <div>
@@ -45,13 +45,13 @@ function CommodityRow() {
             {tip === k.id && (
               <div className="ix-tip small">
                 {ind && <>
-                  <div><b>India price (IBJA 999, {ind.session} rate, {ind.date})</b>: ₹{num(ind.price)} {ind.unit.replace('₹ ', '')}. Includes import duty; add 3% GST{k.id === 'gold' ? ' and making charges for jewellery' : ''}.</div>
+                  <div><b>India price (999, {ind.session} rate, {ind.date})</b>: ₹{num(ind.price)} {ind.unit.replace('₹ ', '')}. Includes import duty; add 3% GST{k.id === 'gold' ? ' and making charges for jewellery' : ''}.</div>
                   {ok(ind.prev) && <div>Previous published rate ₹{num(ind.prev)} ({ind.prev_date}) → {signed(ind.day, 2, '%')}</div>}
                   {ok(k.inr) && <div>World price in rupees ₹{num(k.inr)} {k.inr_unit.replace('₹ ', '')}{ok(ind.gap_pct) ? ` — India is ${signed(ind.gap_pct, 1, '%')} above it (import duty ~15%${k.id === 'silver' ? ', plus any shortage premium' : ''})` : ''}.</div>}
                 </>}
                 {!k.error && <div>World, 1 month {signed(k.inr_chg?.['1M'] ?? k.chg?.['1M'], 1, '%')} · 1 year {signed(k.inr_chg?.['1Y'] ?? k.chg?.['1Y'], 1, '%')} · 5 years {signed(k.inr_chg?.['5Y'] ?? k.chg?.['5Y'], 1, '%')}{k.inr_chg ? ' (in rupees)' : ''}</div>}
                 <div className="muted">{k.about}</div>
-                <div className="muted">{ind ? `India: ibjarates.com (read ${ind.read}). ` : ''}World: futures price × USD/INR{c.fx ? ` ${c.fx.rate}` : ''}, before Indian duty and GST · {k.date}</div>
+                <div className="muted">World: futures price × USD/INR{c.fx ? ` ${c.fx.rate}` : ''}, before Indian duty and GST · {k.date}</div>
               </div>
             )}
           </div>
@@ -104,7 +104,7 @@ export default function IndexStrip({ market }) {
         })}
       </div>
       <CommodityRow />
-      <div className="ix-foot small muted"><span className={`ix-dot ${live ? 'on' : ''}`} />{live ? 'Live · updates every minute' : 'Closed · last close'}<span className="src-note"> · Yahoo</span> · may be delayed · tap a card for ranges</div>
+      <div className="ix-foot small muted"><span className={`ix-dot ${live ? 'on' : ''}`} />{live ? 'Live · updates every minute' : 'Closed · last close'} · may be delayed · tap a card for ranges</div>
     </div>
   )
 }

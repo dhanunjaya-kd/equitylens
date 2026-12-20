@@ -338,9 +338,9 @@ export function Documents({ d }) {
             {g.items.map((it, i) => (
               <li key={i}>
                 <span className="ic" style={{ color: 'var(--accent)' }}>›</span>
-                {it.url ? <a href={it.url} target="_blank" rel="noreferrer">{it.title}</a> : <b>{it.title}</b>}
+                <b>{it.title}</b>
                 {it.sub && <div className="small muted">{it.sub}</div>}
-                {it.links?.length > 0 && <div style={{ marginTop: 4 }}>{it.links.map((l) => <a key={l.url} className="chip" style={{ color: 'var(--accent)' }} href={l.url} target="_blank" rel="noreferrer">{l.label}</a>)}</div>}
+                {it.links?.map((l) => <span key={l.document_id || l.label} className="chip">{l.label}</span>)}
               </li>
             ))}
           </ul>

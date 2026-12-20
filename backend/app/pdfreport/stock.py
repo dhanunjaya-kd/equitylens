@@ -199,7 +199,8 @@ def chart_long(pc, pe):
 
 def _about(t: str, n: int = 420) -> str:
     """The company description, cut at a sentence end rather than mid-word."""
-    t = " ".join(t.split())
+    from ..visibility import neutral_text
+    t = neutral_text(" ".join(t.split()))
     if len(t) <= n:
         return t
     cut = t[:n]
@@ -646,17 +647,7 @@ def _build(rep: dict, tech: dict) -> bytes:
             st.append(read(f"The rule's record across every stock it was run on ({r12['n']:,} calls with 12 months of results), not a promise for this one."))
     st += [Spacer(1, 8 * mm), CondPageBreak(110 * mm)]
 
-    # ---------------- documents + sources + glossary + disclaimer
-    links = []
-    for grp in co.get("documents") or []:
-        for it in (grp.get("items") or [])[:3]:
-            if it.get("url"):
-                links.append([f"{grp.get('category', '')}: {it.get('title', '')}"[:110], it["url"]])
-    base = [[f"Company page and financial statements (screener.in)", rep.get("source") or f"https://www.screener.in/company/{sym}/"],
-            [f"Daily prices ({tech.get('source') or 'Yahoo Finance'})", f"https://finance.yahoo.com/quote/{sym}.NS/"],
-            ["NSE quote page", f"https://www.nseindia.com/get-quotes/equity?symbol={sym}"]]
-    st += links_page(base + links[:14] + [["SEBI investor education", "https://investor.sebi.gov.in/"]],
-                     "Prices are delayed exchange data. Financial statements are as filed by the company and summarised by screener.in.")
+    # Glossary and research limitations
     st += [Spacer(1, 6), Paragraph("Glossary", S["h2"]),
            table(["Term", "Meaning"], [["P/E", "Price ÷ a year's earnings per share: years of profit you pay for."], ["ROCE / ROE", "Profit as a % of all capital used / of shareholders' money."],
                                        ["OPM", "Operating profit as a % of sales."], ["EMA / DMA", "Average price over 50 or 200 days; EMA gives more weight to recent days."],

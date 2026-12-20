@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { getMarket, go, recent } from '../util'
+import { getMarket, go, me, recent } from '../util'
 
 // 📘 Beginner's guide: how to read a company with EquityLens, assuming zero knowledge.
 const STEPS = [
@@ -127,7 +127,7 @@ const DAILY = [
   ['🔥', 'Market Movers', 'See what moved, the market mood and which sectors lead. Check 💎 Quality on sale.', 'movers'],
   ['📅', 'Calendar', 'Results of your watchlist this week and big economic events (RBI, CPI, Fed).', 'calendar'],
   ['🧭', 'Smart Money', 'Delivery buying, promoter trades, bulk deals and surveillance flags.', 'money'],
-  ['🧮', 'Screener', 'Run the 3 signature scans to find new ideas, then research them step by step.', 'screener'],
+  ['🧮', 'Screener', 'Use the three signature screens to find new ideas, then research them step by step.', 'screener'],
 ]
 
 export default function Guide() {
@@ -141,9 +141,16 @@ export default function Guide() {
       <div className="card guide-hero">
         <div className="guide-kicker">📘 Beginner's guide</div>
         <h1>How to read a company in 10 minutes</h1>
-        <p className="muted">No finance background needed. Follow these steps on any stock — each one opens the right tab of the app. Example used: <b>{ex.replace('US:', '')}</b> (your last viewed stock).</p>
-        <video className="guide-video" src="/guide.mp4" controls preload="metadata" playsInline poster="/guide_poster.jpg" />
-        <div className="small muted">▶️ About 4-minute walkthrough of the whole app (no sound, with captions).</div>
+        <p className="muted">Follow the steps below with any company. Try them on <b>{ex.replace('US:', '')}</b> using these shortcuts.</p>
+        <div className="row wrapflex" style={{ gap: 8 }}>
+          {[['overview', 'Read the verdict'], ['financials', 'Check the numbers'], ['valuation', 'Test a valuation']].map(([tab, name]) => (
+            <button key={tab} className="btn" onClick={() => go(`stock/${ex}/${tab}`)}>{name}</button>
+          ))}
+        </div>
+        {me()?.role === 'owner' && <details style={{ marginTop: 12 }}>
+          <summary>Previous walkthrough · 4 min</summary>
+          <video className="guide-video" src="/guide.mp4" controls preload="none" playsInline poster="/guide_poster.jpg" />
+        </details>}
       </div>
 
       <div className="guide-tips">

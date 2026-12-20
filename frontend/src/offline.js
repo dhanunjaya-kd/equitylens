@@ -14,8 +14,12 @@ function db() {
   if (!dbp) {
     dbp = new Promise((resolve, reject) => {
       if (typeof indexedDB === 'undefined') { reject(new Error('no IndexedDB')); return }
-      const q = indexedDB.open(DB, 1)
-      q.onupgradeneeded = () => q.result.createObjectStore(STORE)
+      const q = indexedDB.open(DB, 2)
+      q.onupgradeneeded = () => {
+        // Earlier responses can contain diagnostics. Watchlists and settings live separately.
+        if (q.result.objectStoreNames.contains(STORE)) q.result.deleteObjectStore(STORE)
+        q.result.createObjectStore(STORE)
+      }
       q.onsuccess = () => resolve(q.result)
       q.onerror = () => reject(q.error)
     })

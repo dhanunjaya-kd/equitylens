@@ -1,7 +1,7 @@
 import { clearSaved, isOffline, load, markOffline, markOnline, reachable, save } from './offline'
 
 const SLOW = Symbol('slow')
-const NO_SAVE = /^\/api\/(stream|report)\//            // live streams and PDF downloads are never kept
+const NO_SAVE = /^\/api\/(?:stream|report|automation|jobs|scan|logs|settings|auth|funds\/sourcecheck|me|security|ai\/settings|network)(?:[/?]|$)/
 const OFFLINE_MSG = "Can't reach EquityLens right now, and this wasn't opened on this device before."
 
 // A read the server can't answer: the last saved copy, or an honest error.
@@ -352,8 +352,5 @@ export const setUsUnivLS = (v) => { try { localStorage.setItem('eql_us_univ', v)
 export const usUnivLabel = (u) => (US_UNIVERSES.find((x) => x[0] === u) || [u, u])[1]
 export const univLabel = (u) => (UNIVERSES.find((x) => x[0] === u) || [u, u])[1]
 
-// ---- data sources: hidden everywhere by default; Settings -> Data sources shows them (at the end of each page / section)
-export const sourcesShown = () => readLS('eql_sources', 'off') === 'on'
-export const applySources = (on = sourcesShown()) => { if (typeof document !== 'undefined') document.documentElement.dataset.src = on ? 'on' : 'off' }
-export const setSourcesShown = (on) => { try { localStorage.setItem('eql_sources', on ? 'on' : 'off') } catch { /* ignore */ } applySources(on) }
-applySources()
+// Retire the previous device-wide preference, including on shared computers.
+try { localStorage.removeItem('eql_sources') } catch { /* storage disabled */ }

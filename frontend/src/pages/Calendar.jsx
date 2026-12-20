@@ -128,7 +128,7 @@ function Results({ mk, start, sel }) {
       )}
       {rep.length > 0 && (
         <div className="card">
-          <h3>🧾 Reported so far {mk === 'US' ? '(index & scanned stocks)' : '(NIFTY 500 & scanned)'}</h3>
+          <h3>🧾 Reported so far {mk === 'US' ? '(index & rated stocks)' : '(NIFTY 500 & rated)'}</h3>
           <div className="grid3">
             <div className="tile"><div className="k">Reported</div><div className="v">{rep.length}</div></div>
             {mk === 'US' ? <div className="tile"><div className="k">Beat estimates</div><div className="v">{Math.round((beats / rep.length) * 100)}%</div></div>
@@ -148,7 +148,7 @@ function Results({ mk, start, sel }) {
         <div className="row wrapflex" style={{ gap: 6 }}>
           {mk === 'US' ? <button className={`tab ${onlyIdx ? 'on' : ''}`} onClick={() => setOnlyIdx(!onlyIdx)}>🏛️ S&P 500 only</button> : <UniverseChips />}
           <button className={`tab ${onlyWatch ? 'on' : ''}`} onClick={() => setOnlyWatch(!onlyWatch)}>⭐ Watchlist</button>
-          <button className={`tab ${onlyScanned ? 'on' : ''}`} onClick={() => setOnlyScanned(!onlyScanned)}>🏆 Scanned ({d?.scanned || 0})</button>
+          <button className={`tab ${onlyScanned ? 'on' : ''}`} onClick={() => setOnlyScanned(!onlyScanned)}>🏆 Rated ({d?.scanned || 0})</button>
           <FnoToggle />
           {mk === 'US' && ['BMO', 'AMC'].map((t) => <button key={t} className={`tab ${timing === t ? 'on' : ''}`} onClick={() => setTiming(timing === t ? '' : t)}>{TIMING[t][0]} {TIMING[t][1]}</button>)}
         </div>
@@ -165,7 +165,7 @@ function Results({ mk, start, sel }) {
           {list.length > 120 && <div className="small muted" style={{ padding: 10 }}>+{list.length - 120} more — use the search box or filters.</div>}
         </div>
       ))}
-      {d && <div className="small muted src">Source: {d.source}. Dates are set by the companies and can change.</div>}
+      {d && <div className="small muted">Dates are set by the companies and can change.</div>}
     </>
   )
 }
@@ -190,12 +190,10 @@ function EconRow({ e, mk }) {
             {e.what && <div><b>What it is:</b> {e.what}</div>}
             {e.why && <div><b>Why markets care:</b> {e.why}</div>}
             {e.note && <div className="muted">🕓 {e.note}</div>}
-            {!e.what && e.about_source && <div className="muted">{e.about_source}</div>}
-            {(e.official_source || (e.official && e.source)) && <a href={e.official_source || e.source} target="_blank" rel="noreferrer" onClick={(x) => x.stopPropagation()}>Official schedule ↗</a>}
           </div>
         )}
       </div>
-      <CalBtn title={`${mk === 'US' ? '🇺🇸' : '🇮🇳'} ${e.event}`} date={e.date} at={e.at} details={`${e.what || ''} Forecast ${e.forecast || '—'}, previous ${e.previous || '—'}. via EquityLens`} url={e.official_source || (e.official ? e.source : undefined)} />
+      <CalBtn title={`${mk === 'US' ? '🇺🇸' : '🇮🇳'} ${e.event}`} date={e.date} at={e.at} details={`${e.what || ''} Forecast ${e.forecast || '—'}, previous ${e.previous || '—'}. via EquityLens`} />
     </div>
   )
 }
@@ -225,7 +223,7 @@ function Economy({ mk, start, sel, onBig }) {
           {list.map((e, i) => <EconRow key={e.event + i} e={e} mk={mk} />)}
         </div>
       ))}
-      {d && <div className="small muted src">Source: {d.source}. "Forecast" is the economists' consensus.</div>}
+      {d && <div className="small muted">"Forecast" is the economists' consensus.</div>}
     </>
   )
 }
@@ -238,7 +236,7 @@ function NextBig({ big, mk }) {
       <div className="big-list">
         {big.map((b) => (
           <div key={b.event + b.date} className="big-card">
-            <div className="row between"><b className="small">{b.event}</b><CalBtn title={`${mk === 'US' ? '🇺🇸' : '🇮🇳'} ${b.event}`} date={b.date} at={b.at} details={`${b.what || ''} ${b.note || ''} via EquityLens`} url={b.source} /></div>
+            <div className="row between"><b className="small">{b.event}</b><CalBtn title={`${mk === 'US' ? '🇺🇸' : '🇮🇳'} ${b.event}`} date={b.date} at={b.at} details={`${b.what || ''} ${b.note || ''} via EquityLens`} /></div>
             <div className="big-cd">{countdown(b.at, b.date)}</div>
             <div className="small muted">{dayName(localDay(b.at) || b.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · {localTime(b.at)}{mk === 'US' && b.at ? ` (${etTime(b.at)})` : ''}</div>
             {b.why && <div className="small" style={{ marginTop: 4 }}>{b.why}</div>}

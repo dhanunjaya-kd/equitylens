@@ -9,7 +9,7 @@ const stamp = s => s.slice(0,10)+' · '+s.slice(11,19)+' IST'
 const tag = s => s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8)+'  '+s.slice(8,10)+':'+s.slice(10)
 async function request(path, body){
   const response = await fetch(path,{cache:'no-store', ...(body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {})})
-  if (!response.ok) throw Error(response.status===403?'Available to the portfolio owner only.':'Source unavailable. Please retry.')
+  if (!response.ok) throw Error(response.status===403?'Available to the portfolio owner only.':'Data unavailable. Please retry.')
   return response.json()
 }
 
@@ -54,7 +54,7 @@ function Exposure({load}) {
     </div>
     {d&&<>
       {d.unavailable?.length>0&&<p role="alert">Could not load {d.unavailable.join(' and ')}. Retry to check for missing positions.</p>}
-      {x.base>0?<h3>Included value ₹{num(x.base)}</h3>:<div className="sd-banner">No valued holdings available. Add a source below, then reload holdings.</div>}
+      {x.base>0?<h3>Included value ₹{num(x.base)}</h3>:<div className="sd-banner">No valued holdings available. Add holdings below, then reload holdings.</div>}
       <div className="sd-row">
         <p>Direct shares · {d.rows.length} broker rows · {x.skipped} excluded<br/><a href="#/portfolio">Open Portfolio to connect or sync a broker →</a></p>
         <p>Mutual funds · {d.period?'Statement through '+d.period:d.fund_status==='empty'?'No statement imported':'Statement unavailable'}<br/><a href="#/myfunds">Open My Funds to import a CAS →</a></p>
@@ -139,7 +139,7 @@ function Overview({d,load}){
     <div className="sd-grid"><div>
       <section><div className="sd-row"><h3>{o.state}</h3><small>NIFTY 50 · 5 min</small></div>
         <Chart o={o} prev={prev}/>
-        {o.bars.length>0?<><p><span style={{color:'#83aeec'}}>■</span> First 15 minutes　<span style={{color:'#f5bb62'}}>┄</span> Previous close　·　Yahoo Finance may lag</p>
+        {o.bars.length>0?<><p><span style={{color:'#83aeec'}}>■</span> First 15 minutes　<span style={{color:'#f5bb62'}}>┄</span> Previous close　·　Prices may be delayed</p>
           <div className="sd-banner">{o.state.includes('Delayed')?'The latest interval is unconfirmed. Read the timestamp before interpreting the chart.':reversal?'The move since the open opposes the opening gap. The gap model only estimates the open.':'The opening estimate ends at the open. Later moves are measured independently.'}</div></>:
         <><p>Opening prices and intraday direction are still unconfirmed. These levels come from the previous session.</p>
           <div className="sd-row">{[['Previous low',map.levels?.prev_low],['Pivot',map.levels?.pivot],['Previous high',map.levels?.prev_high]].map(([n,v])=><div key={n}><small>{n}</small><strong>{num(v)}</strong></div>)}</div>
@@ -162,8 +162,8 @@ function Overview({d,load}){
         <option value="range">What happened after the open?</option><option value="risk">What limits confidence today?</option></select>
       <button className="sd-primary" disabled={busy} onClick={research}>{busy?'Checking references…':'Review evidence →'}</button>
       <small>{current?.mode||(answer?'Capture changed. Review evidence again for this snapshot.':'Local summary · AI runs only on request')}</small>
-      {ordered.map(r=><div key={r.id} className="sd-fact"><b><em>[{r.id}]</em> {r.title}</b><p>{r.fact}</p><small>{r.source}</small></div>)}
-      <details><summary>All evidence and sources</summary>{facts.map(f=><p key={f.id}><em>[{f.id}]</em> {f.title} · {f.fact}<small>{f.source}</small></p>)}</details>
+      {ordered.map(r=><div key={r.id} className="sd-fact"><b><em>[{r.id}]</em> {r.title}</b><p>{r.fact}</p></div>)}
+      <details><summary>All evidence</summary>{facts.map(f=><p key={f.id}><em>[{f.id}]</em> {f.title} · {f.fact}</p>)}</details>
       {agenda.length>0&&<div className="sd-fact"><b>Session calendar</b>{agenda.map(f=><p key={f.id}><em>{f.title}</em>　{f.fact}</p>)}</div>}
     </section></div></>
 }

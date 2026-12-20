@@ -994,8 +994,6 @@ button.nw-ev { cursor: pointer; }
 @media (max-width: 1250px) { .term-grid { grid-template-columns: 190px minmax(0, 1fr); } }
 @media (max-width: 760px) { .term-grid { grid-template-columns: minmax(0, 1fr); } .tv-chart { height: 400px; } .tv-tools button { width: 30px; height: 30px; } .tv-stats { gap: 6px 12px; } }
 
-/* Data sources: hidden unless Settings -> Data sources is on */
-html[data-src="off"] .src-note, html[data-src="off"] .src { display: none !important; }
 
 /* Upgrade styles: Ctrl+K hint, AI streaming, Vault pills, Option Chain charts, Portfolio Drift */
 .kbd-hint { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--muted);

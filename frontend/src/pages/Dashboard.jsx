@@ -99,7 +99,6 @@ function Breadth({ b }) {
           <span>{labels[i] || x.label}</span><small>{num(100*x.n/b.total,1)}%</small>
         </div>
       ))}</div>
-      <div className="small muted">{b.source}</div>
     </div>
   )
 }
@@ -115,7 +114,6 @@ function IndexPulse({ ix }) {
         <div className="row wrapflex"><b>Index pulse</b>
           {tracked.length > 0 && <span className="small muted"><b className="t-good">▲ {rising} up</b> · <b className="t-bad">▼ {falling} down</b> · {tracked.length-rising-falling} flat · excludes VIX</span>}
         </div>
-        <span className="small muted">{ix.source}</span>
       </div>
       <div className="dash-ix">
         {ix.items.map((i) => {
@@ -206,7 +204,7 @@ function Rotation({ mk }) {
           </tbody></table></div>
       )}
       </div>
-      {d && <div className="small muted" style={{ marginTop: 6 }}>RS = sector ÷ {d.benchmark}. RS-Ratio = 100 × RS ÷ its {d.params.n}-{frame === 'weekly' ? 'week' : 'day'} average; RS-Momentum = 100 × RS-Ratio ÷ RS-Ratio {d.params.m} {frame === 'weekly' ? 'weeks' : 'sessions'} earlier. Tails show the last {d.params.tail} {frame === 'weekly' ? 'weeks' : 'sessions'}. A plain method in the spirit of relative rotation graphs. {d.source}.{d.errors?.length ? ` Not shown: ${d.errors.join('; ')}.` : ''}</div>}
+      {d && <div className="small muted" style={{ marginTop: 6 }}>RS = sector ÷ {d.benchmark}. RS-Ratio = 100 × RS ÷ its {d.params.n}-{frame === 'weekly' ? 'week' : 'day'} average; RS-Momentum = 100 × RS-Ratio ÷ RS-Ratio {d.params.m} {frame === 'weekly' ? 'weeks' : 'sessions'} earlier. Tails show the last {d.params.tail} {frame === 'weekly' ? 'weeks' : 'sessions'}. A plain method in the spirit of relative rotation graphs.{d.errors?.length ? ` Not shown: ${d.errors.join('; ')}.` : ''}</div>}
     </div>
   )
 }

@@ -120,10 +120,7 @@ def message(it: dict, why: str, market: str) -> str:
     tags = [f"{t['symbol'].replace('US:', '')} {'+' if (t.get('d1') or 0) > 0 else ''}{t['d1']:.2f}% today" for t in it.get("tags", []) if t.get("d1") is not None]
     if tags:
         lines.append(" · ".join(tags[:4]))
-    src = ", ".join(x["name"] for x in it.get("sources", [])[:3]) or it.get("source", "")
-    lines.append(f"<i>{e(src)} · {_t(it['time'], market)}</i>")
-    if it.get("url"):
-        lines.append(f'<a href="{e(it["url"])}">Open</a>')
+    lines.append(f"<i>{_t(it['time'], market)}</i>")
     return "\n".join(lines)
 
 

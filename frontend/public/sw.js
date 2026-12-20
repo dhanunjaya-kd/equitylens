@@ -1,4 +1,4 @@
-const CACHE = 'equitylens-shell-v2'
+const CACHE = 'equitylens-shell-v3'
 
 self.addEventListener('install', (e) => {
   self.skipWaiting()
@@ -14,7 +14,7 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url)
-  if (e.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/assets/OwnerDiagnostics-') || ['/guide.mp4', '/guide_poster.jpg'].includes(url.pathname)) return
   if (e.request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
     // keep the latest page so the app still opens when the server is out of reach
     e.respondWith(fetch(e.request).then((res) => {
@@ -26,7 +26,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(
     caches.match(e.request).then((hit) => {
       const net = fetch(e.request).then((res) => {
-        if (res.ok) caches.open(CACHE).then((c) => c.put(e.request, res.clone())).catch(() => {})
+        if (res.ok && !/no-store|private/i.test(res.headers.get('cache-control') || '')) caches.open(CACHE).then((c) => c.put(e.request, res.clone())).catch(() => {})
         return res
       }).catch(() => hit)
       return hit || net

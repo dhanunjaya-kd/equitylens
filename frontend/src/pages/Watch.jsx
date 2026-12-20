@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Logo, ScoreRing } from '../components/ui'
 import { MAX_LISTS, api, flag, getMarket, go, isUS, signed, ticker, watchlist } from '../util'
@@ -97,17 +98,19 @@ export default function Watch() {
   const [mapRef, mapW] = useWidth()
   const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.innerWidth < 760)
   useEffect(() => { const on = () => setPhone(window.innerWidth < 760); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on) }, [])
-  useEffect(() => { api('/api/rankings').then((x) => setRanks(Object.fromEntries((x.rows || []).map((r) => [r.symbol, r])))).catch(() => {}) }, [])
+  const loadRanks = () => api('/api/rankings').then((x) => setRanks(Object.fromEntries((x.rows || []).map((r) => [r.symbol, r])))).catch(() => {})
   const syms = list.items.map((i) => i.symbol).join(',')
+  const loadQuotes = (symbols) => api(`/api/watch/quotes?symbols=${encodeURIComponent(symbols)}`)
+    .then((x) => setQuotes((old) => ({ ...old, ...Object.fromEntries((x.rows || []).map((r) => [r.symbol, r])) })))
+    .catch(() => {})
+  useEffect(() => { loadRanks() }, [])
   useEffect(() => {
     setPicking(false); setPicked([]); setConfirmDel(false); setMenuFor(null)
-    const need = list.items.map((i) => i.symbol).filter((s) => !quotes[s])
-    if (!need.length) return
+    if (!syms) return
     setLoading(true)
-    api(`/api/watch/quotes?symbols=${encodeURIComponent(need.join(','))}`)
-      .then((x) => setQuotes((old) => ({ ...old, ...Object.fromEntries((x.rows || []).map((r) => [r.symbol, r])) })))
-      .catch(() => {}).finally(() => setLoading(false))
-  }, [syms]) // eslint-disable-line react-hooks/exhaustive-deps
+    loadQuotes(syms).finally(() => setLoading(false))
+  }, [syms])
+  useRefresh(() => Promise.all([loadRanks(), loadQuotes(syms)]), syms ? 120000 : 0)
   useEffect(() => { const close = () => setMenuFor(null); document.addEventListener('click', close); return () => document.removeEventListener('click', close) }, [])
 
   const saveName = () => {
@@ -122,7 +125,7 @@ export default function Watch() {
     <div className="wl">
       <div className="row" style={{ alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
         <h2 style={{ margin: 0 }}>⭐ Watchlists</h2>
-        <span className="small muted">{lists.length} of {MAX_LISTS} lists · prices: last close<span className="src-note">, Yahoo</span>, may be delayed</span>
+        <span className="small muted">{lists.length} of {MAX_LISTS} lists · prices: last close, may be delayed</span>
       </div>
 
       <div className="wl-tabs">
@@ -209,7 +212,7 @@ export default function Watch() {
           </div>
         )}
       </div>
-      <p className="disclaimer">“Since added” uses the price saved when you added the stock to this list (stocks added before this update show —). Prices are daily closes<span className="src-note"> from Yahoo Finance</span> and may be delayed. Calendar and Smart Money use the stocks from all your lists.</p>
+      <p className="disclaimer">“Since added” uses the price saved when you added the stock to this list (stocks added before this update show —). Prices are daily closes and may be delayed. Calendar and Smart Money use the stocks from all your lists.</p>
     </div>
   )
 }

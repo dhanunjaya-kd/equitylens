@@ -1,17 +1,12 @@
 import { marked } from 'marked'
 import { AccountsCard, LogsCard, PhoneCard } from '../components/Access'
 import ThemeCentre from '../components/ThemeCentre'
-import DataChecks from '../components/DataChecks'
-import FundsSourceCheck from '../components/FundsSourceCheck'
-import Automation from '../components/Automation'
-import { sourcesShown, setSourcesShown } from '../util'
 import TelegramCard from '../components/TelegramCard'
-import SecIdentity from '../components/SecIdentity'
 import AppUpdates from '../components/AppUpdates'
 import { LiveDataCard } from '../components/OrderFlow'
 import PortfolioConnect from './PortfolioConnect'
 import { BreakingSoundCard } from '../components/BreakingBar'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Badge } from '../components/ui'
 import { ago, api, getMarket, go, me, streamSse } from '../util'
 
@@ -192,13 +187,13 @@ function DocReader({ d }) {
   const read = async (url, title) => {
     setOpen(url); if (res[url]) return
     setBusy(url); setErr(null)
-    try { const r = await post(`/api/ai/doc/${d.symbol}`, { url, title }); setRes((x) => ({ ...x, [url]: r })) }
+    try { const r = await post(`/api/ai/doc/${d.symbol}`, { document_id: url, title }); setRes((x) => ({ ...x, [url]: r })) }
     catch (e) { setErr(e.message) } finally { setBusy(null) }
   }
   const items = []
   groups.forEach((g) => g.items.slice(0, /announce/i.test(g.category) ? 4 : 3).forEach((it) => {
-    if (it.url) items.push({ cat: g.category, title: it.title, sub: it.sub, url: it.url })
-    ;(it.links || []).filter((l) => /transcript|ppt|presentation|notes/i.test(l.label)).forEach((l) => items.push({ cat: g.category, title: `${it.title} · ${l.label}`, url: l.url }))
+    if (it.document_id) items.push({ cat: g.category, title: it.title, sub: it.sub, url: it.document_id })
+    ;(it.links || []).filter((l) => /transcript|ppt|presentation|notes/i.test(l.label)).forEach((l) => items.push({ cat: g.category, title: `${it.title} · ${l.label}`, url: l.document_id }))
   }))
   return (
     <div className="card">
@@ -241,23 +236,6 @@ export function ExplainList({ symbols, title }) {
 }
 
 // ====================================================================== settings page
-function SourcesCard() {
-  const [on, setOn] = useState(sourcesShown())
-  return (
-    <div className="card">
-      <div className="row between" style={{ gap: 12 }}>
-        <div>
-          <h3 style={{ margin: 0 }}>📎 Data sources</h3>
-          <div className="small muted" style={{ marginTop: 4 }}>Show where each figure comes from (the "Source" lines and notes at the end of pages and sections). Off: they are hidden everywhere in the app on this device. The numbers and their checks are the same either way.</div>
-        </div>
-        <label className="row" style={{ gap: 8, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-          <input type="checkbox" checked={on} onChange={(e) => { setOn(e.target.checked); setSourcesShown(e.target.checked) }} /> {on ? 'Shown' : 'Hidden'}
-        </label>
-      </div>
-    </div>
-  )
-}
-
 function SecurityVaultCard() {
   const [sec, setSec] = useState(null)
   useEffect(() => { api('/api/security/status').then(setSec).catch(() => {}) }, [])
@@ -278,19 +256,22 @@ function SecurityVaultCard() {
 
 // Settings is split into modules: a menu on the left (chips on the phone), one module open at a time.
 // Route: #/settings/<module>; owner-only modules are hidden from invited people.
+const OwnerDiagnostics = lazy(() => import('../components/OwnerDiagnostics'))
+
 const MODULES = [
-  ['appearance', '🎨', 'Appearance', 'Style, theme, chart colours, sources', false],
+  ['appearance', '🎨', 'Appearance', 'Style, theme and chart colours', false],
   ['ai', '✨', 'AI', 'Provider, model and key', false],
   ['broker', '📡', 'Broker', 'Broker login for live data', true],
-  ['scans', '🔄', 'Scans and data', 'Scan jobs and data checks', true],
+  ['scans', '🔄', 'Owner diagnostics', 'Update status and data checks', true],
   ['alerts', '🔔', 'Alerts', 'Breaking news sound, Telegram', false],
-  ['account', '👤', 'Account and security', 'Sign-in, people, phone, vault, logs', false],
+  ['account', '👤', 'Account and security', 'Sign-in, people and devices', false],
   ['updates', '⬆', 'Updates', 'App version and updates', true],
 ]
 
 export function Settings({ tab }) {
   const owner = !me() || me().role === 'owner'
-  const mods = MODULES.filter((m) => owner || !m[4])
+  const operator = me()?.role === 'owner'
+  const mods = MODULES.filter((m) => m[0] === 'scans' ? operator : owner || !m[4])
   const cur = mods.find((m) => m[0] === tab) || mods[0]
   return (
     <div className="set-layout">
@@ -304,12 +285,12 @@ export function Settings({ tab }) {
       </nav>
       <div className="set-body">
         <h2 className="set-title">{cur[1]} {cur[2]}</h2>
-        {cur[0] === 'appearance' && <><ThemeCentre /><SourcesCard /></>}
+        {cur[0] === 'appearance' && <ThemeCentre />}
         {cur[0] === 'ai' && <AISettings />}
         {cur[0] === 'broker' && <><BrokerConnections /><LiveDataCard /></>}
-        {cur[0] === 'scans' && <><Automation /><DataChecks /><FundsSourceCheck /><SecIdentity /></>}
+        {operator && cur[0] === 'scans' && <Suspense fallback={null}><OwnerDiagnostics /></Suspense>}
         {cur[0] === 'alerts' && <><BreakingSoundCard />{owner && <TelegramCard />}</>}
-        {cur[0] === 'account' && <><AccountsCard />{owner && <><PhoneCard /><SecurityVaultCard /><LogsCard /></>}</>}
+        {cur[0] === 'account' && <><AccountsCard />{owner && <><PhoneCard /><SecurityVaultCard />{operator && <LogsCard />}</>}</>}
         {cur[0] === 'updates' && <AppUpdates />}
       </div>
     </div>

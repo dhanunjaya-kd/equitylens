@@ -16,6 +16,7 @@ at = lambda *a: datetime(*a, tzinfo=calendars.IST)   # noqa: E731
 
 def _fake(due_now: set, running: set, started: list):
     """Replace the real scans with stand-ins: which are due / running, and record starts."""
+    automation._attempts.clear()
     real = (automation._due, automation._state, automation._start)
     automation._due = lambda job, now, ts, s: (job in due_now, "")
     automation._state = lambda job: {"running": job in running, "done": None, "total": None, "started": None}
@@ -28,18 +29,20 @@ def _fake(due_now: set, running: set, started: list):
 
 
 def test_auto_runs_what_is_due_heavy_one_at_a_time():
-    store.put_company(automation.KEY, {"v": 3, "mode": "auto", "enabled": {}, "last": {}, "requested": []})
+    store.put_company(automation.KEY, {"v": automation.VERSION, "mode": "auto", "enabled": {}, "last": {}, "requested": []})
     started, running = [], set()
     real = _fake({"prices_in", "classify_in", "ipo", "scan_in", "prices_us"}, running, started)
     demo, config.DEMO = config.DEMO, False
     try:
         assert automation.tick(at(2026, 11, 27, 20), 1.0) == ["prices_in", "classify_in", "ipo"]   # one heavy + the light ones
-        assert automation.tick(at(2026, 11, 27, 20, 1), 2.0) == ["classify_in", "ipo"]             # heavy queue waits
+        assert automation.tick(at(2026, 11, 27, 20, 1), 2.0) == ["classify_in"]                    # failed IPO waits before retrying
         running.clear()
-        assert automation.tick(at(2026, 11, 27, 20, 2), 3.0)[0] == "prices_in"                     # (stand-in stays due)
+        assert automation.tick(at(2026, 11, 27, 20, 2), 3.0) == ["classify_in", "scan_in"]  # other jobs get a turn
         automation.set_enabled("prices_in", False)
         running.clear()
-        assert automation.tick(at(2026, 11, 27, 20, 3), 4.0)[0] == "classify_in" and "scan_in" in running
+        assert automation.tick(at(2026, 11, 27, 20, 3), 4.0) == ["classify_in", "prices_us"]
+        running.clear()
+        assert automation.tick(at(2026, 11, 27, 20, 18), 1080.0) == ["classify_in", "ipo", "scan_in"]
     finally:
         automation._due, automation._state, automation._start = real
         config.DEMO = demo
@@ -47,7 +50,7 @@ def test_auto_runs_what_is_due_heavy_one_at_a_time():
 
 
 def test_manual_runs_only_what_is_asked():
-    store.put_company(automation.KEY, {"v": 3, "mode": "manual", "enabled": {}, "last": {}, "requested": []})
+    store.put_company(automation.KEY, {"v": automation.VERSION, "mode": "manual", "enabled": {}, "last": {}, "requested": []})
     started, running = [], set()
     real = _fake(set(automation.IDS), running, started)
     demo, config.DEMO = config.DEMO, False
@@ -138,6 +141,28 @@ def test_today_us_parts_from_saved_data():
                           "lev_funds": {"long": 100, "short": 300}, "dealer": {"long": 0, "short": 0}, "other": {"long": 0, "short": 0}, "nonrep": {"long": 0, "short": 0}}}})
     b = today._us_bigmoney()
     assert b["asset_mgr"] == {"net_pct": 40.0, "change": 20.0} and b["lev_funds"]["net_pct"] == -20.0
+
+
+def test_old_manual_profile_recovers_once():
+    store.put_company(automation.KEY, {"v": 3, "mode": "manual", "enabled": {"prices_in": False}})
+    store.put_company(jobs.AUTO_KEY, {"enabled": {"levels": False}})
+    assert automation.mode() == "auto" and all(automation.enabled(task) for task in automation.IDS)
+    automation.set_mode("manual")
+    assert automation.mode() == "manual"
+    automation.set_mode("auto")
+
+
+def test_only_complete_ipo_refresh_advances_date():
+    from unittest.mock import patch
+    from app import ipo
+    prior = store.stamp("IPO::completed")
+    with patch.object(ipo, "india", return_value={"sources": [{"ok": True}]}), patch.object(ipo, "us") as us:
+        us.return_value = {"sources": [{"ok": True}, {"ok": False}]}
+        automation._ipo_refresh()
+        assert store.stamp("IPO::completed") == prior
+        us.return_value = {"sources": [{"ok": True}]}
+        automation._ipo_refresh()
+        assert store.stamp("IPO::completed") and not automation._light["ipo"]
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { ago, api, getMarket, go, num, ok, signed } from '../util'
 
@@ -66,7 +67,7 @@ function CategoryTable({ cats, total }) {
 }
 
 function DemandChart({ d }) {
-  if (!d) return <div className="card ipo-panel"><h3>Bids by price</h3><div className="small muted">NSE has not published bids by price for this issue.</div></div>
+  if (!d) return <div className="card ipo-panel"><h3>Bids by price</h3><div className="small muted">Bids by price are unavailable for this issue.</div></div>
   if (!d.ok) return <div className="card ipo-panel"><h3>Bids by price</h3><Check okk={false}>{d.note}</Check></div>
   const levels = d.levels.filter((l) => l.pct >= 0.1 || l.price === d.top_price)
   const hidden = d.levels.length - levels.length
@@ -83,8 +84,8 @@ function DemandChart({ d }) {
         ))}
       </div>
       {hidden > 0 && <div className="small muted">{hidden} price level{hidden > 1 ? 's' : ''} under 0.1% of bids not drawn.</div>}
-      <Check okk>bids at every price add up to NSE's total bids</Check>
-      <div className="small muted"><span className="src-note">NSE + BSE bid book · </span>{d.time}</div>
+      <Check okk>bids at every price add up to the total bids</Check>
+      <div className="small muted">{d.time}</div>
     </div>
   )
 }
@@ -97,8 +98,8 @@ function IssueDashboard({ x }) {
     api(`/api/ipo/detail/${encodeURIComponent(x.symbol)}?series=${encodeURIComponent(x.series || 'EQ')}`).then(setD).catch((e) => setErr(e.message))
   }, [x.symbol, x.series])
   if (err) return <div className="small" style={{ color: 'var(--bad)', padding: 10 }}>{err}</div>
-  if (!d) return <div className="small muted" style={{ padding: 10 }}>Loading NSE's figures…</div>
-  if (!d.ok) return <div className="small" style={{ color: 'var(--bad)', padding: 10 }}>NSE issue details not available: {d.sources?.[0]?.error}</div>
+  if (!d) return <div className="small muted" style={{ padding: 10 }}>Loading issue details…</div>
+  if (!d.ok) return <div className="small t-warn">Issue details are unavailable.</div>
   const c = d.composition || {}
   return (
     <div className="ipo-dash" onClick={(e) => e.stopPropagation()}>
@@ -121,14 +122,14 @@ function IssueDashboard({ x }) {
             {d.facts.filter((f) => !['Symbol', 'Categories', 'Sub-Categories applicable for UPI', 'Address of the Registrar', 'Contact person name number and Email id'].includes(f.k) || more)
               .map((f) => <div key={f.k}><span>{f.k}</span><b>{f.v}</b></div>)}
           </div>
-          <button className="chip" style={{ marginTop: 8 }} onClick={() => setMore(!more)}>{more ? 'Fewer details' : 'All NSE details'}</button>
+          <button className="chip" style={{ marginTop: 8 }} onClick={() => setMore(!more)}>{more ? 'Fewer details' : 'All details'}</button>
           {more && d.long_facts.map((f) => <div key={f.k} className="small" style={{ marginTop: 8 }}><b>{f.k}</b><div className="muted">{f.v}</div></div>)}
         </div>
         <div className="card ipo-panel">
           <h3>Documents</h3>
-          {d.docs.length ? <div className="ipo-docs">{d.docs.map((doc) => <a key={doc.url} href={doc.url} target="_blank" rel="noreferrer">📄 {doc.title}<span>↗</span></a>)}</div> : <div className="small muted">NSE lists no documents for this issue.</div>}
+          {d.docs.map((doc, i) => <div key={i} className="small muted">{doc.title}</div>)}
           <div className="small muted" style={{ marginTop: 10 }}>The offer document (RHP) holds the company's financials, where the money goes and its listed peers. Reading it into this page is the next phase.</div>
-          <div className="small muted src-note" style={{ marginTop: 10 }}>Source: <a href={d.sources[0].url} target="_blank" rel="noreferrer">NSE issue details</a>{d.updated ? ` · ${d.updated}` : ''}{d.fetched ? ` · fetched ${ago(d.fetched)}` : ''}</div>
+          {d.updated && <div className="small muted">Updated {d.updated}</div>}
         </div>
       </div>
     </div>
@@ -137,44 +138,20 @@ function IssueDashboard({ x }) {
 
 // ---------------------------------------------------------------- tabs
 function DrhpTab({ rows }) {
-  if (!rows.length) return <div className="card small muted">No SEBI filings to show.</div>
+  if (!rows.length) return <div className="card small muted">No draft filings to show.</div>
   return (
     <>
-      <div className="tbl-wrap"><table className="tbl ipo-tbl"><thead><tr><th style={{ textAlign: 'left' }}>Filed</th><th style={{ textAlign: 'left' }}>Company</th><th style={{ textAlign: 'left' }}>Filing</th><th style={{ textAlign: 'left' }}>Documents</th></tr></thead><tbody>
+      <div className="tbl-wrap"><table className="tbl ipo-tbl"><thead><tr><th style={{ textAlign: 'left' }}>Filed</th><th style={{ textAlign: 'left' }}>Company</th><th style={{ textAlign: 'left' }}>Filing</th></tr></thead><tbody>
         {rows.map((x) => (
-          <tr key={x.url}>
+          <tr key={x.company + x.date}>
             <td style={{ textAlign: 'left' }}>{fmtDateY(x.date)}</td>
             <td style={{ textAlign: 'left', whiteSpace: 'normal' }}><b>{x.company}</b>{x.sme && <> <Board sme /></>}</td>
             <td style={{ textAlign: 'left' }}><span className={`ipo-kind ${x.kind === 'DRHP' ? 'new' : ''}`}>{x.kind === 'DRHP' ? 'New draft (DRHP)' : x.kind}</span></td>
-            <td style={{ textAlign: 'left' }}><a href={x.url} target="_blank" rel="noreferrer">SEBI page ↗</a>{x.abridged && <> · <a href={x.abridged} target="_blank" rel="noreferrer">Abridged prospectus ↗</a></>}</td>
           </tr>
         ))}
       </tbody></table></div>
-      <div className="small muted" style={{ marginTop: 6 }}>Latest filings on SEBI's draft offer documents page. Filing is not approval, and many companies never list.</div>
+      <div className="small muted" style={{ marginTop: 6 }}>Filing is not approval, and many companies never list.</div>
     </>
-  )
-}
-
-function Sources({ rows }) {
-  const [open, setOpen] = useState(false)
-  if (!rows?.length) return null
-  const good = rows.filter((s) => s.ok).length
-  const bad = rows.some((s) => !s.ok || s.missing?.length)
-  return (
-    <div className="card ipo-src src-note">
-      <button className="ipo-src-btn" onClick={() => setOpen(!open)}>
-        <span>{bad ? '🟡' : '🟢'} Data sources: {good} of {rows.length} working</span><span className="muted small">{open ? 'hide' : 'details'}</span>
-      </button>
-      {open && rows.map((s) => (
-        <div key={s.id} className="small ipo-src-row">
-          <span>{s.ok ? '🟢' : s.stale ? '🟡' : '🔴'} <b>{s.name}</b> <span className="muted">{ok(s.count) ? `· ${num(s.count)} rows` : ''}{s.fetched ? ` · ${ago(s.fetched)}` : ''}</span></span>
-          {s.missing?.length > 0 && <span style={{ color: 'var(--warn)' }}>Fields not found: {s.missing.join(', ')}</span>}
-          {s.stale && <span style={{ color: 'var(--warn)' }}>Showing the last good copy. Latest try: {s.error}</span>}
-          {!s.ok && !s.stale && s.error && <span style={{ color: 'var(--bad)' }}>{s.error}</span>}
-          <a className="muted" href={s.url} target="_blank" rel="noreferrer">{s.url}</a>
-        </div>
-      ))}
-    </div>
   )
 }
 
@@ -185,7 +162,7 @@ const LISTS = [
   ['listed', 'Recent 3M', 'Fresh listings', '3M', 'var(--accent)'],
   ['history', 'Last 2 years', 'Listed since', '2Y', '#a78bfa'],
   ['lockins', 'Lock-ins', 'Shares unlocking', 'LK', 'var(--warn)'],
-  ['drhp', 'Filed with SEBI', 'Draft papers (DRHP)', 'DR', 'var(--muted)'],
+  ['drhp', 'Draft filings', 'Draft papers (DRHP)', 'DR', 'var(--muted)'],
 ]
 const BOARDS = [['all', 'All'], ['main', 'Mainboard'], ['sme', 'SME']]
 const GROUP_BY = [['status', 'Status'], ['sector', 'Sector'], ['industry', 'Industry'], ['month', 'Listing month']]
@@ -200,10 +177,10 @@ function MixCell({ pr }) {
   if (!m) return <span className="small muted">{pr.mix_why || '—'}</span>
   return (
     <div className="ipt-mix">
-      <div className="bar">{m.items.map((x, i) => <i key={x.name} style={{ width: `${x.pct}%`, background: MIX_C[i % MIX_C.length] }} title={`${x.name} ${x.pct}%`} />)}{m.not_split > 0 && <i style={{ width: `${m.not_split}%`, background: 'var(--line)' }} title="not split in the source" />}</div>
+      <div className="bar">{m.items.map((x, i) => <i key={x.name} style={{ width: `${x.pct}%`, background: MIX_C[i % MIX_C.length] }} title={`${x.name} ${x.pct}%`} />)}{m.not_split > 0 && <i style={{ width: `${m.not_split}%`, background: 'var(--line)' }} title="unallocated" />}</div>
       {m.items.slice(0, 3).map((x, i) => <div key={x.name} className="ln"><span style={{ color: MIX_C[i % MIX_C.length] }}>●</span> {x.name} <b>{num(x.pct, x.pct % 1 ? 1 : 0)}%</b></div>)}
       {m.items.length > 3 && <div className="ln muted">+{m.items.length - 3} more</div>}
-      <div className="src">{m.single ? 'Single business' : m.items.length > 1 ? `${m.items.length} segments` : 'One segment stated'}{m.period ? ` · ${m.period}` : ''}{m.not_split > 0 ? ` · ${num(m.not_split, 0)}% not split in the source` : ''}</div>
+      <div className="small muted">{m.single ? 'Single business' : m.items.length > 1 ? `${m.items.length} segments` : 'One segment stated'}{m.period ? ` · ${m.period}` : ''}{m.not_split > 0 ? ` · ${num(m.not_split, 0)}% unallocated` : ''}</div>
     </div>
   )
 }
@@ -251,6 +228,7 @@ function IPOPage({ tab }) {
     api(`/api/ipo?market=IN${refresh ? '&refresh=1' : ''}`).then((p) => { setPage(p); setErr('') }).catch((e) => setErr(e.message)).finally(() => setBusy(false))
   }
   useEffect(() => { load(false) }, [])
+  useRefresh(() => load(false), 180000)
   const setGroup = (k) => { setBy(k); try { localStorage.setItem('eql_ipo_by', k) } catch { /* ignore */ } }
   const toggleCol = (k) => { const o = { ...cols, [k]: !cols[k] }; setCols(o); try { localStorage.setItem('eql_ipo_cols', JSON.stringify(o)) } catch { /* ignore */ } }
   const onBoard = (x) => board === 'all' || (board === 'sme' ? x.sme : !x.sme)
@@ -301,14 +279,14 @@ function IPOPage({ tab }) {
     : k === 'drhp' ? (page?.drhp || []).length : (sets[k] || []).filter(onBoard).length)
   const show = (k) => cols[k]
   const nCols = 1 + COLS.filter(([k]) => cols[k]).length
-  const note = { 'Open now': 'bidding now', Upcoming: 'dates announced by NSE', 'Recent 3M': 'moves measured from the final issue price', 'Listed 3–24 months ago': 'from daily prices' }
+  const note = { 'Open now': 'bidding now', Upcoming: 'announced dates', 'Recent 3M': 'moves measured from the final issue price', 'Listed 3–24 months ago': 'from daily prices' }
 
   return (
     <div className="wrap ipo ipt">
       <div className="row between wrapflex" style={{ marginBottom: 12, alignItems: 'flex-end' }}>
         <div>
           <h2 style={{ margin: '4px 0' }}>🚀 IPO research</h2>
-          <div className="small muted">Every issue in one table: what the company does, where its revenue comes from, the issue, demand or listing move, and its latest filing.<span className="src-note"> Live from NSE and SEBI; company profiles from each company's research page, or from the RHP before listing.</span></div>
+          <div className="small muted">Every issue in one table: what the company does, where its revenue comes from, the issue, demand or listing move, and its latest filing.</div>
         </div>
         <div className="row" style={{ gap: 8 }}>
           {pending.length > 0 && <span className="chip">Reading {pending.length} company profile{pending.length > 1 ? 's' : ''}…</span>}
@@ -317,7 +295,7 @@ function IPOPage({ tab }) {
         </div>
       </div>
       {err && <div className="card" style={{ color: 'var(--bad)' }}>{err}</div>}
-      {page?.demo && <div className="card small muted">Demo mode: IPO data comes only from live sources, so this page is empty here.</div>}
+      {page?.demo && <div className="card small muted">Demo mode: IPO information is unavailable.</div>}
       <div className="ipt-lists">
         {LISTS.map(([k, name, sub, short, col]) => (
           <button key={k} className={`ipt-card ${t === k ? 'on' : ''}`} onClick={() => go(`ipo/${k}`)}>
@@ -342,9 +320,8 @@ function IPOPage({ tab }) {
               {colsOpen && <div className="tv-menu" style={{ right: 0, left: 'auto' }}>{COLS.map(([k, l]) => <label key={k}><input type="checkbox" checked={!!cols[k]} onChange={() => toggleCol(k)} />{l}</label>)}</div>}
             </div>
           </div>
-          {!page && !err && <div className="card small muted">Reading NSE and SEBI…</div>}
-          {t === 'history' && <HistoryProgress h={hist} />}
-          {page && !rows.length && <div className="card small muted">{q ? 'Nothing matches the search.' : t === 'open' ? 'No issue is open for bidding on this board right now.' : t === 'upcoming' ? 'NSE lists no upcoming issue for this board right now.' : 'No listing on this board in this window.'}</div>}
+          {!page && !err && <div className="card small muted">Loading issues…</div>}
+          {page && !rows.length && <div className="card small muted">{q ? 'Nothing matches the search.' : t === 'open' ? 'No issue is open for bidding on this board right now.' : t === 'upcoming' ? 'No upcoming issues for this board right now.' : 'No listing on this board in this window.'}</div>}
           {rows.length > 0 && (
             <div className="tbl-wrap ipt-wrap">
               <table className="ipt-tbl">
@@ -362,7 +339,7 @@ function IPOPage({ tab }) {
                         const nxt = (x.lockins || []).find((l) => !l.past)
                         const exp = !nxt && x.kind === 'issue' ? (p?.lockins_expected || []).find((l) => daysTo(l.date, today) >= 0) : null
                         const preList = x.kind === 'issue' ? 'Starts after listing: needs trading days' : undefined
-                        const nseCls = x.kind === 'issue' && !p?.cls ? 'NSE classifies the stock on its listing day' : undefined
+                        const nseCls = x.kind === 'issue' && !p?.cls ? 'Industry details may be available after listing' : undefined
                         const go2 = () => (x.kind === 'issue' ? x.symbol && setOpenRow(isOpen ? null : x.key) : x.symbol && go(`stock/${x.symbol}`))
                         return (
                           <Fragment key={x.key}>
@@ -376,7 +353,7 @@ function IPOPage({ tab }) {
                                   {x.kind === 'issue' && x.symbol && <span className="ipt-chip">{isOpen ? 'Hide details ▲' : 'Details ▼'}</span>}
                                 </div>
                               </td>
-                              {show('what') && <td className="c-what">{p?.about ? <span title={p.about}>{p.about}{p.src === 'RHP' && <span className="src-note small muted"> · from RHP</span>}</span> : <span className="small muted">{p ? p.about_why : '…'}</span>}</td>}
+                              {show('what') && <td className="c-what">{p?.about ? <span title={p.about}>{p.about}</span> : <span className="small muted">{p ? p.about_why : '…'}</span>}</td>}
                               {show('mix') && <td className="c-mix"><MixCell pr={p} /></td>}
                               {show('issue') && <td className="c-issue num">
                                 {x.kind === 'listed' ? <>{ok(x.final_price) ? `₹${num(x.final_price, 2)}` : band(x)}<div className="small muted">listed {fmtDateY(x.listing)}{ok(x.size_cr) ? ` · ${crore(x.size_cr)}` : ''}</div></>
@@ -386,9 +363,9 @@ function IPOPage({ tab }) {
                                 {x.kind === 'listed' ? (x.perf ? <><span>Day 1 <Pct v={x.perf.close_vs_issue} /></span><div className="small">Now <Pct v={x.perf.now_vs_issue} /></div></> : <span className="small muted">{x.perf_note || x.note || '—'}</span>)
                                   : x.status === 'Upcoming' ? <span className="small muted">Not open yet</span> : <><Times v={x.times} /> <span className="small muted">subscribed</span>{x.times_check && !ok(x.times) ? <div className="small muted">{x.times_check}</div> : null}</>}
                               </td>}
-                              {show('filing') && <td className="c-filing">{p?.filing ? <>{p.filing.date && <div className="small muted">{fmtDateY(p.filing.date)} · {p.filing.subject}</div>}{!p.filing.date && <div className="small muted">{p.filing.subject}</div>}{p.filing.text && <div className="ft">{p.filing.text}</div>}{p.filing.url && <a className="small" href={p.filing.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Open ↗</a>}</> : <span className="small muted">{p ? p.filing_why || '—' : '…'}</span>}</td>}
+                              {show('filing') && <td className="c-filing">{p?.filing ? <>{p.filing.date && <div className="small muted">{fmtDateY(p.filing.date)} · {p.filing.subject}</div>}{!p.filing.date && <div className="small muted">{p.filing.subject}</div>}{p.filing.text && <div className="ft">{p.filing.text}</div>}</> : <span className="small muted">{p ? p.filing_why || '—' : '…'}</span>}</td>}
                               {show('sector') && <td className="c-cls" title={nseCls}>{p?.cls?.sector || p?.cls?.macro || <span className="muted">—</span>}</td>}
-                              {show('industry') && <td className="c-cls">{p?.cls?.industry || (p?.rhp_industry ? <span title={p.rhp_industry}>{p.rhp_industry.length > 90 ? `${p.rhp_industry.slice(0, 88)}…` : p.rhp_industry}<span className="src-note small muted"> · RHP</span></span> : <span className="muted" title={nseCls}>—</span>)}</td>}
+                              {show('industry') && <td className="c-cls">{p?.cls?.industry || (p?.rhp_industry ? <span title={p.rhp_industry}>{p.rhp_industry.length > 90 ? `${p.rhp_industry.slice(0, 88)}…` : p.rhp_industry}</span> : <span className="muted" title={nseCls}>—</span>)}</td>}
                               {show('basic') && <td className="c-cls" title={nseCls}>{p?.cls?.basic || <span className="muted">—</span>}</td>}
                               {show('base') && <td title={preList}>{x.base ? <b style={{ color: BASE_TONE[x.base.key] }} title={hist?.base_rules?.[x.base.key]?.rule}>{x.base.label}</b> : '—'}{ok(x.base?.from_high) && <div className="small muted">{signed(x.base.from_high, 1, '%')} from high</div>}</td>}
                               {show('lockin') && <td className="small">{nxt ? <>{fmtDateY(nxt.date)}<div className="muted">{nxt.who === 'anchor' ? `anchor ${nxt.days} days` : nxt.who === 'pre' ? 'pre-IPO, 6 months' : 'promoters, 18 months'}</div></>
@@ -408,13 +385,11 @@ function IPOPage({ tab }) {
             </div>
           )}
           <div className="small muted" style={{ marginTop: 8, lineHeight: 1.6 }}>
-            Tap an open or upcoming issue for NSE's bids by category and price; tap a listed company for its full report; Chart opens it in the Terminal.
-            What it does and Business mix come from the company's research page (business mix only where it states revenue shares, for one period); for an issue not listed yet they come from its Red Herring Prospectus, as does the industry it serves and the expected lock-in dates (counted from the allotment date in the RHP's timetable). Sector, Industry and Basic industry are otherwise NSE's classification, which NSE gives on listing day. IPO base and ADR need trading days, so they start after listing. A blank cell says why. For study only, not investment advice.
+            Select an issue to see bids by category and price. Select a listed company to open its report. Industry details and price history may be incomplete for recent listings.
             {(t === 'history' || show('base')) && Object.values(hist?.base_rules || {}).map((r) => <div key={r.label}><b>{r.label}:</b> {r.rule}</div>)}
           </div>
         </>
       )}
-      {page && <div style={{ marginTop: 14 }}><Sources rows={page.sources} /></div>}
     </div>
   )
 }
@@ -429,14 +404,10 @@ function useHistory(market) {
   const [err, setErr] = useState('')
   const load = () => api(`/api/ipo/history?market=${market}`).then((x) => { setH(x); setErr('') }).catch((e) => setErr(e.message))
   useEffect(() => { load() }, [market])
-  useEffect(() => { if (!h?.status?.running) return undefined; const t = setTimeout(load, 8000); return () => clearTimeout(t) }, [h])
+  useRefresh(load)
   return [h, err]
 }
 
-function HistoryProgress({ h }) {
-  if (!h?.status?.running) return null
-  return <div className="card small">Building the 2-year list from daily prices: {h.status.done}/{h.status.total || '…'} listings{h.rows?.length ? ' (showing the last saved list meanwhile)' : ''}. It refreshes itself.</div>
-}
 
 export function IpoHistory({ market, board = 'all' }) {
   const [h, err] = useHistory(market)
@@ -464,7 +435,6 @@ export function IpoHistory({ market, board = 'all' }) {
   if (!h) return <div className="card small muted">Loading listings…</div>
   return (
     <>
-      <HistoryProgress h={h} />
       <div className="ipo-kpis" style={{ marginBottom: 10 }}>
         <KPI k={`Listed in the last ${(RANGES.find((r) => r[0] === range) || RANGES[0])[1]}`} v={rows.length} s={`${m.length} measured with daily prices`} />
         <KPI k="Above issue price now" v={m.length ? `${m.filter((x) => x.perf.now_vs_issue > 0).length} of ${m.length}` : '—'} s={m.length ? `median ${signed(med('now_vs_issue'), 1, '%')}` : null} />
@@ -519,7 +489,6 @@ export function LockinCalendar({ board = 'all' }) {
   if (!h) return <div className="card small muted">Loading listings…</div>
   return (
     <>
-      <HistoryProgress h={h} />
       <div className="card small">{h.lockin_note}</div>
       {!ev.length ? <div className="card small muted">No lock-in ends in the next 120 days for listings of the last 2 years.</div> : (
         <div className="tbl-wrap"><table className="tbl ipo-tbl"><thead><tr><th style={{ textAlign: 'left' }}>Date</th><th style={{ textAlign: 'left' }}>Company</th><th style={{ textAlign: 'left' }}>Who can sell</th><th>Now vs issue</th><th>From high</th></tr></thead>
@@ -547,7 +516,7 @@ function UsName({ x }) {
 }
 
 function UsUpcoming({ rows, today }) {
-  if (!rows.length) return <div className="card small muted">Nasdaq's calendar lists no IPO expected to price right now.</div>
+  if (!rows.length) return <div className="card small muted">No upcoming offers at present.</div>
   return (
     <div className="tbl-wrap"><table className="tbl ipo-tbl"><thead><tr>
       <th style={{ textAlign: 'left' }}>Company</th><th>Expected pricing</th><th>Price range</th><th>Shares offered</th><th>Deal size</th>
@@ -587,7 +556,7 @@ function UsPriced({ rows, stats }) {
       <div className="row" style={{ gap: 6, margin: '4px 0 8px', flexWrap: 'wrap' }}>
         {[['date', 'Latest first'], ['size', 'Biggest deals'], ['best', 'Best day 1'], ['worst', 'Worst day 1'], ['now', 'Best since IPO']].map(([k, l]) => <button key={k} className={`chip ${sort === k ? 'ipo-on' : ''}`} onClick={() => setSort(k)}>{l}</button>)}
       </div>
-      {!rows.length ? <div className="card small muted">No IPO priced in the last 120 days on Nasdaq's calendar.</div> : (
+      {!rows.length ? <div className="card small muted">No IPO priced in the last 120 days.</div> : (
         <div className="tbl-wrap"><table className="tbl ipo-tbl"><thead><tr>
           <th style={{ textAlign: 'left' }}>Company</th><th>Priced</th><th>IPO price</th><th>Deal size</th><th>Day-1 open</th><th>Day-1 close</th><th>Now</th><th>Range since</th>
         </tr></thead><tbody>
@@ -605,13 +574,13 @@ function UsPriced({ rows, stats }) {
           ))}
         </tbody></table></div>
       )}
-      <div className="small muted" style={{ marginTop: 6 }}>Moves are against the IPO price on Nasdaq's calendar, from daily prices. Day 1 = first trading day on or after the pricing date. Tap a company for its stock report.</div>
+      <div className="small muted" style={{ marginTop: 6 }}>Moves are against the IPO price, from daily prices. Day 1 = first trading day on or after the pricing date. Tap a company for its stock report.</div>
     </>
   )
 }
 
 function UsFiled({ rows, withdrawn }) {
-  if (!rows.length) return <div className="card small muted">{withdrawn ? 'No withdrawn IPOs in this window.' : 'No new SEC filings in this window.'}</div>
+  if (!rows.length) return <div className="card small muted">{withdrawn ? 'No withdrawn IPOs in this window.' : 'No new filings in this window.'}</div>
   return (
     <>
       <div className="tbl-wrap"><table className="tbl ipo-tbl"><thead><tr>
@@ -625,12 +594,12 @@ function UsFiled({ rows, withdrawn }) {
           </tr>
         ))}
       </tbody></table></div>
-      <div className="small muted" style={{ marginTop: 6 }}>{withdrawn ? 'Companies that pulled their IPO plans.' : 'Companies that filed an IPO registration with the SEC. Filing is not approval, and the size is the proposed amount.'}</div>
+      <div className="small muted" style={{ marginTop: 6 }}>{withdrawn ? 'Companies that pulled their IPO plans.' : 'Companies that filed an IPO registration. Filing is not approval, and the size is the proposed amount.'}</div>
     </>
   )
 }
 
-const US_TABS = [['upcoming', 'Upcoming'], ['priced', 'Recently priced'], ['history', 'Last 2 years'], ['filed', 'Filed with SEC'], ['withdrawn', 'Withdrawn']]
+const US_TABS = [['upcoming', 'Upcoming'], ['priced', 'Recently priced'], ['history', 'Last 2 years'], ['filed', 'Filed'], ['withdrawn', 'Withdrawn']]
 
 function UsIPOPage({ tab }) {
   const [page, setPage] = useState(null)
@@ -642,22 +611,23 @@ function UsIPOPage({ tab }) {
     api(`/api/ipo?market=US${refresh ? '&refresh=1' : ''}`).then((p) => { setPage(p); setErr('') }).catch((e) => setErr(e.message)).finally(() => setBusy(false))
   }
   useEffect(() => { load(false) }, [])
+  useRefresh(() => load(false), 180000)
   const today = page?.today
   const wk = (page?.upcoming || []).filter((x) => { const d = daysTo(x.expected, today); return d !== null && d >= 0 && d <= 7 }).length
   const filed30 = (page?.filed || []).filter((x) => daysTo(x.filed, today) >= -30).length
   return (
     <div className="wrap ipo">
       <div className="row between wrapflex" style={{ marginBottom: 10 }}>
-        <div><h2 style={{ margin: '4px 0' }}>🚀 IPO research</h2><div className="small muted">🇺🇸 Live<span className="src-note"> from Nasdaq's IPO calendar</span> · deal sizes checked against shares × price</div></div>
+        <div><h2 style={{ margin: '4px 0' }}>🚀 IPO research</h2><div className="small muted">🇺🇸 Live · deal sizes checked against shares × price</div></div>
         <button className="btn small" disabled={busy} onClick={() => load(true)}>{busy ? 'Refreshing…' : '↻ Refresh'}</button>
       </div>
       {err && <div className="card" style={{ color: 'var(--bad)' }}>{err}</div>}
-      {page?.demo && <div className="card small muted">Demo mode: IPO data comes only from live sources, so this page is empty here.</div>}
+      {page?.demo && <div className="card small muted">Demo mode: IPO information is unavailable.</div>}
       {page && (
         <div className="ipo-kpis top">
           <KPI k="Expected to price" v={(page.upcoming || []).length} s={`${wk} within 7 days`} />
           <KPI k="Priced in last 120 days" v={(page.priced || []).length} s={page.stats?.main?.n ? `${page.stats.main.above_listing} of ${page.stats.main.n} closed day 1 above IPO price` : null} />
-          <KPI k="New SEC filings (30 days)" v={filed30} s="companies preparing to list" />
+          <KPI k="New filings (30 days)" v={filed30} s="companies preparing to list" />
           <KPI k="Withdrawn" v={(page.withdrawn || []).length} s="in the last few months" />
         </div>
       )}
@@ -666,13 +636,12 @@ function UsIPOPage({ tab }) {
           {US_TABS.map(([k, label]) => <button key={k} className={`tab ${t === k ? 'on' : ''}`} onClick={() => go(`ipo/${k}`)}>{label}{page && page[k] ? ` · ${page[k].length}` : ''}</button>)}
         </div>
       </div>
-      {!page && !err && <div className="card small muted">Reading Nasdaq's IPO calendar…</div>}
+      {!page && !err && <div className="card small muted">Loading issues…</div>}
       {page && t === 'upcoming' && <UsUpcoming rows={page.upcoming || []} today={today} />}
       {page && t === 'priced' && <UsPriced rows={page.priced || []} stats={page.stats} />}
       {page && t === 'filed' && <UsFiled rows={page.filed || []} />}
       {page && t === 'withdrawn' && <UsFiled rows={page.withdrawn || []} withdrawn />}
       {t === 'history' && <IpoHistory market="US" />}
-      {page && <div style={{ marginTop: 14 }}><Sources rows={page.sources} /></div>}
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useState } from 'react'
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, LineChart,
@@ -58,6 +59,9 @@ export default function Stock({ symbol, tab }) {
     } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
   useEffect(() => { load() }, [symbol])
+  useRefresh(() => api(`/api/stock/${encodeURIComponent(symbol)}`).then((r) => {
+    if (r.symbol === d?.symbol) setD(r)
+  }).catch(() => {}), 300000)
 
   if (err && !d) return <div className="card empty"><div style={{ fontSize: 30 }}>⚠️</div><p>{err}</p><button className="btn" onClick={() => load()}>Try again</button></div>
   if (!d) return <Loading text={`Researching ${symbol}… (first load takes a few seconds)`} />
@@ -75,7 +79,7 @@ export default function Stock({ symbol, tab }) {
           <div className="grow" style={{ marginLeft: 12 }}>
             <h2 className="h-name">{c.name}</h2>
             <div className="small muted" style={{ margin: '4px 0 8px' }}>
-              {flag(d.symbol)} {isUS(d.symbol) ? `US: ${ticker(d.symbol)} · SEC filings` : [c.nse_symbol && `NSE: ${c.nse_symbol}`, c.bse_code && `BSE: ${c.bse_code}`].filter(Boolean).join(' · ')}
+              {flag(d.symbol)} {isUS(d.symbol) ? `US: ${ticker(d.symbol)}` : [c.nse_symbol && `NSE: ${c.nse_symbol}`, c.bse_code && `BSE: ${c.bse_code}`].filter(Boolean).join(' · ')}
               {d.view === 'standalone' && ' · standalone numbers'}
               {d.fno && <span className="fno-badge" title="This stock has futures & options on NSE">F&O · lot {num(d.fno.lot)}</span>}
             </div>
@@ -100,7 +104,7 @@ export default function Stock({ symbol, tab }) {
           <div><div className="small muted">P/E</div><b>{num(m.pe, 1)}</b></div>
         </div>
         <div className="row between small muted" style={{ marginTop: 10 }}>
-          <span>Data {ago(d.fetched_at)}<span className="src-note"> · <a href={d.source} target="_blank" rel="noreferrer">source</a></span></span>
+          <span>Data {ago(d.fetched_at)}</span>
           <button className="btn small" disabled={busy} onClick={() => load(true)}>{busy ? 'Refreshing…' : '↻ Refresh'}</button>
         </div>
       </div>
@@ -205,7 +209,7 @@ function Overview({ d }) {
         <p style={{ margin: 0, lineHeight: 1.5 }}>{c.about || <span className="muted">No description available.</span>}</p>
         {c.website && <p className="small" style={{ marginBottom: 0 }}><a href={c.website} target="_blank" rel="noreferrer">{c.website}</a></p>}
         {(c.pros?.length > 0 || c.cons?.length > 0) && <>
-          <h4>Source's own pros & cons</h4>
+          <h4>Strengths and risks</h4>
           <ul className="list">
             {c.pros.map((t, i) => <li key={'p' + i}><span className="ic t-good">+</span>{t}</li>)}
             {c.cons.map((t, i) => <li key={'c' + i}><span className="ic t-bad">−</span>{t}</li>)}
@@ -552,7 +556,7 @@ function Price({ d }) {
 
 
 // ---------------------------------------------------------------- 🇺🇸 company without annual SEC figures yet
-const KIND = { new_listing: ['🆕', 'New listing'], spac: ['🧩', 'SPAC (blank-check company)'], fund: ['🏦', 'Fund or trust'], no_financials: ['📄', 'No tagged financials on SEC'] }
+const KIND = { new_listing: ['🆕', 'New listing'], spac: ['🧩', 'SPAC (blank-check company)'], fund: ['🏦', 'Fund or trust'], no_financials: ['📄', 'No tagged financials'] }
 const usd = (v) => (ok(v) ? (Math.abs(v) >= 1000 ? `$${num(v / 1000, 2)} B` : `$${num(v, v < 10 ? 2 : 0)} M`) : '—')
 const dt = (s) => (s ? new Date(s + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
@@ -597,7 +601,6 @@ function NewListing({ p, money, tab }) {
                 <Tile k="Day-1 close" v={mv ? signed(mv.close_vs_issue, 1, '%') : '—'} s="vs IPO price" />
                 <Tile k="Range since" v={mv ? `${signed(mv.low_vs_issue, 0, '%')} to ${signed(mv.high_vs_issue, 0, '%')}` : '—'} s="low / high vs IPO price" />
               </div>
-              <div className="small muted">From Nasdaq's IPO calendar and daily prices.</div>
             </div>
           )}
           {p.quarters?.columns?.length > 0 && (
@@ -612,10 +615,10 @@ function NewListing({ p, money, tab }) {
               <div className="grid4"><Tile k="Total assets" v={usd(p.balance.assets)} /><Tile k="Shareholders' equity" v={usd(p.balance.equity)} /></div>
             </div>
           )}
-          {p.reporting?.fx && <div className="small muted">Reports in {p.reporting.currency}; converted at 1 {p.reporting.currency} = ${num(p.reporting.fx.rate, 6)} ({p.reporting.fx.source}, {p.reporting.fx.date}).</div>}
+          {p.reporting?.fx && <div className="small muted">Reports in {p.reporting.currency}; converted at 1 {p.reporting.currency} = ${num(p.reporting.fx.rate, 6)} ({p.reporting.fx.date}).</div>}
           <div className="card small">
             <b>What is not here, and why:</b> scores, fair value, 3·5·10-year outlook, forensics and valuation need full-year figures
-            from a 10-K / 20-F. {p.kind === 'new_listing' ? 'They appear on this page by themselves once SEC has the first annual report (quarterly figures show above as soon as a 10-Q is filed).' : p.kind === 'spac' ? 'A SPAC has none until it merges with an operating company.' : 'SEC has none for this company.'}
+            from a 10-K / 20-F. {p.kind === 'new_listing' ? 'They appear on this page by themselves once the first annual report is available (quarterly figures show above as soon as a 10-Q is filed).' : p.kind === 'spac' ? 'A SPAC has none until it merges with an operating company.' : 'Full-year figures are unavailable for this company.'}
           </div>
         </>
       )}
@@ -623,10 +626,9 @@ function NewListing({ p, money, tab }) {
       {t === 'money' && <StockMoney data={money} />}
       {t === 'documents' && (
         <div className="card">
-          {p.prospectus.length > 0 && <><h3>Prospectus</h3>{p.prospectus.map((f) => <div key={f.url} className="row between mv"><a href={f.url} target="_blank" rel="noreferrer">{f.form}</a><span className="small muted">filed {dt(f.filed)}</span></div>)}</>}
+          {p.prospectus.length > 0 && <><h3>Prospectus</h3>{p.prospectus.map((f) => <div key={f.document_id || f.form + f.filed} className="row between mv"><span>{f.form}</span><span className="small muted">filed {dt(f.filed)}</span></div>)}</>}
           <h3 style={{ marginTop: 12 }}>Reports and announcements</h3>
-          {p.reports.length ? p.reports.map((f) => <div key={f.url} className="row between mv"><a href={f.url} target="_blank" rel="noreferrer">{f.form}{f.period ? ` · period ${f.period}` : ''}</a><span className="small muted">filed {dt(f.filed)}</span></div>) : <div className="small muted">None yet.</div>}
-          <div className="small muted" style={{ marginTop: 8 }}>SEC EDGAR · CIK {p.cik}{p.first_filing ? ` · first filing ${dt(p.first_filing)}` : ''}</div>
+          {p.reports.length ? p.reports.map((f) => <div key={f.document_id || f.form + f.filed} className="row between mv"><span>{f.form}{f.period ? ` · period ${f.period}` : ''}</span><span className="small muted">filed {dt(f.filed)}</span></div>) : <div className="small muted">None yet.</div>}
         </div>
       )}
     </>

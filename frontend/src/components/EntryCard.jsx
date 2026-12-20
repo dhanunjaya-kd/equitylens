@@ -37,9 +37,8 @@ function PriceBar({ e }) {
 }
 
 function Track({ t, e }) {
-  const run = <code>python tools\entry_backtest.py</code>
   if (!t || t.rules_version !== e.rules_version) {
-    return <div className="small muted">The track record for these rules appears after running {run} once.</div>
+    return <div className="small muted">No matching historical record is available yet.</div>
   }
   const b = t.by_rule?.[e.rule]
   const st = e.checks?.value?.state && t.by_state?.[e.checks.value.state]
@@ -106,8 +105,6 @@ function Edge({ t, e }) {
 // ------------------------------------------------------------------ AI research on the entry
 export const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
 const STANCE = { agrees: ['good', 'Agrees with the engine'], partly: ['ok', 'Partly agrees'], disagrees: ['warn', 'Disagrees · verdict unchanged'] }
-const SRC = { quarters: 'Quarters', profit_loss: 'P&L', balance_sheet: 'Balance sheet', cash_flow: 'Cash flow', valuation: 'Valuation', forensics: 'Forensics',
-  peers: 'Peers', shareholding: 'Shareholding', technicals: 'Technicals', track_record: 'Track record', entry: 'Entry card' }
 export const CONF = { high: 'var(--good)', medium: 'var(--text)', low: 'var(--warn)' }
 
 export function Busy({ text }) {
@@ -124,7 +121,7 @@ function Points({ title, items, color }) {
       {!items?.length && <div className="small muted" style={{ marginTop: 4 }}>Nothing strong enough in the data.</div>}
       {items?.map((x, i) => (
         <div key={i} style={{ marginTop: 8 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 600 }}>{x.point} {x.source && <span className="chip" style={{ fontSize: 10.5, padding: '1px 6px', marginLeft: 4 }}>{SRC[x.source] || x.source}</span>}</div>
+          <div style={{ fontSize: 13.5, fontWeight: 600 }}>{x.point}</div>
           <div className="small muted" style={{ lineHeight: 1.45 }}>{x.evidence}</div>
           <Unverified list={x.unverified} />
         </div>

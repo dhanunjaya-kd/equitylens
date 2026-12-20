@@ -173,16 +173,6 @@ export function Kpi({ k, v, s, c }) {
   return <div className="tile"><div className="k">{k}</div><div className="v" style={{ color: c, fontSize: 20 }}>{v}</div>{s && <div className="s">{s}</div>}</div>
 }
 
-export function Progress({ st, what }) {
-  if (!st?.running) return null
-  return (
-    <div className="card small">
-      Downloading {what}: {st.done.toLocaleString('en-IN')} of {st.total.toLocaleString('en-IN')} · one time only, in the background · this page fills in as it goes
-      <div className="progress"><div style={{ width: `${st.total ? (st.done / st.total) * 100 : 0}%` }} /></div>
-    </div>
-  )
-}
-
 export function Unavailable({ children }) {
   return <div className="small" style={{ color: 'var(--warn)', padding: '6px 0' }}>{children}</div>
 }

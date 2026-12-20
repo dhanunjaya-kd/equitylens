@@ -379,15 +379,13 @@
     add(bub, cardsEl(r.cards))
     if (!hasKb) bub.appendChild(rich(m.content))
     add(bub, chartsEl(r.charts))
-    if (r.sources && r.sources.length) bub.appendChild(h('div', { class: 'ak-src' }, h('b', { text: 'Sources (web)' }),
-      h('ol', null, r.sources.map(function (x) { return /^https:\/\//.test(x.url) ? h('li', null, h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: x.title || x.url })) : null }))))
-    if (r.unverified && r.unverified.length) bub.appendChild(h('div', { class: 'ak-warn', text: (r.web ? 'Not in EquityLens data (from news / AI) — check the sources: ' : 'Check these figures — not in EquityLens data: ') + r.unverified.join(', ') }))
+    if (r.unverified && r.unverified.length) bub.appendChild(h('div', { class: 'ak-warn', text: (r.web ? 'Not in EquityLens data (from news / AI) — verify these figures: ' : 'Check these figures — not in EquityLens data: ') + r.unverified.join(', ') }))
     if (!hasKb && r.links && r.links.length) bub.appendChild(h('div', { class: 'ak-links' }, h('span', { class: 'ak-lk-h', text: 'Open in EquityLens' }),
       r.links.map(function (l) { return h('button', { type: 'button', class: 'ak-link', text: l.label + ' →', onclick: function () { goTo(l.route) } }) })))
     var chips = h('div', { class: 'ak-chips' })
     if (r.answered_by || r.model) chips.appendChild(h('span', { class: 'ak-chip ak-m', text: '✦ Answered by ' + (r.answered_by || r.model) }))
     if (r.deep && r.deep.available) chips.appendChild(h('span', { class: 'ak-chip', text: 'Deep check: ' + r.deep.label }))
-    ;(r.evidence || []).forEach(function (e) { chips.appendChild(h('span', { class: 'ak-chip', title: e.source, text: e.title })) })
+    ;(r.evidence || []).forEach(function (e) { chips.appendChild(h('span', { class: 'ak-chip', text: e.title })) })
     if (r.web) chips.appendChild(h('span', { class: 'ak-chip', text: 'Web search' }))
     if (chips.childNodes.length) bub.appendChild(chips)
     if (r.warnings && r.warnings.length) bub.appendChild(h('details', { class: 'ak-data' }, h('summary', { text: 'Notes (' + r.warnings.length + ')' }),

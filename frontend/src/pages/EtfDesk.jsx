@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, num, ok } from '../util'
@@ -64,7 +65,7 @@ function Growth({ symbol }) {
   const [h, setH] = useState(null)
   useEffect(() => { if (!symbol) return; setH(null); api(`/api/etfs/history?symbol=${encodeURIComponent(symbol)}`).then(setH).catch((e) => setH({ status: 'unavailable', reason: e.message })) }, [symbol])
   if (!symbol) return null
-  if (!h) return <div className="small muted">Reading {symbol}'s last year from NSE… (about 10 seconds)</div>
+  if (!h) return <div className="small muted">Reading {symbol}'s last year… (about 10 seconds)</div>
   if (h.status !== 'ready') return <div className="small muted">Chart not available for {symbol}: {h.reason}</div>
   const last = h.points[h.points.length - 1]
   return (
@@ -90,7 +91,7 @@ function Tracking({ asset }) {
   useEffect(() => { setT(null); api(`/api/etfs/tracking?asset=${encodeURIComponent(asset)}`).then(setT).catch((e) => setT({ status: 'unavailable', reason: e.message })) }, [asset])
   if (!t) return <div className="small muted">Reading the index's Total Return Index… (the first time can take a minute)</div>
   if (t.status !== 'ready') return <div className="small muted">Tracking check not available: {t.reason}</div>
-  if (!t.rows.length) return <div className="small muted">No ETF on this index has a full year of NSE price history to compare.</div>
+  if (!t.rows.length) return <div className="small muted">No ETF on this index has a full year of price history to compare.</div>
   const bars = t.rows.map((r) => ({ s: r.symbol, g: r.gap }))
   return (
     <>
@@ -134,6 +135,7 @@ export default function EtfDesk() {
   const [d, setD] = useState(null), [err, setErr] = useState(''), [kind, setKind] = useState('equity'), [asset, setAsset] = useState(''), [q, setQ] = useState(''), [sel, setSel] = useState('')
   const load = (force) => api(`/api/etfs${force ? '?force=1' : ''}`).then((x) => { setD(x); setErr('') }).catch((e) => setErr(e.message))
   useEffect(() => { load(false) }, [])
+  useRefresh(() => load(false), 300000)
   const groups = useMemo(() => {
     const g = {}
     for (const r of (d?.rows || []).filter((x) => x.kind === kind)) (g[r.asset] ||= []).push(r)
@@ -146,7 +148,7 @@ export default function EtfDesk() {
     return w ? (d?.rows || []).filter((x) => `${x.symbol} ${x.asset} ${x.asset_raw || ""}`.toLowerCase().includes(w)).sort((a, b) => b.value - a.value).slice(0, 30) : null
   }, [d, q])
   if (err) return <div className="card t-bad">{err}</div>
-  if (!d) return <div className="card small muted">Loading NSE's ETF list…</div>
+  if (!d) return <div className="card small muted">Loading ETFs…</div>
   if (d.error) return <div className="card small t-bad">{d.error}</div>
   const g = groups.find((x) => x.asset === asset) || groups[0]
   const shown = found || g?.rows || []
@@ -195,7 +197,7 @@ export default function EtfDesk() {
               <td className="small">{ok(r.lo52) && ok(r.hi52) ? `₹${r.lo52} – ₹${r.hi52}` : '—'}</td>
             </tr>))}</tbody>
         </table></div>
-        <Why><b>Above / below NAV</b> compares yesterday's closing price with the NAV the fund published for the same day ({d.nav_date || 'NSE\'s NAV date'}). Within ±0.5% is normal; beyond ±2% you are paying much more (or getting much less) than what the units hold. <b>Live</b> uses today's price against that same older NAV, so it also contains today's market move. An ETF with little or no trading can sit far from NAV and be hard to sell; prefer the most traded one on an index. NSE's list does not give the expense ratio or the buy/sell spread; check them on the fund house's page before buying.</Why>
+        <Why><b>Above / below NAV</b> compares yesterday's closing price with the NAV the fund published for the same day ({d.nav_date || 'latest NAV date'}). Within ±0.5% is normal; beyond ±2% you are paying much more (or getting much less) than what the units hold. <b>Live</b> uses today's price against that same older NAV, so it also contains today's market move. An ETF with little or no trading can sit far from NAV and be hard to sell; prefer the most traded one on an index. Check the expense ratio and bid-ask spread before buying.</Why>
       </div>
 
       {pick && (
@@ -236,7 +238,7 @@ export default function EtfDesk() {
       {!found && (kind === 'gold' || kind === 'silver') && (
         <div className="card"><h3>{kind === 'gold' ? 'Gold' : 'Silver'} ETFs vs the world price in rupees</h3><Metal kind={kind} /></div>
       )}
-      <p className="disclaimer">Prices and NAVs from NSE's ETF market watch. Research aid, not investment advice.</p>
+      <p className="disclaimer">Research aid, not investment advice.</p>
     </div>
   )
 }

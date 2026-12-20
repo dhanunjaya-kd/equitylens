@@ -227,7 +227,7 @@ def _build(page, hold, mgr, sips, nav, rank):
     plan = " · ".join(x for x in (s.get("plan"), s.get("option")) if x)
 
     # ---------------- cover
-    st = cover_head("MUTUAL FUND RESEARCH REPORT", sname, " · ".join(x for x in (plan, cat, s.get("amc"), f"AMFI {s['code']}") if x))
+    st = cover_head("MUTUAL FUND RESEARCH REPORT", sname, " · ".join(x for x in (plan, cat, s.get("amc"), f"Scheme {s['code']}") if x))
     if g:
         gl = g[-1]
         text = f"since {_d(g[0]['date'])}" + (f", against ₹{gl['bench']:,.0f} in the {B}." if gl.get("bench") else ".")
@@ -384,7 +384,7 @@ def _build(page, hold, mgr, sips, nav, rank):
         st.append(t_)
         mx = chart_mix(hold.get("mix") or {})
         if mx:
-            st += [Spacer(1, 4), Paragraph("Company size (SEBI large / mid / small cap list)", S["h3"]), mx,
+            st += [Spacer(1, 4), Paragraph("Company size (large / mid / small cap)", S["h3"]), mx,
                    read("Large caps are the 100 biggest listed companies, mid caps the next 150, small caps the rest." +
                         (f" {hold['label']['note']}" if (hold.get("label") or {}).get("note") else ""))]
         lab = hold.get("label") or {}
@@ -452,26 +452,13 @@ def _build(page, hold, mgr, sips, nav, rank):
     facts = [["Objective", mgr.get("objective") or "—"], ["Category", s.get("category") or "—"], ["Riskometer", mgr.get("risk") or "—"], ["Benchmark used here", B or "—"],
              ["ISIN", s.get("isin") or "—"], ["NAV history used", f"{_d((page.get('history') or {}).get('from'))} to {_d((page.get('history') or {}).get('to'))} ({(page.get('history') or {}).get('days', 0):,} days)"]]
     if ter:
-        facts.append(["Expense ratio", f"Direct {ter.get('direct')}% · Regular {ter.get('regular')}% (AMFI, {_d(ter.get('date'))})"])
+        facts.append(["Expense ratio", f"Direct {ter.get('direct')}% · Regular {ter.get('regular')}% ({_d(ter.get('date'))})"])
     if page.get("tracking"):
         tk = page["tracking"]
         facts.append(["Index tracking (1-yr windows)", f"median {tk['median']:+.2f} pts, worst {tk['worst']:+.2f}, best {tk['best']:+.2f}"])
     st.append(table(["", ""], facts, [44 * mm, CW - 44 * mm]))
     st += [Spacer(1, 8 * mm), CondPageBreak(110 * mm)]
 
-    links = [["NAV history of every scheme (AMFI)", "https://www.amfiindia.com/net-asset-value/nav-history"],
-             ["Expense ratio (TER) of every scheme (AMFI)", "https://www.amfiindia.com/ter-of-mf-schemes"]]
-    if B:
-        links.append([f"{B} history (niftyindices.com)", "https://www.niftyindices.com/reports/historical-data"])
-    if hold.get("source_url"):
-        links.append([f"Portfolio file, {_d(hold.get('as_of') or hold.get('month'))} ({s.get('amc')})", hold["source_url"]])
-    if (hold.get("cap_source") or {}).get("url"):
-        links.append([f"AMFI large/mid/small cap list ({hold['cap_source'].get('period')})", hold["cap_source"]["url"]])
-    links += [["Fund managers and riskometer (Kuvera)", "https://kuvera.in/"],
-              ["SEBI categories of mutual fund schemes (AMFI explainer)", "https://amfiindia.com/investor-corner/knowledge-center/SEBI-categorization-of-mutual-fund-schemes.html"],
-              ["AMFI investor centre: NAVs, factsheets, CAS, complaints", "https://www.amfiindia.com/investor-corner/online-center/NAV-info.html"],
-              ["SEBI investor education", "https://investor.sebi.gov.in/"]]
-    st += links_page(links, "NAVs are as published by AMFI each evening. Portfolio weights are as disclosed by the fund house for the month shown.")
     st += [Spacer(1, 6), Paragraph("Glossary", S["h2"]),
            table(["Term", "Meaning"], [["NAV", "Value of one unit, worked out after market close each day."], ["CAGR", "The steady yearly return that turns the start value into the end value."],
                                        ["XIRR", "Yearly return on money invested at different times (used for SIPs)."], ["TRI", "Total Return Index: the index with dividends put back in."],

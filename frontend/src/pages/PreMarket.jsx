@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useState } from 'react'
 import { api, ago, getMarket, go, num, signed } from '../util'
 import SessionDesk from './SessionDesk'
@@ -96,7 +97,7 @@ function Check0845({ d }) {
   if (!c) return null
   const a = t2?.all
   const status = c.proven ? ['var(--good)', 'Passed its test: this is the main call now']
-    : t2 ? ['var(--warn)', `Not proven on past data · tested on ${num(t2.days)} days (${t2.from?.slice(0, 7)} to ${t2.to?.slice(0, 7)}, all the hourly history free sources keep): `
+    : t2 ? ['var(--warn)', `Not proven on past data · tested on ${num(t2.days)} days (${t2.from?.slice(0, 7)} to ${t2.to?.slice(0, 7)}, available hourly history): `
       + `right ${pctOf(a?.v2?.gap_hit)} vs the overnight call ${pctOf(a?.v1?.gap_hit)} vs always guessing ${pctOf(a?.v2?.gap_naive)}. `
       + `It had to beat the overnight call by 5+ points in both halves; it beat it by ${a?.v2?.gap_hit != null && a?.v1?.gap_hit != null ? (a.v2.gap_hit - a.v1.gap_hit).toFixed(1) : '—'}, so the overnight call stays the main call.`]
     : ['var(--muted)', 'Being tested on the last two years of hourly prices']
@@ -176,7 +177,7 @@ function Board({ d }) {
   return (
     <section className="card" aria-label="Overnight markets">
       <h3>Overnight markets</h3>
-      <div className="small muted" style={{ marginTop: -4, marginBottom: 10 }}>What each move means for NIFTY<span className="src-note"> · free Yahoo and NSE data</span> · read at {d.built.slice(11)} IST</div>
+      <div className="small muted" style={{ marginTop: -4, marginBottom: 10 }}>What each move means for NIFTY · read at {d.built.slice(11)} IST</div>
       {groups.map((g) => (
         <div key={g.name} style={{ marginBottom: 12 }}>
           <h4>{g.name}</h4>
@@ -249,13 +250,13 @@ function Brief({ d }) {
   )
 }
 
-function Track({ d, onRun, running }) {
+function Track({ d }) {
   const t = d.track
   const rows = t ? [['2016 → now', t.all], ['2016–20', t.first_half], ['2021 on', t.second_half]] : []
   return (
     <section className="card" aria-label="How the morning call has done">
       <h3>How the morning call has done</h3>
-      {!t && <p className="small muted">The backtest hasn't run yet. It takes under a minute. <button className="btn small" disabled={running} onClick={onRun}>{running ? 'Running…' : 'Run it now'}</button></p>}
+      {!t && <p className="small muted">Historical results are unavailable.</p>}
       {t && (
         <div style={{ overflowX: 'auto' }}>
           <table className="pm-table">
@@ -303,17 +304,13 @@ function Track({ d, onRun, running }) {
 
 function PreMarketPage() {
   const [desk, setDesk] = useState(true)
-  const [d, setD] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false), [running, setRunning] = useState(false)
+  const [d, setD] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false)
   const load = async (refresh) => {
     setBusy(true); setErr(null)
     try { setD(await api(`/api/premarket?market=IN${refresh ? '&refresh=1' : ''}`)) } catch (x) { setErr(x.message) } finally { setBusy(false) }
   }
+  useRefresh(() => api('/api/premarket?market=IN').then((x) => { setD(x); setErr(null) }).catch(() => {}), desk ? 0 : 120000)
   useEffect(() => { if (!desk && !d) load(false) }, [desk])
-  const runBacktest = async () => {
-    setRunning(true)
-    try { await post('/api/premarket/backtest'); for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 4000)); const x = await api('/api/premarket?market=IN&refresh=1'); setD(x); if (x.track) break } }
-    catch (x) { setErr(x.message) } finally { setRunning(false) }
-  }
   return (
     <div className="pm">
       <div className="row" style={{ gap: 8, marginBottom: 12 }}>
@@ -346,8 +343,7 @@ function PreMarketPage() {
           <DayMap m={d.day_map} />
           <Board d={d} />
           <Brief d={d} />
-          <div className="card small muted">Coming next on this page: verified global news (a story counts only when 2+ independent sources report it) and stocks in focus from overnight filings, results, deals and US-listed shares.</div>
-          <Track d={d} onRun={runBacktest} running={running} />
+          <Track d={d} />
         </>
       )}
       </>}

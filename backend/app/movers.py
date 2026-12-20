@@ -267,8 +267,10 @@ def refresh(market: str, block: bool = False, which: str = "") -> dict:
         if st["running"]:
             return status(market)
         if not which:
-            old = store.get_company(f"MOVERS::{market}")
+            old = store.get_company(_key(market))
             which = (old[1].get("universe") if old else None) or "N500"
+            if market == "IN" and store.stamp("MOVERS::include_all"):
+                which = "ALL"
         st.update(running=True, done=0, failed=0, total=0, started=time.time(), universe=which)
         _NO_PAT_TRIED[market] = time.time()          # one reload for missing chart patterns per 6 hours, not a loop
 
@@ -497,6 +499,7 @@ def is_stale(market: str, hit=None) -> bool:
     ts = meta["ts"]
     from . import sessions
     return (not sessions.fresh(market, ts)) \
+        or (not us_mkt and meta["universe"] != "ALL" and bool(store.stamp("MOVERS::include_all"))) \
         or (us_mkt and meta["universe"] != US_UNIVERSE) \
         or (meta["rows"] and not meta["scan"]
             and now - _NO_SCAN_TRIED.get(market, 0) > 6 * 3600) \
@@ -536,9 +539,13 @@ def get(market: str, tf: str = "1D", which: str = "") -> dict:
     hit = store.get_company(_key(market))
     data = hit[1] if hit else None
     now = time.time()
+    if market == "IN" and which == "ALL" and not store.stamp("MOVERS::include_all"):
+        store.put_company("MOVERS::include_all", {"enabled": True})
     if is_stale(market, hit) and not STATE[market]["running"]:
         from . import automation
-        if automation.allowed(f"prices_{market.lower()}"):          # Manual mode: only "Run now" loads prices
+        task = f"prices_{market.lower()}"
+        if automation.allowed(task) and (config.DEMO or not any(automation._state(j)['running'] for j in automation.HEAVY)) and (
+                now - (STATE[market].get("started") or 0) >= 900 or config.DEMO):
             if data and data.get("rows") and not any("scan" in r for r in data["rows"][:20]):
                 _NO_SCAN_TRIED[market] = now
             refresh(market)

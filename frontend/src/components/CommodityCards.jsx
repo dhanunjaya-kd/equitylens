@@ -32,7 +32,7 @@ export default function CommodityCards() {
                 </div>
                 <div className="small muted">{c.inr_chg ? 'in rupees' : 'in dollars'} · 1-year range ${num(c.low52)}–${num(c.high52)}</div>
                 <div className="small" style={{ marginTop: 6 }}>{c.about}</div>
-                {c.funds && <div className="small" style={{ marginTop: 6 }}>{c.funds.count} {c.name.toLowerCase()} funds (Direct, Growth) priced by AMFI today:{' '}
+                {c.funds && <div className="small" style={{ marginTop: 6 }}>{c.funds.count} {c.name.toLowerCase()} funds (Direct, Growth) with a price today:{' '}
                   {c.funds.categories.slice(0, 2).map((cat, i) => <span key={cat}>{i ? ' · ' : ''}<a href={`#/fundleaders/${encodeURIComponent(cat)}`}>{cat.replace(/^.*?-\s*/, '')}</a></span>)}
                   <div className="muted">e.g. {c.funds.sample.slice(0, 2).map((f) => <a key={f.code} href={`#/funds/${f.code}`} style={{ marginRight: 6 }}>{f.name.split(' - ')[0]}</a>)}</div></div>}
               </>)}

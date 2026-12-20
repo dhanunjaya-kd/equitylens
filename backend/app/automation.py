@@ -1,7 +1,7 @@
 """Scans and background jobs: every scan EquityLens runs, in one list (Settings -> Scans), each with Auto / Manual.
 
 Mode
-  * Auto (default): when the app starts (after 20 s) and every minute while it runs, each scan that is switched on
+  * Auto (default): when the app starts (after 5 s) and every minute while it runs, each scan that is switched on
     and out of date is started. Heavy scans run ONE AT A TIME in the order of JOBS (the rest wait in the queue);
     light ones run alongside.
   * Manual: nothing starts by itself - not even from opening a page. A scan runs only when "Run now" / "Run all"
@@ -35,15 +35,20 @@ from . import calendars, config, sessions, store
 
 IST = calendars.IST
 KEY = "AUTO::tasks"
-VERSION = 3
+VERSION = 4
 LOOP_S = 60
-FIRST_S = 20
+FIRST_S = 5
+_tick_lock = threading.RLock()
+# In-process only. A restart can immediately resume unfinished work.
+_attempts: dict[str, float] = {}
+_RETRY_S = 15 * 60
 _started = [False]
 _light = {"us_list": False, "ipo": False}
 
 # id, name, what it fills, heavy (one at a time), on by default
 JOBS = [
     ("prices_in", "Market prices · India", "Market Movers, Scanners, Heatmap, Money flow", True, True),
+    ("fno_in", "F&O watchlist", "Next-session setups", True, True),
     ("classify_in", "NSE classification and shares", "Money flow groups, Heatmap box sizes", False, True),
     ("ipo", "IPO lists (NSE, SEBI, Nasdaq)", "IPO pages, Home", False, True),
     ("ipo_hist_in", "IPO 2-year history · India", "IPO › Last 2 years, Lock-in calendar", True, True),
@@ -67,9 +72,10 @@ def settings() -> dict:
     en = s.get("enabled", {})
     out = {"v": VERSION, "mode": s.get("mode", "auto"), "enabled": {k: en.get(k, v) for k, v in TOGGLES.items()},
            "last": s.get("last", {}), "requested": list(s.get("requested", []))}
-    if hit and s.get("v", 1) < 2:          # v1 saved the old default (US scan off) as if it were a choice: turn it on once
-        out["enabled"]["scan_us"] = True
     if hit and s.get("v", 1) < VERSION:
+        # Migrate profiles whose former public switches could leave data frozen.
+        # Later authenticated operator choices are preserved.
+        out.update(mode="auto", enabled=dict(TOGGLES))
         _save(out)
     return out
 
@@ -79,7 +85,7 @@ _status_memo: list = [0.0, None]
 
 def _save(s: dict) -> None:
     store.put_company(KEY, s)
-    _status_memo[1] = None            # the top-bar ring shows a change at once
+    _status_memo[1] = None
 
 
 def mode() -> str:
@@ -164,6 +170,10 @@ def _ts(key: str) -> Optional[float]:
 def _state(job: str) -> dict:
     """{"running", "done", "total", "started"} for one scan."""
     from . import ipo, jobs, movers, sectors, service
+    if job == "fno_in":
+        from . import fno_scanner
+        with fno_scanner.lock:
+            return dict(fno_scanner.state)
     if job.startswith("prices_"):
         st = movers.STATE[job[-2:].upper()]
         return {"running": st["running"], "done": st.get("done"), "total": st.get("total"), "started": st.get("started")}
@@ -186,6 +196,12 @@ def _state(job: str) -> dict:
 
 def _due(job: str, now: datetime, ts: float, s: dict) -> tuple[bool, str]:
     from . import ipo, jobs, movers, sectors, usuniverse
+    if job == "fno_in":
+        from . import fno_scanner
+        saved = store.get_company(fno_scanner.KEY)
+        day = sessions.latest("IN", now)
+        due = not saved or bool(day and (saved[1].get("day") or "") < day)
+        return (True, "new session") if due else (False, _since("IN", now))
     if job.startswith("prices_"):
         mk = job[-2:].upper()
         return (True, "a market close since the last load") if movers.is_stale(mk) else (False, _since(mk, now))
@@ -196,7 +212,9 @@ def _due(job: str, now: datetime, ts: float, s: dict) -> tuple[bool, str]:
         n = len(sectors.missing(syms))
         return (n > 0, f"{n} stocks to look up" if n else "all looked up")
     if job == "ipo":
-        return (True, "a market close since the last load") if ipo_due(now, s["last"].get("ipo_ts", 0)) else (False, _since("IN", now))
+        completed = store.stamp("IPO::completed")
+        due = any(not sessions.fresh(m, completed, now) for m in ("IN", "US"))
+        return (True, "new session or incomplete update") if due else (False, "up to date")
     if job.startswith("ipo_hist_"):
         mk = job[-2:].upper()
         t = _ts(f"IPO::HIST::{mk}")
@@ -227,12 +245,14 @@ def _due(job: str, now: datetime, ts: float, s: dict) -> tuple[bool, str]:
 
 def _start(job: str, now: datetime, ts: float, s: dict) -> None:
     from . import ipo, jobs, movers, sectors, service, usuniverse
-    if job.startswith("prices_"):
+    if job == "fno_in":
+        from . import fno_scanner
+        fno_scanner.status(start=True)
+    elif job.startswith("prices_"):
         movers.refresh(job[-2:].upper())
     elif job == "classify_in":
         sectors.start_fill(_price_symbols("IN"))
     elif job == "ipo":
-        s["last"]["ipo_ts"] = ts
         _light["ipo"] = True
         threading.Thread(target=_ipo_refresh, daemon=True).start()
     elif job.startswith("ipo_hist_"):
@@ -260,11 +280,16 @@ def _start(job: str, now: datetime, ts: float, s: dict) -> None:
 def _ipo_refresh() -> None:
     from . import ipo
     try:
-        for fn in (lambda: ipo.india(refresh=True), lambda: ipo.us()):     # US months keep their own 30-min / 6-hour cache
+        success = True
+        for fn in (ipo.india, ipo.us):
             try:
-                fn()
+                rows = fn(refresh=True).get("sources", [])
+                if not rows or not all(item.get("ok") for item in rows):
+                    success = False
             except Exception:  # noqa: BLE001
-                pass
+                success = False
+        if success:
+            store.put_company("IPO::completed", {"ok": True})
     finally:
         _light["ipo"] = False
 
@@ -274,7 +299,7 @@ def tick(now: Optional[datetime] = None, ts: Optional[float] = None) -> list[str
     """Start what is wanted: asked for (Run now / Run all), or in Auto mode switched on and out of date.
     Heavy scans one at a time, in JOBS order. Returns what was started."""
     from . import desktop_updates
-    with desktop_updates.admit() as allowed:
+    with _tick_lock, desktop_updates.admit() as allowed:
         return _tick(now, ts) if allowed else []
 
 
@@ -294,16 +319,25 @@ def _tick(now, ts):
                 s["requested"].remove(job)
             continue
         asked = job in s["requested"]
-        want = asked or (auto and enabled(job) and _due(job, now, ts, s)[0])
+        try:
+            want = asked or (auto and enabled(job) and _due(job, now, ts, s)[0])
+        except Exception:  # one unavailable market must not block the other
+            continue
         if job.startswith("scan_") and asked and _state("entry")["running"]:
             want = False                               # stays queued until the entry backtest ends
         if not want:
+            continue
+        # A failed transfer must not monopolise the heavy queue. A manual
+        # owner request can retry immediately. Keep reporting it as due.
+        if not asked and job in _attempts and 0 <= ts - _attempts[job] < _RETRY_S:
             continue
         if job in HEAVY:
             if heavy_busy:
                 continue                               # waits in the queue
             heavy_busy = True
         try:
+            if job in HEAVY or job in ("ipo", "us_list"):
+                _attempts[job] = ts
             _start(job, now, ts, s)
             started.append(job)
         except Exception:  # noqa: BLE001 - one scan failing never stops the others
@@ -316,6 +350,23 @@ def _tick(now, ts):
         pass
     _save(s)
     return started
+
+
+def score_holdings(market: str, symbols: list[str]) -> bool:
+    """Only score unranked holdings when the automatic queue is idle."""
+    from . import desktop_updates, service
+    key = f"holdings_{market}"
+    with _tick_lock, desktop_updates.admit() as admitted:
+        if not admitted or market not in ("IN", "US") or not allowed(f"scan_{market.lower()}"):
+            return False
+        if any(_state(j)["running"] for j in HEAVY):
+            return False
+        now = time.time()
+        if now - _attempts.get(key, 0) < _RETRY_S:
+            return False
+        _attempts[key] = now
+        service.start_scan(market=market, symbols=symbols)
+        return True
 
 
 def broker_reminder(now: datetime, s: dict) -> Optional[str]:
@@ -386,8 +437,8 @@ def status() -> dict:
     now = datetime.now(IST)
     ts = time.time()
     s = settings()
-    last_keys = {"prices_in": "MOVERS::v2::IN", "prices_us": "MOVERS::v2::US", "classify_in": "SECTORS::IN",
-                 "ipo": "IPO::current::v2", "ipo_hist_in": "IPO::HIST::IN", "ipo_hist_us": "IPO::HIST::US", "us_list": "USUNIV::listed"}
+    last_keys = {"fno_in": "FNO_SCANNER::v1", "prices_in": "MOVERS::v2::IN", "prices_us": "MOVERS::v2::US", "classify_in": "SECTORS::IN",
+                 "ipo": "IPO::completed", "ipo_hist_in": "IPO::HIST::IN", "ipo_hist_us": "IPO::HIST::US", "us_list": "USUNIV::listed"}
     rows = []
     for job, name, fills, heavy, _ in JOBS:
         st = _state(job)

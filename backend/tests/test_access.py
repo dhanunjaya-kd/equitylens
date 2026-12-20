@@ -65,7 +65,8 @@ def test_addresses_and_logs():
     logs = config.DATA_DIR / "logs"            # the folder the app was started with (other test files may change the env later)
     logs.mkdir(exist_ok=True)
     (logs / "equitylens.log").write_text("".join(f"line {i}\n" for i in range(500)))
-    j = TestClient(app).get("/api/logs?lines=50").json()
+    assert TestClient(app).get("/api/logs?lines=50").status_code == 403
+    j = access.tail_logs(50)
     t = j["files"]["equitylens.log"]
     assert t.count("\n") == 50 and t.endswith("line 499\n")
 

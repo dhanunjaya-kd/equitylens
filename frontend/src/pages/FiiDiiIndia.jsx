@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, go, signed } from '../util'
 import { Logo } from '../components/ui'
 import {
-  C_CLIENT, C_DII, C_FII, C_IDX, C_PRO, Chart, Chips, Kpi, Legend, LinesChart, Progress, Spark, Tested, Unavailable,
+  C_CLIENT, C_DII, C_FII, C_IDX, C_PRO, Chart, Chips, Kpi, Legend, LinesChart, Spark, Tested, Unavailable,
   cr, dm, dmy, mon, n0, sgnCr, tone,
 } from '../components/FlowCharts'
 
@@ -19,7 +19,7 @@ const nearClose = (by, iso) => {
 
 // ---------------------------------------------------------------- money flows
 function Flows({ d }) {
-  const F = d.fpi, N = F.nsdl, M = F.mf, L = d.latest
+  const F = d.fpi, N = F.confirmed, M = F.mf, L = d.latest
   const [rng0, setRng] = useState(66)
   const rng = rng0 !== 'M' && rng0 > 22 && N.days < rng0 * 0.7 ? 22 : rng0       // a longer range than the history shows 1M
   const niftyBy = useMemo(() => Object.fromEntries(d.nifty || []), [d.nifty])
@@ -51,14 +51,13 @@ function Flows({ d }) {
   const mfRows = M.days.slice(-66).map((r) => ({ date: r.date, net: r.net }))
   return (
     <>
-      <Progress st={N.backfill} what="NSDL's confirmed daily FPI figures (about 5 years)" />
       <div className="fd-kpis">
-        <Kpi k={`FII / FPI net · ${L ? dm(L.date) : '—'}`} v={sgnCr(L?.fii?.net)} c={tone(L?.fii?.net)} s={L?.fii ? `NSE, same evening · bought ${cr(L.fii.buy)} · sold ${cr(L.fii.sell)}` : 'NSE has not published yet'} />
-        <Kpi k={`DII net · ${L ? dm(L.date) : '—'}`} v={sgnCr(L?.dii?.net)} c={tone(L?.dii?.net)} s={L?.dii ? `NSE, same evening · bought ${cr(L.dii.buy)} · sold ${cr(L.dii.sell)}` : 'NSE has not published yet'} />
+        <Kpi k={`FII / FPI net · ${L ? dm(L.date) : '—'}`} v={sgnCr(L?.fii?.net)} c={tone(L?.fii?.net)} s={L?.fii ? `Same evening · bought ${cr(L.fii.buy)} · sold ${cr(L.fii.sell)}` : 'Figures are pending'} />
+        <Kpi k={`DII net · ${L ? dm(L.date) : '—'}`} v={sgnCr(L?.dii?.net)} c={tone(L?.dii?.net)} s={L?.dii ? `Same evening · bought ${cr(L.dii.buy)} · sold ${cr(L.dii.sell)}` : 'Figures are pending'} />
         <Kpi k={`FPI this month · ${fpiMonth ? mon(fpiMonth.month) : mon(cur)}`} v={sgnCr(fpiMonth?.exch)} c={tone(fpiMonth?.exch)}
-          s={fpiMonth ? `NSDL confirmed · ${fpiMonth.days} reporting day${fpiMonth.days === 1 ? '' : 's'} · with IPOs and other primary-market buying ${sgnCr(fpiMonth.equity)}` : 'no NSDL figures for this month yet'} />
+          s={fpiMonth ? `Confirmed · ${fpiMonth.days} reporting day${fpiMonth.days === 1 ? '' : 's'} · with IPOs and other primary-market buying ${sgnCr(fpiMonth.equity)}` : 'no figures for this month yet'} />
         <Kpi k={`Mutual funds · ${mfLast ? mon(mfLast.month) : '—'}`} v={sgnCr(mfLast?.net)} c={tone(mfLast?.net)}
-          s={mfLast ? `SEBI · ${mfLast.days} trading day${mfLast.days === 1 ? '' : 's'} up to ${dm(M.last)} (SEBI runs about 2 weeks behind)` : 'SEBI figures not saved yet'} />
+          s={mfLast ? `${mfLast.days} trading day${mfLast.days === 1 ? '' : 's'} up to ${dm(M.last)} (figures run about 2 weeks behind)` : 'Trading figures not saved yet'} />
       </div>
 
       <div className="card">
@@ -67,15 +66,15 @@ function Flows({ d }) {
           <Chips opts={RNG} value={rng} onChange={setRng} disabled={(v) => (v === 'M' ? N.months.length < 3 : v > 22 && N.days < v * 0.7)} />
         </div>
         <div className="small muted" style={{ margin: '4px 0 8px' }}>
-          NSDL's confirmed figures (custodian-reported), equity bought minus sold on the stock exchanges, ₹ crore{rng === 'M' ? ', added up by month' : ', by NSDL reporting date (each date carries the previous trading day\'s trades)'}.
+          Confirmed figures show equity bought minus sold on the stock exchanges, ₹ crore{rng === 'M' ? ', added up by month' : ', by reporting date (each date carries the previous trading day\'s trades)'}.
           {N.days ? ` ${N.days.toLocaleString('en-IN')} reporting days saved, from ${dm(N.first)} to ${dm(N.last)}.` : ''}
           {N.days > 0 && N.days < 200 ? ' Longer ranges switch on as the 5-year history downloads.' : ''}
         </div>
         {rows.length > 0
           ? <><Chart rows={rows} bars={[{ key: 'net', color: C_FII, label: 'FPI net' }]} line={{ key: 'nifty', color: C_IDX }} lineLabel="NIFTY 50" barFmt={sgnCr} />
             <Legend items={[[C_FII, 'FPI net (confirmed)'], [C_IDX, 'NIFTY 50 close', true]]} /></>
-          : <Unavailable>{F.errors.nsdl || F.errors.nsdl_archive || 'NSDL figures are being downloaded.'}</Unavailable>}
-        {F.errors.nsdl_archive && rows.length > 0 && <div className="small" style={{ color: 'var(--warn)', marginTop: 6 }}>{F.errors.nsdl_archive}</div>}
+          : <Unavailable>{F.errors.confirmed || F.errors.confirmed_archive || 'Figures unavailable.'}</Unavailable>}
+        {F.errors.confirmed_archive && rows.length > 0 && <div className="small" style={{ color: 'var(--warn)', marginTop: 6 }}>{F.errors.confirmed_archive}</div>}
       </div>
 
       {table.length > 0 && (
@@ -86,7 +85,7 @@ function Flows({ d }) {
           </div>
           <div style={{ overflowX: 'auto' }}>
             <table className="pm-table fd-fit" style={{ minWidth: 600 }}>
-              <thead><tr><th>{per === 'y' ? 'Year' : 'Month'}</th><th>FPI, stock exchanges</th><th className="hide-sm">FPI, with IPOs and other primary</th><th>Mutual funds (SEBI)</th><th>NIFTY 50</th></tr></thead>
+              <thead><tr><th>{per === 'y' ? 'Year' : 'Month'}</th><th>FPI, stock exchanges</th><th className="hide-sm">FPI, with IPOs and other primary</th><th>Mutual funds</th><th>NIFTY 50</th></tr></thead>
               {per === 'y' ? (
                 <tbody>{[...N.years].reverse().map((y) => (
                   <tr key={y.year}>
@@ -98,7 +97,7 @@ function Flows({ d }) {
                   </tr>))}</tbody>
               ) : <tbody>{table.map((m) => (
                 <tr key={m.month}>
-                  <td>{mon(m.month)}{m.month === cur ? <span className="small muted"> · so far</span> : null}{m.checked === true ? <span className="small" title="The days add up to NSDL's own month total" style={{ color: 'var(--good)' }}> ✓</span> : m.checked === false ? <span className="small" title="The days do not add up to NSDL's month total: a day is missing or was revised" style={{ color: 'var(--warn)' }}> ⚠</span> : null}</td>
+                  <td>{mon(m.month)}{m.month === cur ? <span className="small muted"> · so far</span> : null}{m.checked === true ? <span className="small" title="The days add up to the reported month total" style={{ color: 'var(--good)' }}> ✓</span> : m.checked === false ? <span className="small" title="The days do not add up to the month total: a day is missing or was revised" style={{ color: 'var(--warn)' }}> ⚠</span> : null}</td>
                   <td style={{ color: tone(m.exch), fontWeight: 700 }}>{sgnCr(m.exch)}</td>
                   <td className="hide-sm" style={{ color: tone(m.equity) }}>{sgnCr(m.equity)}</td>
                   <td style={{ color: tone(m.mf?.net) }}>{m.mf ? sgnCr(m.mf.net) : <span className="muted">not published yet</span>}{m.mf && m.month === M.last?.slice(0, 7) ? <span className="small muted"> · to {dm(M.last)}</span> : null}</td>
@@ -106,7 +105,7 @@ function Flows({ d }) {
                 </tr>))}</tbody>}
             </table>
           </div>
-          <div className="small muted" style={{ marginTop: 6 }}>✓ = the days add up to NSDL's own total for that month. NIFTY 50 = change from the previous {per === 'y' ? 'year' : 'month'}'s last close.{per === 'y' ? ' Mutual fund years: see the SEBI card below.' : ''}</div>
+          <div className="small muted" style={{ marginTop: 6 }}>✓ = the days add up to the reported total for that month. NIFTY 50 = change from the previous {per === 'y' ? 'year' : 'month'}'s last close.{per === 'y' ? ' Mutual fund years: see the mutual funds card below.' : ''}</div>
         </div>
       )}
 
@@ -115,8 +114,8 @@ function Flows({ d }) {
 
       <div className="fd-two">
         <div className="card">
-          <h3 style={{ marginTop: 0 }}>Same-evening NSE figures · FII and DII</h3>
-          <div className="small muted" style={{ marginBottom: 8 }}>NSE's provisional figures come out after about 6 pm but only for that day, so EquityLens saves them each evening. {d.saved_days ? `${d.saved_days} day${d.saved_days === 1 ? '' : 's'} saved since ${dm(d.first_saved)}.` : 'Nothing saved yet.'} This is the only public source for daily DII figures.</div>
+          <h3 style={{ marginTop: 0 }}>Same-evening figures · FII and DII</h3>
+          <div className="small muted" style={{ marginBottom: 8 }}>Provisional figures come out after about 6 pm but only for that day, so EquityLens saves them each evening. {d.saved_days ? `${d.saved_days} day${d.saved_days === 1 ? '' : 's'} saved since ${dm(d.first_saved)}.` : 'Nothing saved yet.'}</div>
           {nse.length >= 5
             ? <><Chart rows={nse.slice(-66)} bars={[{ key: 'fii', color: C_FII, label: 'FII net' }, { key: 'dii', color: C_DII, label: 'DII net' }]} height={200} barFmt={sgnCr} />
               <Legend items={[[C_FII, 'FII / FPI net'], [C_DII, 'DII net']]} /></>
@@ -132,21 +131,20 @@ function Flows({ d }) {
         </div>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Mutual funds · the biggest part of DII</h3>
-          <div className="small muted" style={{ marginBottom: 8 }}>SEBI's daily figures for mutual funds buying and selling shares on the exchanges, ₹ crore. SEBI publishes about two weeks late{M.last ? `; latest day: ${dm(M.last)}` : ''}.</div>
+          <div className="small muted" style={{ marginBottom: 8 }}>Daily figures for mutual funds buying and selling shares on the exchanges, ₹ crore. Figures typically lag by about two weeks{M.last ? `; latest day: ${dm(M.last)}` : ''}.</div>
           {mfRows.length >= 2
-            ? <><Chart rows={mfRows} bars={[{ key: 'net', color: C_DII, label: 'Mutual funds net' }]} height={170} barFmt={sgnCr} /><Legend items={[[C_DII, 'Mutual funds net (SEBI)']]} /></>
-            : <Unavailable>{F.errors.mf || 'SEBI figures not saved yet.'}</Unavailable>}
-          {M.backfill?.archive === false && <div className="small muted" style={{ marginTop: 6 }}>SEBI's older months could not be downloaded; days are added from the month SEBI shows each time it updates.</div>}
+            ? <><Chart rows={mfRows} bars={[{ key: 'net', color: C_DII, label: 'Mutual funds net' }]} height={170} barFmt={sgnCr} /><Legend items={[[C_DII, 'Mutual funds net']]} /></>
+            : <Unavailable>{F.errors.mf || 'Trading figures not saved yet.'}</Unavailable>}
           {M.periods.length > 0 && (
             <div style={{ marginTop: 10 }}>
-              <div className="small muted">Yearly totals (SEBI)</div>
+              <div className="small muted">Yearly totals</div>
               {M.periods.slice(0, 6).map((p) => <div key={p.period} className="pmap-kv"><span className="muted">{p.period}</span><b style={{ color: tone(p.net) }}>{sgnCr(p.net)}</b></div>)}
             </div>)}
         </div>
       </div>
 
-      <Tested title="FPI net buying (NSDL)" test={d.tests.fpi_net} horizons={[['5', '5 sessions'], ['21', '21 sessions (about a month)']]}
-        lag=" (the session after NSDL's reporting date)" lowLabel="Heavy FPI selling (bottom 10%)" highLabel="Heavy FPI buying (top 10%)"
+      <Tested title="FPI net buying" test={d.tests.fpi_net} horizons={[['5', '5 sessions'], ['21', '21 sessions (about a month)']]}
+        lag=" (the session after the reporting date)" lowLabel="Heavy FPI selling (bottom 10%)" highLabel="Heavy FPI buying (top 10%)"
         need={d.tests.fpi_days_needed} needWhat="reporting days" />
     </>
   )
@@ -157,7 +155,7 @@ function Flows({ d }) {
 const PROD = [['idx_fut', 'Index futures'], ['idx_opt', 'Index options'], ['stk_fut', 'Stock futures'], ['stk_opt', 'Stock options']]
 function FutCard({ d }) {
   const P = d.positions.now?.FII, ch = d.positions.change_1d?.FII, wk = d.positions.change_1w?.FII
-  const D = d.fpi.nsdl.deriv_latest
+  const D = d.fpi.confirmed.deriv_latest
   if (!P && !D) return null
   return (
     <div className="card">
@@ -167,7 +165,7 @@ function FutCard({ d }) {
       </div>
       <div className="fd-two eq" style={{ marginTop: 10 }}>
         <div>
-          <div className="small muted" style={{ marginBottom: 6 }}>Open positions at the end of {dmy(d.positions.date)} (NSE, contracts)</div>
+          <div className="small muted" style={{ marginBottom: 6 }}>Open positions at the end of {dmy(d.positions.date)} (contracts)</div>
           {P ? (
             <>
               <div className="pmap-kv"><span className="muted">Index futures, net</span><b style={{ color: tone(P.fut_idx_net) }}>{n0(P.fut_idx_net)} {P.fut_idx_net < 0 ? '(net short)' : '(net long)'}</b></div>
@@ -176,10 +174,10 @@ function FutCard({ d }) {
               <div className="pmap-kv"><span className="muted">Index calls / puts, net</span><b><span style={{ color: tone(P.idx_call_net) }}>{n0(P.idx_call_net)}</span> / <span style={{ color: tone(P.idx_put_net) }}>{n0(P.idx_put_net)}</span></b></div>
               <div className="pmap-kv"><span className="muted">Stock futures, % long</span><b>{P.fut_stk_share}%</b></div>
             </>
-          ) : <Unavailable>No NSE positions file saved yet.</Unavailable>}
+          ) : <Unavailable>No position history available yet.</Unavailable>}
         </div>
         <div>
-          <div className="small muted" style={{ marginBottom: 6 }}>Trades reported on {D ? dmy(D.date) : '—'} (NSDL, all exchanges, ₹ crore)</div>
+          <div className="small muted" style={{ marginBottom: 6 }}>Trades reported on {D ? dmy(D.date) : '—'} (all exchanges, ₹ crore)</div>
           {D ? (
             <table className="pm-table fd-fit" style={{ minWidth: 0 }}>
               <thead><tr><th /><th>Bought</th><th>Sold</th><th>Net</th><th className="hide-sm">Open interest</th></tr></thead>
@@ -188,7 +186,7 @@ function FutCard({ d }) {
                 return <tr key={k}><td>{l}</td><td>{cr(x.buy)}</td><td>{cr(x.sell)}</td><td style={{ color: tone(net), fontWeight: 700 }}>{sgnCr(net)}</td><td className="hide-sm">{cr(x.oi)}</td></tr>
               })}</tbody>
             </table>
-          ) : <Unavailable>NSDL's derivative figures not saved yet.</Unavailable>}
+          ) : <Unavailable>the derivative figures not saved yet.</Unavailable>}
         </div>
       </div>
     </div>
@@ -212,7 +210,7 @@ function Records({ r, first }) {
   ]
   return (
     <div className="card">
-      <h3 style={{ marginTop: 0 }}>FPI records and streaks <span className="small muted src-note">· NSDL, stock exchanges</span></h3>
+      <h3 style={{ marginTop: 0 }}>FPI records and streaks <span className="small muted src-note">· stock exchanges</span></h3>
       <div className="fd-recs">{items.map(([k, v, c]) => <div key={k} className="pmap-kv"><span className="muted">{k}</span><b style={{ color: c, textAlign: 'right' }}>{v}</b></div>)}</div>
     </div>
   )
@@ -232,10 +230,9 @@ function Positions({ d }) {
   const pct = (v) => (v === null || v === undefined ? '—' : `${v}%`)
   return (
     <>
-      <Progress st={d.backfill} what="NSE's daily derivatives-positions files (about 5 years)" />
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Who is long, who is short · {dmy(d.positions.date)}</h3>
-        <div className="small muted" style={{ marginBottom: 8 }}>NSE participant-wise open interest (contracts). Client = individual and other non-institutional traders; Pro = brokers trading their own money. Every contract has a buyer and a seller, so the four groups' nets add up to zero.</div>
+        <div className="small muted" style={{ marginBottom: 8 }}>Open interest by participant (contracts). Client = individual and other non-institutional traders; Pro = brokers trading their own money. Every contract has a buyer and a seller, so the four groups' nets add up to zero.</div>
         {d.positions.date ? (
           <div style={{ overflowX: 'auto' }}>
             <table className="pm-table" style={{ minWidth: 520 }}>
@@ -279,25 +276,25 @@ function Positions({ d }) {
         </>
       )}
       <FpiDeriv d={d} rng={rng} />
-      <Tested title="FPI index futures net buying, ₹ crore (NSDL)" test={d.tests.fpi_fut} horizons={[['5', '5 sessions'], ['21', '21 sessions (about a month)']]}
-        lag=" (the session after NSDL's reporting date)" lowLabel="Heavy FPI futures selling (bottom 10%)" highLabel="Heavy FPI futures buying (top 10%)"
+      <Tested title="FPI index futures net buying, ₹ crore" test={d.tests.fpi_fut} horizons={[['5', '5 sessions'], ['21', '21 sessions (about a month)']]}
+        lag=" (the session after the reporting date)" lowLabel="Heavy FPI futures selling (bottom 10%)" highLabel="Heavy FPI futures buying (top 10%)"
         need={d.tests.fut_days_needed} needWhat="reporting days" />
       <Tested title="FII index futures % long" test={d.tests.fii_futures_share} horizons={[['5', '5 sessions'], ['21', '21 sessions (about a month)']]}
-        lag=" (the next session, since NSE publishes after the market shuts)" lowLabel="FIIs very short (bottom 10%)" highLabel="FIIs very long (top 10%)"
+        lag=" (the next session, since figures arrive after the close)" lowLabel="FIIs very short (bottom 10%)" highLabel="FIIs very long (top 10%)"
         need={d.tests.part_days_needed} needWhat="trading days of positions" />
     </>
   )
 }
 
 function FpiDeriv({ d, rng }) {
-  const rows = (d.fpi.nsdl.deriv || []).slice(-rng)
+  const rows = (d.fpi.confirmed.deriv || []).slice(-rng)
   if (rows.length < 2) return null
   return (
     <div className="card">
-      <h3 style={{ marginTop: 0 }}>FPI index futures · net buying and open interest <span className="small muted">· NSDL, ₹ crore</span></h3>
+      <h3 style={{ marginTop: 0 }}>FPI index futures · net buying and open interest <span className="small muted">· ₹ crore</span></h3>
       <Chart rows={rows} bars={[{ key: 'idx_fut_net', color: C_FII, label: 'Net buying' }]} line={{ key: 'idx_fut_oi', color: C_IDX }} lineLabel="Open interest (₹ Cr)" barFmt={sgnCr} />
       <Legend items={[[C_FII, 'Index futures bought − sold'], [C_IDX, 'Index futures open interest', true]]} />
-      <div className="small muted" style={{ marginTop: 6 }}>Foreign investors' index-futures trades on all Indian exchanges by NSDL reporting date (the previous trading day's trades). {(d.fpi.nsdl.deriv || []).length.toLocaleString('en-IN')} days saved.</div>
+      <div className="small muted" style={{ marginTop: 6 }}>Foreign investors' index-futures trades on all Indian exchanges by reporting date (the previous trading day's trades). {(d.fpi.confirmed.deriv || []).length.toLocaleString('en-IN')} days saved.</div>
     </div>
   )
 }
@@ -307,14 +304,13 @@ function Sectors({ d }) {
   const S = d.fpi.sectors
   const [sort, setSort] = useState('buy')
   if (!S) {
-    return <><Progress st={d.fpi.sectors_backfill} what="NSDL's fortnightly sector reports (about 5 years)" /><div className="card"><Unavailable>{d.fpi.errors.sectors || 'Sector reports are being downloaded.'}</Unavailable></div></>
+    return <><div className="card"><Unavailable>{d.fpi.errors.sectors || 'Sector reports unavailable.'}</Unavailable></div></>
   }
   const n = Math.min(24, S.reports)
   const list = [...S.sectors].filter((s) => s.auc > 0 || s.net !== 0).sort((a, b) => (sort === 'buy' ? b.net - a.net : sort === 'sell' ? a.net - b.net : sort === 'year' ? b.net_1y - a.net_1y : b.auc - a.auc))
   const totRows = S.periods.map((p, i) => ({ date: p, net: S.total_hist[i] }))
   return (
     <>
-      <Progress st={d.fpi.sectors_backfill} what="NSDL's fortnightly sector reports (about 5 years)" />
       <div className="fd-kpis">
         <Kpi k={`FPI net, ${dm(S.net_period[0])} – ${dm(S.net_period[1])}`} v={sgnCr(S.total.net)} c={tone(S.total.net)} s="equity, all sectors" />
         <Kpi k={`Fortnight before (${dm(S.prev_period[0])} – ${dm(S.prev_period[1])})`} v={sgnCr(S.total.net_prev)} c={tone(S.total.net_prev)} />
@@ -345,7 +341,7 @@ function Sectors({ d }) {
               </tr>))}</tbody>
           </table>
         </div>
-        <div className="small muted" style={{ marginTop: 6 }}>NSDL's fortnightly sector-wise FPI report (equity, ₹ crore), published for the 15th and the last day of each month. Net = bought minus sold in that fortnight. Holdings also rise and fall with share prices. The sectors are checked to add up to NSDL's Grand Total before they are used.</div>
+        <div className="small muted" style={{ marginTop: 6 }}>the fortnightly sector-wise FPI report (equity, ₹ crore), published for the 15th and the last day of each month. Net = bought minus sold in that fortnight. Holdings also rise and fall with share prices. The sectors are checked to add up to the Grand Total before they are used.</div>
       </div>
     </>
   )
@@ -364,8 +360,7 @@ function Stocks() {
   }, [s]) // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <div className="card t-bad">⚠️ {err}</div>
   if (!s) return <div className="card empty">Loading…</div>
-  if (s.building && s.scanned) return <div className="card empty">Reading the shareholding of {s.scanned.toLocaleString('en-IN')} scanned stocks… (first time only)</div>
-  if (!s.scanned) return <div className="card"><Unavailable>This list uses the shareholding data from EquityLens's stock scan. Run a scan from Top Picks first.</Unavailable></div>
+  if (s.building || !s.scanned) return <div className="card empty">Shareholding figures are not available yet.</div>
   const list = s[`${who}_${dir}`] || []
   const sm = s.summary[who]
   const W = who === 'fii' ? 'FIIs' : 'DIIs'
@@ -380,8 +375,7 @@ function Stocks() {
       </div>
       <div className="small muted" style={{ margin: '6px 0 10px' }}>
         {W} raised their holding in <b>{sm.up}</b> and cut it in <b>{sm.down}</b> of {sm.n} stocks that have filed {s.quarter}. Change = percentage points of the company's shares, from its quarterly shareholding filing.
-        {' '}Covers the {s.scanned.toLocaleString('en-IN')} stocks EquityLens has scanned{s.in_quarter < s.scanned ? `; ${s.in_quarter.toLocaleString('en-IN')} have filed ${s.quarter} so far` : ''}.
-        {s.updating ? ' Updating with the latest scan…' : ''}
+        {' '}Covers the {s.scanned.toLocaleString('en-IN')} companies with coverage{s.in_quarter < s.scanned ? `; ${s.in_quarter.toLocaleString('en-IN')} have filed ${s.quarter} so far` : ''}.
       </div>
       {s.quarters.length > 1 && <div style={{ marginBottom: 10 }}><Chips opts={s.quarters.slice(0, 4).map(([qq, c]) => [`${qq} (${c})`, qq])} value={s.quarter} onChange={setQ} /></div>}
       {list.length === 0 ? <div className="empty">None.</div> : (
@@ -402,27 +396,6 @@ function Stocks() {
   )
 }
 
-function Sources({ d }) {
-  const F = d.fpi, E = F.errors
-  const rows = [
-    ['NSE same-evening FII / DII', d.saved_days ? `${d.saved_days} day${d.saved_days === 1 ? '' : 's'} saved` : null, (d.error || '').startsWith('NSE cash') ? d.error : null],
-    ['NSE derivatives positions', d.positions.days_saved ? `${d.positions.days_saved.toLocaleString('en-IN')} trading days` : null, (d.error || '').startsWith('NSE positions') ? d.error : null],
-    ['NSDL confirmed FPI, daily', F.nsdl.days ? `${F.nsdl.days.toLocaleString('en-IN')} reporting days (${dm(F.nsdl.first)} – ${dm(F.nsdl.last)}) · ${F.nsdl.months.filter((m) => m.checked).length} of ${F.nsdl.months.filter((m) => m.checked !== null && m.checked !== undefined).length} finished months match NSDL's month totals` : null,
-      [E.nsdl, E.nsdl_archive, F.nsdl.unchecked.length ? `${F.nsdl.unchecked.map(mon).join(', ')}: days do not add up to NSDL's total` : null].filter(Boolean).join(' · ') || null],
-    ['NSDL FPI derivatives, daily', F.nsdl.deriv.length ? `${F.nsdl.deriv.length.toLocaleString('en-IN')} reporting days` : null, null],
-    ['NSDL / CDSL sector reports', F.sectors ? `${F.sectors.reports} fortnights (from ${dm(F.sectors.first)})` : null, E.sectors],
-    ['SEBI mutual fund trades', F.mf.count ? `${F.mf.count.toLocaleString('en-IN')} trading days (${dm(F.mf.first)} – ${dm(F.mf.last)})` : null, E.mf || (F.mf.backfill?.archive === false ? 'older months not available from SEBI; building forward' : null)],
-  ]
-  return (
-    <details className="card small fd-src">
-      <summary><b>Data status</b> <span className="muted">· {rows.filter((r) => r[1]).length} of {rows.length} sources have data</span></summary>
-      {rows.map(([k, v, e]) => (
-        <div key={k} className="pmap-kv"><span>{v ? '✅' : '⏳'} {k}</span><span className="muted" style={{ textAlign: 'right' }}>{v || 'nothing saved yet'}{e ? <div style={{ color: 'var(--warn)' }}>{e}</div> : null}</span></div>
-      ))}
-    </details>
-  )
-}
-
 export default function India({ d, tab }) {
   const t = TABS.some(([k]) => k === tab) ? tab : 'flows'
   return (
@@ -432,8 +405,6 @@ export default function India({ d, tab }) {
       {t === 'positions' && <Positions d={d} />}
       {t === 'sectors' && <Sectors d={d} />}
       {t === 'stocks' && <Stocks />}
-      <Sources d={d} />
-      <p className="disclaimer src-note">Sources: NSE provisional FII/FPI and DII figures (₹ crore, published after about 6 pm, subject to custodian confirmation); NSDL confirmed daily FPI figures and fortnightly sector reports; SEBI mutual fund trading figures; NSE participant-wise open interest files; company shareholding filings (via the EquityLens scan); NIFTY 50 closes from Yahoo Finance. Figures that fail a check (bought − sold = net, sectors add up to the total) are left out, never estimated.{d.error ? ` Last problem: ${d.error}` : ''}</p>
     </>
   )
 }

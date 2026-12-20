@@ -239,6 +239,17 @@ def build_report(symbol: str, refresh: bool = False) -> dict:
     if company.get("market", "IN") == "IN":
         company, price_info = live_price(company, payload["symbol"])
     if company.get("market") == "US":
+        # The financial statements can stay cached across a new US close.
+        # Reuse daily candles so the report matches the rankings.
+        from . import technicals
+        try:
+            bars, _, _, fetched = technicals.get_bars(payload["symbol"], with_time=True)
+            if bars and bars[-1]["t"] >= (company.get("price_date") or ""):
+                company = reprice(company, bars)
+                price_info = {"date": bars[-1]["t"], "live": False,
+                              "fetched_at": technicals.dt.datetime.fromtimestamp(fetched, technicals.IST).isoformat(timespec="minutes")}
+        except Exception:  # keep the cached report if the daily close is unavailable
+            pass
         extras = dict(extras, peers=us_peers(payload["symbol"], company))
     a = analysis.analyse(company, median_pe_from(extras), extras.get("peers"), extras.get("pe_chart"))
     if company.get("market", "IN") == "IN":
@@ -397,9 +408,11 @@ def _scan_worker(limit: Optional[int], market: str = "IN", which: str = "N500", 
         SCAN.update(running=False, current=None, finished_at=time.time(), stop=False)
         if SCAN.pop("no_record", False):           # paused for an update: it runs again after the restart
             return
-        if record_done and finished["total"]:     # the scheduled scan for this market session is done (or stopped on purpose)
+        complete = (finished["total"] and finished["done"] >= finished["total"]
+                    and finished["failed"] < finished["total"] and not finished["stopped"])
+        if record_done and complete:
             store.put_company(f"SCANDONE::{market}", finished)
-        elif record_done:                          # the stock list did not load (offline?): try again in 30 minutes
+        elif record_done:  # empty, interrupted or failed, retry after the cooldown
             store.put_company(f"SCANRETRY::{market}", {"why": finished["stopped"]})
         store.put_company(f"SCANLAST::{market}", finished)
 

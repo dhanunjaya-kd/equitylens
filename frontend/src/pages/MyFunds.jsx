@@ -4,7 +4,7 @@ import { api, num, ok, pct } from '../util'
 import { post } from '../components/EntryCard'
 
 // Funds & Bonds → My Funds. The investor's own CAMS / KFintech CAS, read on this computer. Units, cost and every
-// transaction come from the statement; today's value is units × AMFI's latest NAV; returns are XIRR on those dated
+// transaction come from the statement; today's value is units × the latest NAV; returns are XIRR on those dated
 // transactions; the look-through uses each fund's own monthly portfolio file (same reader as Fund Lens).
 const TIP = { background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, fontSize: 12 }
 const PIE = ['#0f9d8a', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6', '#ec4899', '#84cc16', '#64748b', '#a3a3a3', '#cbd5e1']
@@ -38,7 +38,7 @@ function Upload({ onDone, again }) {
       <h3>{again ? 'Load a newer statement' : 'Load your mutual fund statement (CAS)'}</h3>
       {!again && <div className="small" style={{ marginBottom: 8 }}>
         Ask for a <b>detailed</b> Consolidated Account Statement at camsonline.com (Investor Services → Mailback → CAS – CAMS + KFintech) or at kfintech.com. Choose
-        "Detailed (includes transactions)", period "Since inception", and set a password. The PDF arrives by e-mail and covers every fund house, including what you bought on Groww, Zerodha or any other app. A depository CAS from NSDL or CDSL also works, but has no transactions, so your return can't be worked out from it.
+        "Detailed (includes transactions)", period "Since inception", and set a password. The PDF arrives by e-mail and covers every fund house, including what you bought on Groww, Zerodha or any other app. A depository CAS also works, but has no transactions, so your return can't be worked out from it.
       </div>}
       <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <input ref={file} type="file" accept="application/pdf,.pdf" />
@@ -69,8 +69,8 @@ function Funds({ x }) {
             </tr>))}</tbody>
         </table>
       </div>
-      {x.missing?.length > 0 && <div className="small t-warn" style={{ marginTop: 6 }}>Not matched to AMFI's list, so valued at the statement's own NAV: {x.missing.join(', ')}.</div>}
-      <Why>Cost is what the statement says you paid for the units you still hold. XIRR is the yearly return on your actual dated purchases and sales — the right measure for SIPs, where money goes in at different times. Today's value uses AMFI's latest NAV, which can be a day newer than the statement.</Why>
+      {x.missing?.length > 0 && <div className="small t-warn" style={{ marginTop: 6 }}>Not matched to the available schemes, so valued at the statement's own NAV: {x.missing.join(', ')}.</div>}
+      <Why>Cost is what the statement says you paid for the units you still hold. XIRR is the yearly return on your actual dated purchases and sales — the right measure for SIPs, where money goes in at different times. Today's value uses the latest NAV, which can be a day newer than the statement.</Why>
     </div>
   )
 }
@@ -98,18 +98,18 @@ function Look({ L, total }) {
             <Pie data={L.sectors} dataKey="pct" nameKey="name" innerRadius={50} outerRadius={90} paddingAngle={1}>{L.sectors.map((s, i) => <Cell key={s.name} fill={PIE[i % PIE.length]} />)}</Pie>
             <Tooltip contentStyle={TIP} formatter={(v) => `${Number(v).toFixed(2)}%`} /></PieChart></ResponsiveContainer></div>
           <table className="tbl"><tbody>{L.sectors.map((s, i) => <tr key={s.name}><td style={{ textAlign: 'left' }}><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: PIE[i % PIE.length], marginRight: 6 }} />{s.name}</td><td>{s.pct.toFixed(2)}%</td></tr>)}</tbody></table>
-          <Why>Sector names follow AMFI's industry list; a fund house's own spelling of the same industry is merged into it, and a label that isn't plainly the same is kept as printed. Percentages are of all your fund money; the rest is cash, bonds, gold and anything that is not a share.</Why>
+          <Why>Sector names follow standard industry groups; a fund house's own spelling of the same industry is merged into it, and a label that isn't plainly the same is kept as printed. Percentages are of all your fund money; the rest is cash, bonds, gold and anything that is not a share.</Why>
         </div>
         <div className="card" style={{ flex: '1 1 340px' }}>
           <h3>Company size mix</h3>
-          {!L.has_caps ? <div className="small muted">AMFI's large/mid/small list did not load, so the size mix is not shown.</div> : (
+          {!L.has_caps ? <div className="small muted">The company size list did not load, so the size mix is not shown.</div> : (
             <>
               <div style={{ height: 90 }}><ResponsiveContainer><BarChart data={capRow} layout="vertical" margin={{ left: 0, right: 10 }}>
                 <XAxis type="number" hide domain={[0, 'dataMax']} /><YAxis type="category" dataKey="name" hide />
                 <Tooltip contentStyle={TIP} formatter={(v) => `${Number(v).toFixed(2)}%`} />
                 {CAPS.map(([k, label, c]) => <Bar key={k} dataKey={k} name={label} stackId="a" fill={c} />)}</BarChart></ResponsiveContainer></div>
               <table className="tbl"><tbody>{CAPS.map(([k, label, c]) => <tr key={k}><td style={{ textAlign: 'left' }}><span style={{ display: 'inline-block', width: 9, height: 9, borderRadius: 2, background: c, marginRight: 6 }} />{label}</td><td>{(L.mix?.[k] || 0).toFixed(2)}%</td><td>{rs(total * (L.mix?.[k] || 0) / 100)}</td></tr>)}</tbody></table>
-              <Why>Large = AMFI's top 100 companies by average market value, Mid = 101–250, Small = the rest (AMFI list for the six months to {day(L.cap_period)}). "Not ranked" is a listed share missing from that list, usually a new listing.</Why>
+              <Why>Large = the top 100 companies by average market value, Mid = 101–250, Small = the rest (ranked for the six months to {day(L.cap_period)}). "Not ranked" is a listed share missing from that list, usually a new listing.</Why>
             </>)}
         </div>
       </div>
@@ -191,8 +191,8 @@ export default function MyFunds() {
     <div>
       <div className="card">
         <h2 style={{ margin: '0 0 2px' }}>My Funds</h2>
-        <div className="small muted">Statement {day(x.period.from)} to {day(x.period.to)} · loaded {x.loaded} · values at AMFI's latest NAV</div>
-        {x.depository && <div className="small t-warn" style={{ marginTop: 4 }}>This is a depository statement (NSDL / CDSL): it has holdings and cost but no dated transactions, so "your return" (XIRR) is not shown. A detailed CAS from CAMS or KFintech adds it.</div>}
+        <div className="small muted">Statement {day(x.period.from)} to {day(x.period.to)} · loaded {x.loaded} · values at the latest NAV</div>
+        {x.depository && <div className="small t-warn" style={{ marginTop: 4 }}>This is a depository statement. It has holdings and cost but no dated transactions, so "your return" (XIRR) is not shown. A detailed CAS from CAMS or KFintech adds it.</div>}
         {x.warnings?.length > 0 && <div className="small t-warn" style={{ marginTop: 4 }}>The statement reader noted: {x.warnings.join(' · ')}</div>}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 12 }}>
@@ -200,7 +200,7 @@ export default function MyFunds() {
         <Fact k="Cost of what you hold" v={rs(x.cost)} />
         <Fact k="Gain" v={<span className={tone(x.gain)}>{rs(x.gain)}</span>} sub={x.cost ? `${pct(x.gain / x.cost * 100)} on cost` : null} />
         <Fact k="Your return (XIRR)" v={<span className={tone(x.xirr)}>{x.xirr != null ? pct(x.xirr) : '—'}</span>} sub="all funds, sold ones included" />
-        <Fact k="Average expense ratio" v={x.ter ? `${x.ter.weighted}%` : '—'} sub={x.ter ? `≈ ${rs(x.ter.yearly_rupees)} a year · ${x.ter.covered_pct}% of money` : 'not in AMFI table'} />
+        <Fact k="Average expense ratio" v={x.ter ? `${x.ter.weighted}%` : '—'} sub={x.ter ? `≈ ${rs(x.ter.yearly_rupees)} a year · ${x.ter.covered_pct}% of money` : 'unavailable'} />
       </div>
       {x.regular?.length > 0 && <div className="card small t-warn">Regular plan{x.regular.length > 1 ? 's' : ''}: {x.regular.join(', ')}. The same fund's Direct plan has a lower expense ratio — the gap is shown in Fund Lens under Cost.</div>}
       <div className="card">
@@ -214,7 +214,7 @@ export default function MyFunds() {
       {x.look && <Look L={x.look} total={x.total} />}
       <Upload onDone={setX} again />
       <div className="card small"><button className="btn ghost" onClick={forget}>Remove the saved statement</button></div>
-      <p className="disclaimer">Worked out by EquityLens from your CAS, AMFI NAVs, AMFI's expense-ratio table, AMFI's large/mid/small list and each fund house's monthly portfolio file. Research aid, not investment advice.</p>
+      <p className="disclaimer">Check the valuation dates. For research only.</p>
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { useRefresh } from '../refresh'
 import { useEffect, useMemo, useState } from 'react'
 import { ago, api, getMarket, go, signed, watchlist } from '../util'
 import { Logo } from '../components/ui'
@@ -86,14 +87,12 @@ function Tag({ t }) {
 }
 
 function Item({ it }) {
-  const [open, setOpen] = useState(false)
   const [k, kc] = KIND[it.kind]
-  const first = it.sources[0]
   return (
     <div className={`card nw-item ${it.react?.tone ? `tone-${it.react.tone}` : ''}`}>
       <div className="nw-meta">
         <span style={{ color: kc, fontWeight: 600 }}>{k}</span>
-        <span className="muted">· {it.catLabel} · {first.name}{it.covered > 1 && <button className="nw-more" onClick={() => setOpen(!open)}> +{it.covered - 1} more</button>}</span>
+        <span className="muted">· {it.catLabel}</span>
         <span className="muted" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>{when(it.time)}</span>
       </div>
       {it.url ? <a className="nw-title" href={it.url} target="_blank" rel="noreferrer">{it.title}</a> : <div className="nw-title">{it.title}</div>}
@@ -104,13 +103,11 @@ function Item({ it }) {
         </div>
       )}
       <Evidence it={it} />
-      {!it.react && (it.tags.length > 0 || it.covered > 1) && (
+      {!it.react && (it.tags.length > 0) && (
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 8, alignItems: 'center' }}>
           {it.tags.map((t) => <Tag key={t.symbol} t={t} />)}
-          {it.covered > 1 && <span className="small muted" style={{ marginLeft: 'auto' }}>covered by {it.covered} sources</span>}
         </div>
       )}
-      {open && <div className="nw-srcs">{it.sources.map((s) => <a key={s.name} href={s.url} target="_blank" rel="noreferrer">{s.name} ↗</a>)}</div>}
     </div>
   )
 }
@@ -143,7 +140,7 @@ function Card({ it }) {
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 8, alignItems: 'center' }}>
           {it.react || it.comm ? <Evidence it={it} compact /> : it.tags.slice(0, 3).map((t) => <Tag key={t.symbol} t={t} />)}
         </div>
-        <div className="nw-card-foot"><span className="nw-ell">{it.sources[0].name}{it.covered > 1 ? ` +${it.covered - 1}` : ''}</span><span>{when(it.time)}</span></div>
+        <div className="nw-card-foot"><span>{when(it.time)}</span></div>
       </div>
     </div>
   )
@@ -154,12 +151,11 @@ function Hero({ it }) {
   return (
     <div className={`card nw-hero ${it.image ? '' : 'noimg'}`} onClick={() => it.url && window.open(it.url, '_blank', 'noopener')} style={{ cursor: it.url ? 'pointer' : 'default' }}>
       <div className="nw-hero-text">
-        <div className="nw-meta"><b style={{ color: '#fbbf24' }}>TOP STORY</b><span className="muted">· <span style={{ color: kc }}>{k}</span> · {it.catLabel} · {it.sources.map((x) => x.name).join(', ')} · {when(it.time)}</span></div>
+        <div className="nw-meta"><b style={{ color: '#fbbf24' }}>TOP STORY</b><span className="muted">· <span style={{ color: kc }}>{k}</span> · {it.catLabel} · {when(it.time)}</span></div>
         <div className="nw-hero-title">{it.title}</div>
         {it.summary && it.summary !== it.title && <div className="nw-hero-sum">{it.summary}</div>}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
           {it.tags.map((t) => <Tag key={t.symbol} t={t} />)}
-          {it.covered > 1 && <span className="small muted">covered by {it.covered} sources</span>}
         </div>
       </div>
       {it.image && <div className="nw-hero-pic"><Pic it={it} big /></div>}
@@ -168,8 +164,6 @@ function Hero({ it }) {
 }
 
 function Side({ d }) {
-  const [srcOpen, setSrcOpen] = useState(false)
-  const ok = d.feeds.filter((f) => f.ok).length
   return (
     <>
       <div className="card">
@@ -191,12 +185,6 @@ function Side({ d }) {
               <b style={{ color: m.d1 > 0 ? 'var(--good)' : 'var(--bad)' }}>{signed(m.d1, 2, '%')}</b>
             </button>))}
       </div>
-      <div className="card small">
-        <button className="nw-more" style={{ padding: 0 }} onClick={() => setSrcOpen(!srcOpen)}><b>Sources</b> · {ok} of {d.feeds.length} answering {srcOpen ? '▴' : '▾'}</button>
-        {srcOpen && d.feeds.map((f) => (
-          <div key={f.id} className="pmap-kv"><span>{f.ok ? '✅' : '⚠️'} {f.name}</span><span className="muted">{f.ok ? `${f.count} read` : f.error || 'no answer'}</span></div>))}
-        <div className="muted" style={{ marginTop: 8, lineHeight: 1.5 }}>Headlines and short summaries come from each publisher's own feed; open an item to read it on their site. Price moves are today's, from the app's daily prices. Positive / negative in the F&O stocks view come from each stock's real move since the news, never from the headline.</div>
-      </div>
     </>
   )
 }
@@ -210,13 +198,9 @@ export default function News() {
   const pick = (c) => { setCat(c); setSub('all') }
   const [view, setView] = useState(() => { try { return localStorage.getItem('eql_news_view') || 'cards' } catch { return 'cards' } })
   const pickView = (v) => { setView(v); try { localStorage.setItem('eql_news_view', v) } catch { /* ignore */ } }
-  const load = () => api(`/api/news?market=${mk}`).then(setD).catch((e) => setErr(e.message))
-  useEffect(() => { setD(null); load(); const t = setInterval(load, 5 * 60 * 1000); return () => clearInterval(t) }, [mk]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!d?.running) return undefined
-    const t = setTimeout(load, 8000)
-    return () => clearTimeout(t)
-  }, [d]) // eslint-disable-line react-hooks/exhaustive-deps
+  const load = () => api(`/api/news?market=${mk}`).then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
+  useEffect(() => { setD(null); load() }, [mk])
+  useRefresh(load, d?.items?.length ? 300000 : 30000)
   useEffect(() => {                         // measured extras, asked for only while their chip is open
     if (cat !== 'v:fno' && cat !== 'v:commodities') return undefined
     const which = cat === 'v:fno' ? 'fno' : 'commodities'
@@ -260,7 +244,7 @@ export default function News() {
       <div className="row" style={{ alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
         <h2 style={{ margin: 0 }}>📰 {mk === 'US' ? 'US market news' : 'Market news'}</h2>
         <span className="small muted">{mk === 'US' ? 'Company filings, the Fed and US business news, plus major global events' : 'Company filings, RBI and Indian business news, plus major global events'}
-          {d?.refreshed ? ` · updated ${ago(d.refreshed)}` : ''}{d?.running ? ' · checking for new items…' : ''}</span>
+          {d?.refreshed ? ` · updated ${ago(d.refreshed)}` : ''}</span>
       </div>
       {err && <div className="card t-bad">⚠️ {err}</div>}
       {!d && !err && <div className="card empty">Loading…</div>}
@@ -268,10 +252,10 @@ export default function News() {
         <>
           {d.breaking?.length > 0 && cat === 'all' && kind === 'all' && !mine && !q && (
             <div className="card nw-break">
-              <div className="nw-meta"><b style={{ color: '#ef4444' }}>🔴 BREAKING</b><span className="muted">· serious market-wide events reported by two or more sources, central-bank announcements, and index moves of 2%+ today</span></div>
+              <div className="nw-meta"><b style={{ color: '#ef4444' }}>🔴 BREAKING</b><span className="muted">· major market events, central-bank announcements, and index moves of 2%+ today</span></div>
               {d.breaking.map((b) => (
                 <a key={b.id} className="nw-break-row" href={b.url || undefined} target="_blank" rel="noreferrer">
-                  <b>{b.title}</b><span className="small muted">{b.sources.map((x) => x.name).slice(0, 3).join(', ')} · {when(b.time)}</span>
+                  <b>{b.title}</b><span className="small muted">{when(b.time)}</span>
                 </a>))}
             </div>
           )}
@@ -280,7 +264,7 @@ export default function News() {
               <Hero it={top.find((i) => i.image) || top[0]} />
               {top.length > 1 && (
                 <>
-                  <h4 style={{ margin: '4px 0 8px' }}>Top stories · covered by the most sources</h4>
+                  <h4 style={{ margin: '4px 0 8px' }}>Top stories</h4>
                   <div className="nw-cards nw-cards-top">{top.filter((i) => i !== (top.find((x) => x.image) || top[0])).map((i) => <Card key={i.id} it={i} />)}</div>
                 </>
               )}
