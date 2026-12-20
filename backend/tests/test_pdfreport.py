@@ -7,7 +7,7 @@ from pypdf import PdfReader
 def _check_public_report(pdf):
     text = " ".join(p.extract_text() for p in PdfReader(BytesIO(pdf)).pages).lower()
     assert "important disclaimer" in text and "delayed" in text
-    for term in ("sources & references", "screener.in", "yahoo finance", "kuvera", "amfiindia", "mfapi.in"):
+    for term in ("sources", "screener.in", "yahoo finance", "kuvera", "amfiindia", "mfapi.in"):
         assert term not in text, term
 
 

@@ -381,7 +381,7 @@ def _build(rep: dict, tech: dict) -> bytes:
                           ("Debt / equity", f"{m.get('debt_to_equity')}" if _ok(m.get("debt_to_equity")) else "—", f"interest cover {m.get('interest_coverage')}×" if _ok(m.get("interest_coverage")) else "", None)]))
     st.append(Spacer(1, 7 * mm))
     toc = ["Executive dashboard", "Business quality", "Financial track record", "Statements & ratios", "Forensic checks", "Valuation", "Long-term history",
-           "Technical analysis", "Range & scenarios", "Ownership & entry check", "Documents · Sources · Disclaimer"]
+           "Technical analysis", "Range & scenarios", "Ownership & entry check", "Glossary · Disclaimer"]
     if len(w) > 10:
         st.append(cover_bottom(chart_spark(w), toc))
     st += [NextPageTemplate("page"), PageBreak()]

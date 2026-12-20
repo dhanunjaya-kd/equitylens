@@ -9,6 +9,7 @@ from datetime import date, timedelta
 import numpy as np
 
 from .kit import *  # noqa: F401,F403
+from ..visibility import public_note
 from .kit import plt
 from reportlab.lib.units import mm
 from reportlab.platypus.doctemplate import NextPageTemplate
@@ -249,7 +250,7 @@ def _build(page, hold, mgr, sips, nav, rank):
                            f"Direct {ter.get('direct')}% · Regular {ter.get('regular')}%" if ter else "", None),
                           ("Stocks held", f"{hold['counts']['stocks']}" if hold else "—", f"top 10 = {hold['top10_pct']:.0f}%" if hold else "portfolio not read yet", None)]))
     st.append(Spacer(1, 7 * mm))
-    toc = ["Executive dashboard", "Returns", "Consistency", "SIP replay", "Risk & falls", "Portfolio", "Changes this month", "Managers & costs", "Sources · Glossary · Disclaimer"]
+    toc = ["Executive dashboard", "Returns", "Consistency", "SIP replay", "Risk & falls", "Portfolio", "Changes this month", "Managers & costs", "Glossary · Disclaimer"]
     if len(g) > 10:
         st.append(cover_bottom(chart_spark(quarterly(g, lambda p: p["date"]), B), toc))
     st += [NextPageTemplate("page"), PageBreak()]
@@ -386,7 +387,7 @@ def _build(page, hold, mgr, sips, nav, rank):
         if mx:
             st += [Spacer(1, 4), Paragraph("Company size (large / mid / small cap)", S["h3"]), mx,
                    read("Large caps are the 100 biggest listed companies, mid caps the next 150, small caps the rest." +
-                        (f" {hold['label']['note']}" if (hold.get("label") or {}).get("note") else ""))]
+                        (f" {public_note(hold['label']['note'])}" if (hold.get("label") or {}).get("note") else ""))]
         lab = hold.get("label") or {}
         if lab.get("checks"):
             st += [Spacer(1, 4), Paragraph("Does the portfolio match its SEBI category?", S["h3"]),

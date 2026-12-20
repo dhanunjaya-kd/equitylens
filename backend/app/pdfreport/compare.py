@@ -81,7 +81,7 @@ def _build(c):
             ax.text(len(q) - 1, v + (k - (len(ends) - 1) / 2) * (max(e[0] for e in ends) * 0.04), f" ₹{v:,.0f}", color=SER_D[i], fontsize=6.6, va="center", fontweight="bold")
         ax.text(0, max(e[0] for e in ends) * 1.05, f"₹10,000 in each from {_d(win['from'])}", color="#8FB3BC", fontsize=6.3)
         ax.set_xlim(0, len(q) + 7); ax.set_ylim(min(min(p.get(fd['code']) for fd in FS) for p in q) * 0.8, max(e[0] for e in ends) * 1.15); ax.axis("off")
-        st.append(cover_bottom(dark_png(f_, 92 * mm), ["Scorecard", "Growth & returns", "Who came first, how often", "Risk, cost & overlap", "Sources · Disclaimer"]))
+        st.append(cover_bottom(dark_png(f_, 92 * mm), ["Scorecard", "Growth & returns", "Who came first, how often", "Risk, cost & overlap", "Disclaimer"]))
     st += [NextPageTemplate("page"), PageBreak()]
 
     # 01 scorecard

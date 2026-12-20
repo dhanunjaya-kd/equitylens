@@ -144,7 +144,7 @@ def build(s: dict) -> dict:
     return {"status": "ready", "managers": me["managers"], "raw": me["raw"], "risk": me["risk"], "objective": me["objective"],
             "turnover": me["turnover"], "kuvera_ter": me["ter"], "kuvera_ter_date": me["ter_date"], "kuvera_nav_date": me["nav_date"],
             "people": people, "house_read": read, "house_failed": failed, "house_total": len(peers),
-            "note": "Returns cover each fund's whole period. The date a manager took over a fund is not in the source, "
+            "note": "Returns cover each fund's whole period. Manager start dates are unavailable, "
                     "so part of a long record may belong to an earlier manager."}
 
 

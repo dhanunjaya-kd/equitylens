@@ -71,6 +71,26 @@ def test_document_tokens_and_analytical_methods():
     assert visibility.public_data({"cap_source": "vendor", "nse_yield": 7.5}) == {"has_caps": True, "quoted_yield": 7.5}
 
 
+def test_old_annotations_keep_useful_information_without_publishers():
+    raw = {"symbol": "NSE:EXAMPLE", "title": "Nasdaq Composite", "built": "2026-12-18 15:45",
+           "stale": "NSE did not answer just now (https://example.org/api)",
+           "rows": [{"nse_times": 5.3, "times_check": "left out: NSE says 5.3x but bids ÷ shares offered is 4.10x",
+                     "perf_note": "Nasdaq gives no single IPO price", "filing_why": "NSE announcements not reachable: 503"}],
+           "notes": ["Yahoo answered 429", "Prices may be delayed."],
+           "label": {"note": "3.2% is in companies not on AMFI's last list."}}
+    out = visibility.public_data(raw, "/api/ipo")
+    assert raw["built"] in out["stale"] and "saved" in out["stale"]
+    assert out["symbol"] == raw["symbol"] and out["title"] == raw["title"]
+    row = out["rows"][0]
+    assert row["reported_times"] == 5.3 and "4.10x" in row["times_check"] and "5.3x" in row["times_check"]
+    assert "IPO price" in row["perf_note"] and "3.2%" in out["label"]["note"]
+    assert out["notes"][1] == "Prices may be delayed."
+    assert visibility.public_data({2026: "2026-12-18"}) == {2026: "2026-12-18"}
+    assert "Indian stocks only" in visibility.public_note("Tested on NSE stocks only; not tested on US stocks.")
+    for k in ("rows", "stale", "label", "notes"):
+        assert not visibility.PROVIDER.search(str(out[k])), out[k]
+
+
 def test_stream_payloads_are_filtered():
     async def read(response):
         return [json.loads(line.removeprefix("data: ")) async for line in response.body_iterator]

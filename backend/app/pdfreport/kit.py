@@ -256,12 +256,6 @@ def contents(items):
     return t
 
 
-def sources_block(lines):
-    return [Paragraph("Where every number comes from", S["h2"])] + [Paragraph("• " + x, S["small"]) for x in lines]
-
-
-
-
 # ================================================================== advanced layer
 from reportlab.platypus import Flowable, CondPageBreak
 import math
@@ -403,22 +397,6 @@ def radar(labels, values, w_mm=70, h_mm=62, vmax=100, color="#0F9D8A", ref=None)
     ax.set_ylim(0, vmax + 12); ax.set_yticks([25, 50, 75, 100], ["", "", "", ""]); ax.spines["polar"].set_color("#DCE3E8")
     ax.grid(color="#E3E9ED", lw=0.7)
     return to_img(f, w=w_mm * mm)
-
-
-def links_page(links, extra_note=""):
-    out = [SectionHead("§", "Sources & references", "Click any link to open the original page or file. Every number in this report comes from these sources."), Spacer(1, 3 * mm)]
-    rows = []
-    from xml.sax.saxutils import escape
-    for i, (t, u) in enumerate(links, 1):
-        shown = u if len(u) < 95 else u[:92] + "…"
-        rows.append([Paragraph(f"<b>{i:02d}</b>", ParagraphStyle("ln", parent=S["cell"], textColor=TEAL)),
-                     Paragraph(f"<b>{escape(t)}</b><br/><a href=\"{escape(u, {'\"': '&quot;'})}\" color='#2563EB'><u>{escape(shown)}</u></a>", ParagraphStyle("lk", parent=S["cell"], leading=11))])
-    t = Table(rows, colWidths=[10 * mm, CW - 10 * mm])
-    t.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.3, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]))
-    out.append(t)
-    if extra_note:
-        out += [Spacer(1, 4), Paragraph(extra_note, S["small"])]
-    return out
 
 
 def disclaimer_page(kind_extra):
