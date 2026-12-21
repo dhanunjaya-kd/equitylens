@@ -20,3 +20,11 @@ class DotenvTests(unittest.TestCase):
                         config._load_dotenv(dotenv)
                         self.assertEqual(os.environ.get("EQL_PORT"), "8912")
                         self.assertEqual(os.environ["EQL_HOST"], "127.0.0.1")
+
+    def test_missing_key_does_not_hide_later_settings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            dotenv = Path(directory) / ".env"
+            dotenv.write_text(" =orphan\nEQL_PORT=8912\n", encoding="utf-8")
+            with patch.dict(os.environ, {}, clear=True):
+                config._load_dotenv(dotenv)
+                self.assertEqual(os.environ.get("EQL_PORT"), "8912")
