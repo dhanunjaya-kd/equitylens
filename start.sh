@@ -43,8 +43,13 @@ stop_app() {
 case "${1:-start}" in
   stop) stop_app; exit 0 ;;
   log)  mkdir -p "$(dirname "$LOG")"; touch "$LOG"; exec tail -n 50 -F "$LOG" ;;
-  start|fg) ;;
-  setup) ;;
+  start)
+    if ! command -v curl >/dev/null 2>&1; then
+      echo "Install curl to start EquityLens in the background, or run ./start.sh fg in this terminal." >&2
+      exit 1
+    fi
+    ;;
+  setup|fg) ;;
   *) echo "Use: ./start.sh [stop|log|fg]"; exit 1 ;;
 esac
 
