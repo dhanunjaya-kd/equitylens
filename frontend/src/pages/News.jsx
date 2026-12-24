@@ -112,30 +112,56 @@ function Item({ it }) {
   )
 }
 
-// ---------------------------------------------------------------- pictures: only the publisher's own; none is drawn
-function Pic({ it, big, onFail }) {
-  const [bad, setBad] = useState(false)
-  if (!it.image || bad) return null
+// A story always has a cover, even while its share picture is loading or offline.
+const POSTER = {
+  results: ['#0f766e', '#134e4a', '📊'], orders: ['#1d4ed8', '#1e3a8a', '📝'],
+  actions: ['#7c3aed', '#4c1d95', '🏷️'], management: ['#b45309', '#78350f', '👔'],
+  economy: ['#a16207', '#713f12', '🏛️'], global: ['#0369a1', '#0c4a6e', '🌍'],
+  markets: ['#15803d', '#14532d', '📈'], company: ['#475569', '#1e293b', '🏢'],
+  crude: ['#334155', '#0c2334', '🛢️'], gas: ['#075985', '#164e63', '🔥'],
+  gold: ['#a16207', '#653a0c', '🪙'], silver: ['#64748b', '#334155', '🪙'],
+  metals: ['#9a4b26', '#542718', '⚙️'], agri: ['#4d7c0f', '#14532d', '🌾'],
+}
+
+function Poster({ it, big }) {
+  const [a, b, icon] = POSTER[it.commodity] || POSTER[it.category] || POSTER.company
+  const t = it.tags[0]
+  const figure = it.order ? `${cr(it.order.crore)} order`
+    : t?.d1 != null ? `${t.symbol.replace('US:', '')} ${pc(t.d1)} today` : null
+  return (
+    <div className="nw-poster" aria-hidden="true" style={{ background: `linear-gradient(135deg, ${a}, ${b})` }}>
+      <span className="nw-poster-icon">{icon}</span>
+      {t ? <span className="nw-poster-logo"><Logo key={t.symbol} sym={t.symbol} name={t.name} size={big ? 72 : 52} /></span>
+        : <span className="nw-poster-word">{it.commodityLabel || (it.kind === 'official' ? 'Central bank' : it.catLabel)}</span>}
+      {figure && <span className="nw-poster-fig">{figure}</span>}
+    </div>
+  )
+}
+
+function Pic({ it, big = false }) {
+  const [state, setState] = useState('loading')
+  const [k, kc] = KIND[it.kind]
   return (
     <div className={`nw-pic ${big ? 'big' : ''}`}>
-      <img src={it.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => { setBad(true); if (onFail) onFail() }} />
-      {it.image_by && <span className="nw-credit">Picture: {it.image_by}</span>}
+      {state !== 'ready' && <Poster it={it} big={big} />}
+      {it.picture_id && state !== 'failed' && (
+        <img className="nw-photo" src={`/api/news/picture/${it.picture_id}`} alt=""
+          loading={big ? 'eager' : 'lazy'} decoding="async" style={{ opacity: state === 'ready' ? 1 : 0 }}
+          onLoad={() => setState('ready')} onError={() => setState('failed')} />
+      )}
+      {!big && <span className="nw-badge"><b style={{ color: kc }}>{k}</b> · {it.catLabel}</span>}
     </div>
   )
 }
 
 function Card({ it }) {
-  const [k, kc] = KIND[it.kind]
-  const [noPic, setNoPic] = useState(!it.image)
   const open = () => it.url && window.open(it.url, '_blank', 'noopener')
-  const badge = <span className={noPic ? 'nw-badge-inline' : 'nw-badge'}><b style={{ color: kc }}>{k}</b> · {it.catLabel}</span>
   return (
-    <div className={`card nw-card ${it.url ? 'link' : ''} ${noPic ? 'noimg' : ''} ${it.react?.tone ? `tone-${it.react.tone}` : ''}`} onClick={open}>
-      {!noPic && <div style={{ position: 'relative' }}><Pic it={it} onFail={() => setNoPic(true)} />{badge}</div>}
+    <div className={`card nw-card ${it.url ? 'link' : ''} ${it.react?.tone ? `tone-${it.react.tone}` : ''}`} onClick={open}>
+      <Pic key={it.picture_id} it={it} />
       <div className="nw-card-body">
-        {noPic && badge}
         <div className="nw-card-title">{it.title}</div>
-        {noPic && it.summary && it.summary !== it.title && <div className="nw-card-sum">{it.summary}</div>}
+        {it.summary && it.summary !== it.title && <div className="nw-card-sum">{it.summary}</div>}
         {it.order && <div className="small" style={{ marginTop: 4 }}>Order <b>{cr(it.order.crore)}</b>{it.order.pct_mcap !== null && it.order.pct_mcap !== undefined ? <> · <b>{it.order.pct_mcap < 0.1 ? '<0.1' : it.order.pct_mcap.toFixed(1)}%</b> of market value</> : null}</div>}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 8, alignItems: 'center' }}>
           {it.react || it.comm ? <Evidence it={it} compact /> : it.tags.slice(0, 3).map((t) => <Tag key={t.symbol} t={t} />)}
@@ -149,7 +175,7 @@ function Card({ it }) {
 function Hero({ it }) {
   const [k, kc] = KIND[it.kind]
   return (
-    <div className={`card nw-hero ${it.image ? '' : 'noimg'}`} onClick={() => it.url && window.open(it.url, '_blank', 'noopener')} style={{ cursor: it.url ? 'pointer' : 'default' }}>
+    <div className="card nw-hero" onClick={() => it.url && window.open(it.url, '_blank', 'noopener')} style={{ cursor: it.url ? 'pointer' : 'default' }}>
       <div className="nw-hero-text">
         <div className="nw-meta"><b style={{ color: '#fbbf24' }}>TOP STORY</b><span className="muted">· <span style={{ color: kc }}>{k}</span> · {it.catLabel} · {when(it.time)}</span></div>
         <div className="nw-hero-title">{it.title}</div>
@@ -158,7 +184,7 @@ function Hero({ it }) {
           {it.tags.map((t) => <Tag key={t.symbol} t={t} />)}
         </div>
       </div>
-      {it.image && <div className="nw-hero-pic"><Pic it={it} big /></div>}
+      <Pic key={it.picture_id} it={it} big />
     </div>
   )
 }
@@ -213,7 +239,7 @@ export default function News() {
   useEffect(() => { setCat('all'); setSub('all'); setFnoV(null); setCommV(null) }, [mk])
   const wl = useMemo(() => new Set(watchlist.all().map((i) => i.symbol)), [d])
   const groups = useMemo(() => Object.fromEntries((commV?.groups || []).map((g) => [g.key, g])), [commV])
-  const labels = useMemo(() => Object.fromEntries((d?.cats || []).map((c) => [c.key, c.label])), [d])
+  const labels = useMemo(() => Object.fromEntries([...(d?.cats || []), ...(d?.commodities || [])].map((c) => [c.key, c.label])), [d])
   const items = useMemo(() => {
     if (!d) return []
     const ql = q.trim().toLowerCase()
@@ -225,7 +251,7 @@ export default function News() {
       return i.category === cat
     }
     return d.items.map((i) => ({
-      ...i, catLabel: labels[i.category] || i.category,
+      ...i, catLabel: labels[i.category] || i.category, commodityLabel: labels[i.commodity],
       react: cat === 'v:fno' ? fnoV?.reactions?.[i.id] : undefined,
       comm: cat === 'v:commodities' && i.commodity ? groups[i.commodity] : undefined,
     }))
@@ -238,7 +264,8 @@ export default function News() {
     for (const i of d?.items || []) if ((i.fno || []).length) { const t = fnoV?.reactions?.[i.id]?.tone || 'none'; n[t] = (n[t] || 0) + 1; n.all = (n.all || 0) + 1 }
     return n
   }, [d, fnoV])
-  const top = useMemo(() => (d?.top || []).map((i) => ({ ...i, catLabel: labels[i.category] || i.category })), [d, labels])
+  const top = useMemo(() => (d?.top || []).map((i) => ({ ...i, catLabel: labels[i.category] || i.category, commodityLabel: labels[i.commodity] })), [d, labels])
+  const hero = top.find((i) => i.picture_id) || top[0]
   return (
     <div className="nw">
       <div className="row" style={{ alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -261,11 +288,11 @@ export default function News() {
           )}
           {top.length > 0 && cat === 'all' && kind === 'all' && !mine && !q && (
             <>
-              <Hero it={top.find((i) => i.image) || top[0]} />
+              <Hero it={hero} />
               {top.length > 1 && (
                 <>
                   <h4 style={{ margin: '4px 0 8px' }}>Top stories</h4>
-                  <div className="nw-cards nw-cards-top">{top.filter((i) => i !== (top.find((x) => x.image) || top[0])).map((i) => <Card key={i.id} it={i} />)}</div>
+                  <div className="nw-cards nw-cards-top">{top.filter((i) => i !== hero).map((i) => <Card key={i.id} it={i} />)}</div>
                 </>
               )}
             </>

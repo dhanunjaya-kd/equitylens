@@ -1301,8 +1301,18 @@ def ipo_detail(symbol: str, series: str = "EQ", refresh: bool = False):
 
 @app.get("/api/news")
 def news_get(market: str = "IN"):
-    from . import news
-    return news.get(market)
+    from . import news, news_pictures
+    return news_pictures.with_previews(news.get(market))
+
+
+@app.get("/api/news/picture/{picture_id}")
+def news_picture(picture_id: str):
+    from . import news_pictures
+    picture = news_pictures.lookup(picture_id)
+    if not picture:
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
+    return Response(picture, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 @app.get("/api/news/view")
