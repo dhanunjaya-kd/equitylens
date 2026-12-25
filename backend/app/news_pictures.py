@@ -70,8 +70,9 @@ def _thumbnail(url):
         with Image.open(data, formats=("JPEG", "PNG", "WEBP")) as im:
             if im.width * im.height > 12_000_000 or im.width < 160 or im.height < 90:
                 raise ValueError("Unsuitable picture")
-            im.thumbnail((960, 540))
-            thumb = ImageOps.exif_transpose(im).convert("RGB")
+            thumb = ImageOps.exif_transpose(im)
+            thumb.thumbnail((960, 540))
+            thumb = thumb.convert("RGB")
             thumb.info.clear()
             out = io.BytesIO()
             thumb.save(out, "JPEG", quality=82)
