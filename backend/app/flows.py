@@ -100,10 +100,10 @@ def parse_bhav(text: str) -> dict:
     return out
 
 
-def _bhav_day(d: date) -> Optional[dict]:
+def _bhav_day(d: date, *, retry_missing: bool = False) -> Optional[dict]:
     key = f"BHAV::{d.isoformat()}"
     hit = store.get_company(key)
-    if hit:
+    if hit and (hit[1]["rows"] or not retry_missing):
         return hit[1]["rows"] or None
     if config.DEMO:
         rows = _demo_bhav(d)
