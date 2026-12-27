@@ -1259,6 +1259,19 @@ def moneyflow_get(market: str = "IN", universe: str = ""):
     return moneyflow.get(market, universe)
 
 
+@app.get("/api/moneyflow/history")
+def moneyflow_history(universe: str = Query("N500", pattern="^(N50|N100|N500|ALL)$")):
+    from . import flow_history
+    return visibility.ResearchJSON(flow_history.get(universe))
+
+
+@app.post("/api/moneyflow/history/refresh")
+def moneyflow_refresh(universe: str = Query("N500", pattern="^(N50|N100|N500|ALL)$")):
+    from . import flow_history
+    _owner()
+    return visibility.ResearchJSON(flow_history.get(universe, requested=True))
+
+
 @app.get("/api/fiidii")
 def fiidii_get(market: str = "IN"):
     from . import fiidii

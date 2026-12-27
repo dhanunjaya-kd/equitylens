@@ -1,5 +1,5 @@
 import { useRefresh } from '../refresh'
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { FnoBadge, Logo, UniverseChips, UsUniverseChips, useUniv, useUsUniv } from '../components/ui'
 import { api, getMarket, go, num, ok, signed, ticker } from '../util'
 import { ScanBadges } from './Scanners'
@@ -49,7 +49,23 @@ function Combined({ stocks }) {
   )
 }
 
+const FlowStudio = lazy(() => import('../flow/FlowStudio'))
+
 export default function MoneyFlow() {
+  const [table, setTable] = useState(false)
+  if (getMarket() !== 'IN') return <MoneyTable />
+  return (
+    <>
+      <div className="list-chips" style={{ marginBottom: 10 }}>
+        <button className={'tab ' + (!table ? 'on' : '')} aria-pressed={!table} onClick={() => setTable(false)}>Flow studio</button>
+        <button className={'tab ' + (table ? 'on' : '')} aria-pressed={table} onClick={() => setTable(true)}>Rankings & filters · 5D</button>
+      </div>
+      {table ? <MoneyTable /> : <Suspense fallback={<div className="card">Loading money flow…</div>}><FlowStudio /></Suspense>}
+    </>
+  )
+}
+
+function MoneyTable() {
   const mk = getMarket()
   const [univ] = useUniv()
   const [uu] = useUsUniv()
