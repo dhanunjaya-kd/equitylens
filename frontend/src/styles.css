@@ -402,6 +402,23 @@ html, body { transition: background-color .2s ease; }
 .ins-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .ins-row:last-child { border-bottom: 0; } .ins-row:hover { background: var(--card2); } .ins-row.dim { opacity: .55; }
 .ins-val { font-weight: 800; white-space: nowrap; font-size: 14px; text-align: right; }
+.deals-panel { display: grid; gap: 12px; }
+.deals-panel .row { gap: 7px; }
+.deals-panel input { min-width: min(100%, 210px); }
+.deal-dates .btn { padding: 6px 12px; font-size: 18px; }
+.deal-list { padding: 0; overflow: hidden; }
+.deal-list .ins-row { width: 100%; background: transparent; text-align: left; color: var(--text); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.deal-list .ins-row:hover, .deal-list .ins-row:focus-visible { background: var(--card2); }
+.deal-list .grow { min-width: 0; overflow-wrap: anywhere; line-height: 1.6; }
+.deal-list .ins-val, .deals-panel .tile { font-variant-numeric: tabular-nums; }
+@media (max-width: 540px) {
+  .deals-panel .grid3 { gap: 5px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .deals-panel .tile { padding: 7px; overflow-wrap: anywhere; }
+  .deals-panel input { flex-basis: 100%; }
+  .deals-panel select { padding-inline: 6px; }
+  .deal-list .ins-row { gap: 6px; padding: 10px; }
+  .deal-list .ins-val { font-size: 12px; }
+}
 .flow-cols { display: grid; gap: 0; }
 @media (min-width: 1100px) { .flow-cols { grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; } .flow-cols > .card { margin-bottom: 0; } .flow-main { max-width: 1000px; } }
 

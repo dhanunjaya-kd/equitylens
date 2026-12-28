@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import { api, go, signed } from '../util'
+import { useMemo, useState } from 'react'
+import { useFeed } from '../refresh'
+import { go, signed } from '../util'
 import { Logo } from '../components/ui'
 import {
   C_CLIENT, C_DII, C_FII, C_IDX, C_PRO, Chart, Chips, Kpi, Legend, LinesChart, Spark, Tested, Unavailable,
@@ -350,14 +351,8 @@ function Sectors({ d }) {
 // ---------------------------------------------------------------- stocks
 function Stocks() {
   const [q, setQ] = useState(''), [who, setWho] = useState('fii'), [dir, setDir] = useState('up')
-  const [s, setS] = useState(null), [err, setErr] = useState(null)
-  const load = () => api(`/api/fiidii/stocks${q ? `?quarter=${encodeURIComponent(q)}` : ''}`).then(setS).catch((e) => setErr(e.message))
-  useEffect(() => { load() }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!s?.building && !s?.updating) return undefined
-    const t = setTimeout(load, 3000)
-    return () => clearTimeout(t)
-  }, [s]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [s, err] = useFeed(`/api/fiidii/stocks${q ? `?quarter=${encodeURIComponent(q)}` : ''}`,
+    (r) => r?.building || r?.updating ? 3000 : 900000)
   if (err) return <div className="card t-bad">⚠️ {err}</div>
   if (!s) return <div className="card empty">Loading…</div>
   if (s.building || !s.scanned) return <div className="card empty">Shareholding figures are not available yet.</div>

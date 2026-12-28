@@ -2,6 +2,7 @@ import { Chart } from './Terminal'
 import { useStudies } from '../components/TermPanels'
 import { patKey } from '../components/patternShapes'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useRefresh } from '../refresh'
 import {
   CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart, createSeriesMarkers,
 } from 'lightweight-charts'
@@ -83,11 +84,25 @@ function ResearchChart({ symbol }) {
   const [legend, setLegend] = useState(null)
   const box = useRef()
   const [fresh, setFresh] = useState(0)   // bump to force a fresh download
+  const generation = useRef(0)
 
   useEffect(() => {
+    const id = ++generation.current
     setData(null); setErr(null)
-    api(`/api/chart/${encodeURIComponent(symbol)}?interval=${interval}${fresh ? '&refresh=true' : ''}`).then(setData).catch((e) => setErr(e.message))
+    api(`/api/chart/${encodeURIComponent(symbol)}?interval=${interval}${fresh ? '&refresh=true' : ''}`)
+      .then((x) => { if (id === generation.current) setData(x) })
+      .catch((e) => { if (id === generation.current) setErr(e.message) })
+    return () => { generation.current++ }
   }, [symbol, interval, fresh])
+  useRefresh(async () => {
+    const id = generation.current
+    try {
+      const next = await api(`/api/chart/${encodeURIComponent(symbol)}?interval=${interval}`)
+      if (id === generation.current && (!data || next.fetched_at !== data.fetched_at || next.stats?.date !== data.stats?.date)) {
+        setData(next); setErr(null)
+      }
+    } catch { /* keep the dated chart during a temporary outage */ }
+  }, 300000)
   useEffect(() => save('eql_over2', over), [over])
   useEffect(() => save('eql_panes', panes), [panes])
 

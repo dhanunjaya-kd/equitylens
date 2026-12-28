@@ -187,6 +187,15 @@ def classify_purpose(text: str) -> str:
 
 def _nse_date(s: str) -> Optional[date]:
     s = (s or "").strip()
+    # English month names also on Windows desktops with another locale.
+    match = re.fullmatch(r"(\d{1,2})[- /]([a-zA-Z]{3})[- /](\d{4}|\d{2})(?:[ T].*)?", s)
+    if match:
+        day, month, year = match.groups()
+        try:
+            m = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split().index(month.upper()) + 1
+            return date(int(year) + (2000 if len(year) == 2 else 0), m, int(day))
+        except ValueError:
+            return None
     for cand in (s, s.split(" ")[0], s[:11].strip(), s[:10]):          # NSE sometimes adds a time: "13-Nov-2026 18:42"
         for fmt in ("%d-%b-%Y", "%d-%m-%Y", "%Y-%m-%d", "%d %b %Y", "%d/%m/%Y", "%d-%B-%Y"):
             try:

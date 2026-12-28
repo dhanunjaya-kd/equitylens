@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useFeed, useRefresh } from '../refresh'
 import { FnoBadge, FnoToggle, Logo, UniverseChips, useFno, useUniv } from '../components/ui'
 import { api, getMarket, go, inUniv, isDesktop, num, ok, signed, univLabel, watchlist } from '../util'
 import { Md } from './AI'
@@ -98,13 +99,11 @@ function ResultRow({ r, mk, starred }) {
   )
 }
 
-function Results({ mk, start, sel }) {
-  const [d, setD] = useState(null), [err, setErr] = useState(null)
+function Results({ mk, start, sel, d, err }) {
   const [onlyIdx, setOnlyIdx] = useState(true), [onlyWatch, setOnlyWatch] = useState(false), [onlyScanned, setOnlyScanned] = useState(false)
   const [timing, setTiming] = useState(''), [types, setTypes] = useState(['Results']), [q, setQ] = useState('')
   const [fno] = useFno()
   const [univ] = useUniv()
-  useEffect(() => { setD(null); setErr(null); api(`/api/calendar/earnings?market=${mk}&start=${start}&days=7`).then(setD).catch((e) => setErr(e.message)) }, [mk, start])
   const watch = useMemo(() => new Set(watchlist.all().map((w) => w.symbol)), [])
   const rows = useMemo(() => (d?.rows || []).filter((r) => (!sel || r.date === sel)
     && (mk === 'US' || types.length === 0 || types.includes(r.type))
@@ -198,9 +197,8 @@ function EconRow({ e, mk }) {
   )
 }
 
-function Economy({ mk, start, sel, onBig }) {
-  const [d, setD] = useState(null), [err, setErr] = useState(null), [imp, setImp] = useState(2)
-  useEffect(() => { setD(null); setErr(null); api(`/api/calendar/economy?market=${mk}&start=${start}&days=7`).then((x) => { setD(x); onBig(x.next_big) }).catch((e) => setErr(e.message)) }, [mk, start])
+function Economy({ mk, start, sel, d, err }) {
+  const [imp, setImp] = useState(2)
   const ev = (d?.events || []).filter((e) => e.importance >= imp && (!sel || e.date === sel))
   const days = useMemo(() => { const g = {}; ev.forEach((e) => { (g[e.date] = g[e.date] || []).push(e) }); return g }, [ev])
   return (
@@ -252,18 +250,28 @@ export default function Calendar({ tab = 'results' }) {
   const mk = getMarket()
   const [start, setStart] = useState(defaultWeek())
   const [sel, setSel] = useState(null)
-  const [big, setBig] = useState(null)
-  const [perDay, setPerDay] = useState(null)
+  const [today] = useFeed(`/api/calendar/economy?market=${mk}&days=1`)
+  const big = today?.next_big
+  const [week, setWeek] = useState(defaultWeek())
+  useRefresh(() => {
+    const next = defaultWeek()
+    if (next !== week) {
+      if (start === week) setStart(next)
+      setWeek(next)
+    }
+  })
   const [ai, setAi] = useState(null), [aiBusy, setAiBusy] = useState(false), [aiErr, setAiErr] = useState(null)
   const econ = tab === 'economy'
   useEffect(() => { setSel(null); setAi(null) }, [start, mk])
-  useEffect(() => { api(`/api/calendar/economy?market=${mk}&days=1`).then((x) => setBig(x.next_big)).catch(() => {}) }, [mk])
-  useEffect(() => {
-    setPerDay(null)
-    api(`/api/calendar/${econ ? 'economy' : 'earnings'}?market=${mk}&start=${start}&days=7`).then((x) => {
-      if (econ) { const c = {}; x.events.filter((e) => e.importance >= 2).forEach((e) => { c[e.date] = (c[e.date] || 0) + 1 }); setPerDay(c) } else setPerDay(x.per_day)
-    }).catch(() => {})
-  }, [mk, start, econ])
+  const [report, err] = useFeed(`/api/calendar/${econ ? 'economy' : 'earnings'}?market=${mk}&start=${start}&days=7`)
+  const perDay = useMemo(() => {
+    if (!econ) return report?.per_day
+    const counts = {}
+    for (const event of report?.events || []) {
+      if (event.importance >= 2) counts[event.date] = (counts[event.date] || 0) + 1
+    }
+    return counts
+  }, [econ, report])
   const brief = async () => {
     setAiBusy(true); setAiErr(null)
     const syms = watchlist.all().map((w) => w.symbol).join(',')
@@ -304,7 +312,7 @@ export default function Calendar({ tab = 'results' }) {
         </div>
         <div className="movers-main">
           {!isDesktop() && econ && <NextBig big={big} mk={mk} />}
-          {econ ? <Economy mk={mk} start={start} sel={sel} onBig={() => {}} /> : <Results mk={mk} start={start} sel={sel} />}
+          {econ ? <Economy mk={mk} start={start} sel={sel} d={report} err={err} /> : <Results mk={mk} start={start} sel={sel} d={report} err={err} />}
         </div>
       </div>
     </div>

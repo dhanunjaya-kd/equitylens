@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useFeed } from '../refresh'
 import MoneyFlow from './MoneyFlow'
 import { FnoBadge, FnoToggle, Logo, UniverseChips, useFno, useUniv } from '../components/ui'
-import { api, getMarket, go, inUniv, num, ok, signed, watchlist } from '../util'
+import { getMarket, go, inUniv, num, ok, signed, UNIVERSES, watchlist } from '../util'
 
-const fmtDate = (s) => (s ? new Date(s + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: '2-digit' }) : '—')
+const fmtDate = (s) => (s ? new Date(s + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+function SessionNote({ data }) {
+  if (!data) return null
+  if (data.demo) return <div className="small t-warn">Demo data</div>
+  if (data.target && (!data.date || data.date < data.target)) return <div className="small t-warn">Waiting for NSE data for {fmtDate(data.target)}. Checking automatically.</div>
+  return data.saved ? <div className="small t-warn">Showing the last saved file.</div> : null
+}
 const cr = (v) => (ok(v) ? `${v < 0 ? '-' : ''}₹${num(Math.abs(v), Math.abs(v) < 10 ? 2 : 0)} Cr` : '—')
 const usd = (v) => (ok(v) ? `${v < 0 ? '-' : ''}$${num(Math.abs(v), Math.abs(v) < 10 ? 2 : 1)}M` : '—')
 const SideTag = ({ s }) => <span className={`tagc ${s === 'BUY' ? 'good' : s === 'SELL' ? 'bad' : 'warnc'}`} style={{ marginLeft: 0 }}>{s === 'BUY' ? '🟢 BUY' : s === 'SELL' ? '🔴 SELL' : s === 'PLEDGE' ? '🔒 PLEDGE' : s}</span>
@@ -70,6 +77,7 @@ function Summary({ s, us }) {
 export function StockMoney({ data }) {
   const d = data
   if (!d) return <div className="card empty">Loading insider trades, delivery and deals…</div>
+  if (d.errors?.all) return <div className="card t-warn">{d.errors.all}</div>
   const us = d.symbol.startsWith('US:')
   const del = d.delivery
   const err = d.errors || {}
@@ -82,8 +90,8 @@ export function StockMoney({ data }) {
           {del ? (
             <>
               <div className="grid3">
-                <div className="tile"><div className="k">Delivery today</div><div className="v">{num(del.today.dp, 1)}%</div></div>
-                <div className="tile"><div className="k">10-day average</div><div className="v">{ok(del.avg_dp) ? `${del.avg_dp}%` : '—'}</div></div>
+                <div className="tile"><div className="k">Delivery · {fmtDate(del.today.date)}</div><div className="v">{ok(del.today.dp) ? `${num(del.today.dp, 1)}%` : '—'}</div></div>
+                <div className="tile"><div className="k">Prior sessions’ average</div><div className="v">{ok(del.avg_dp) ? `${del.avg_dp}%` : '—'}</div></div>
                 <div className="tile"><div className="k">Delivery qty vs avg</div><div className={`v ${del.dq_x >= 1.5 ? 't-good' : ''}`}>{ok(del.dq_x) ? `${del.dq_x}×` : '—'}</div></div>
               </div>
               <DeliveryBars series={del.series} />
@@ -110,7 +118,7 @@ export function StockMoney({ data }) {
                 <div className="small muted">{fmtDate(x.date)} · {x.kind} deal{x.also_bulk ? ' (also in the bulk list)' : ''} · {num(x.qty)} sh @ ₹{num(x.price, 2)}</div></div>
               <div className={`ins-val ${x.side === 'BUY' ? 't-good' : 't-bad'}`}>{cr(x.value)}</div>
             </div>
-          )) : <div className="small muted">No bulk or block deals seen yet. EquityLens keeps every day's deals from the first time you open Smart Money, so history builds up over time.</div>}
+          )) : <div className="small muted">No matching trades in saved NSE reports.</div>}
         </div>
       )}
     </div>
@@ -121,10 +129,10 @@ export function StockMoney({ data }) {
 const IN_TABS = [['flow', '💰 Money flow'], ['delivery', '📦 Delivery'], ['deals', '🤝 Bulk & block'], ['insiders', '👔 Insider trades'], ['surv', '🚨 Surveillance']]
 
 function Delivery() {
-  const [d, setD] = useState(null), [err, setErr] = useState(null), [list, setList] = useState('buying')
+  const [list, setList] = useState('buying')
   const [fno] = useFno()
   const [univ] = useUniv()
-  useEffect(() => { setD(null); setErr(null); api(`/api/flows/delivery?basis=2&universe=${univ}&fno=${fno}`).then(setD).catch((e) => setErr(e.message)) }, [univ, fno])
+  const [d, err] = useFeed(`/api/flows/delivery?basis=2&universe=${univ}&fno=${fno}`, 120000)
   const L = [['buying', '🟢 Delivery buying', 'Price up, delivery ≥ 50% and delivery quantity ≥ 1.5× its available prior-session average'],
     ['selling', '🔴 Delivery selling', 'Price down with high delivery quantity and percentage'],
     ['highest', '🏦 Highest delivery %', 'Biggest share of volume taken into demat today'],
@@ -134,13 +142,14 @@ function Delivery() {
     <>
       <div className="card" style={{ paddingBottom: 8 }}>
         <div className="list-chips">{L.map(([k, l]) => <button key={k} className={`tab ${list === k ? 'on' : ''}`} onClick={() => setList(k)}>{l} {d && <span className="cnt">{d.lists[k].length}</span>}</button>)}</div>
-        <div className="small muted" style={{ marginTop: 6 }}>{d?.demo && "Demo data · "}{d?.actions_incomplete && "Corporate action coverage is incomplete. "}{L.find((x) => x[0] === list)[2]}{d ? ` · session ${fmtDate(d.date)}` : ''}.</div>
+        <div className="small muted" style={{ marginTop: 6 }}>{d?.actions_incomplete && "Corporate action coverage is incomplete. "}{L.find((x) => x[0] === list)[2]}{d ? ` · session ${fmtDate(d.date)}` : ''}.</div>
+        <SessionNote data={d} />
       </div>
       {err && <div className="card t-bad">⚠️ {err}</div>}
       {!d && !err && <div className="card empty">Loading delivery figures…</div>}
       {d && (
         <div className="card" style={{ padding: 0 }}>
-          {rows.length === 0 && <div className="empty">Nothing qualifies today.</div>}
+          {rows.length === 0 && <div className="empty">Nothing qualifies for {fmtDate(d.date)}.</div>}
           {rows.map((r, i) => (
             <div key={r.symbol} className="mv-row" onClick={() => go(`stock/${r.symbol}/money`)}>
               <div className="rank-num">{i + 1}</div>
@@ -159,56 +168,92 @@ function Delivery() {
 }
 
 function Deals() {
-  const [d, setD] = useState(null), [err, setErr] = useState(null), [side, setSide] = useState('')
-  useEffect(() => { api('/api/flows/deals').then(setD).catch((e) => setErr(e.message)) }, [])
-  const [fno] = useFno()
-  const [univ] = useUniv()
-  const rows = (d?.rows || []).filter((r) => (!side || r.side === side) && (!fno || r.fno) && inUniv(r, univ))
+  const [day, selectDay] = useState('')
+  const [kind, setKind] = useState(''), [side, setSide] = useState('')
+  const [query, setQuery] = useState('')
+  // Start with the full exchange, even when another page is restricted to an index.
+  const [univ, setUniv] = useState('ALL'), [fno, setFno] = useState(false)
+  const [d, err] = useFeed('/api/flows/deals' + (day ? '?day=' + day : ''), 120000)
+  const dates = d?.dates || []
+  const i = dates.indexOf(d?.date)
+  const term = query.trim().toLowerCase()
+  const rows = (d?.rows || []).filter((r) => (!side || r.side === side) && (!fno || r.fno) && inUniv(r, univ)
+    && (!kind || r.kind === kind || (kind === 'bulk' && r.also_bulk))
+    && (!term || [r.symbol, r.name, r.client].join(' ').toLowerCase().includes(term)))
+  const filtered = !!(kind || side || term || fno || univ !== 'ALL')
+  const buys = rows.filter((r) => r.side === 'BUY'), sells = rows.filter((r) => r.side === 'SELL')
+  const value = (list) => '₹' + num(list.reduce((n, r) => n + r.qty * r.price, 0) / 1e7, 2) + ' Cr'
+  const reset = () => { setKind(''); setSide(''); setQuery(''); setUniv('ALL'); setFno(false) }
+  const pending = d?.pending?.length > 0
   return (
     <>
-      <div className="card" style={{ paddingBottom: 10 }}>
-        <div className="row wrapflex" style={{ gap: 6 }}>{[['', 'All'], ['BUY', '🟢 Buys'], ['SELL', '🔴 Sells']].map(([k, l]) => <button key={k} className={`tab ${side === k ? 'on' : ''}`} onClick={() => setSide(k)}>{l}</button>)}</div>
-        <div className="small muted" style={{ marginTop: 6 }}>Bulk deal = one client trades more than 0.5% of a company's shares in a day. Block deal = a large trade done in the special block window. NSE lists a big block trade in both lists; it is shown once here.{d?.date ? ` Session ${fmtDate(d.date)}.` : ''}</div>
-      </div>
-      {err && <div className="card t-bad">⚠️ {err}</div>}
-      {!d && !err && <div className="card empty">Loading deals…</div>}
-      {d && (
-        <div className="card" style={{ padding: 0 }}>
-          {rows.length === 0 && <div className="empty">No deals.</div>}
-          {rows.map((r, i) => (
-            <div key={i} className="ins-row" onClick={() => go(`stock/${r.symbol}/money`)}>
-              <Logo sym={r.symbol} name={r.name} size={28} />
-              <div className="grow" style={{ minWidth: 0 }}>
-                <div className="ellip"><b>{r.name}</b> <span className="small muted">{r.symbol} · {r.kind}{r.also_bulk ? ' (also in the bulk list)' : ''}</span>{r.fno && <FnoBadge />}</div>
-                <div className="small ellip"><SideTag s={r.side} /> {r.client}</div>
-                <div className="small muted">{num(r.qty)} sh @ ₹{num(r.price, 2)}</div>
-              </div>
-              <div className={`ins-val ${r.side === 'BUY' ? 't-good' : 't-bad'}`}>{cr(r.value)}</div>
-            </div>
-          ))}
+      <section className="card deals-panel">
+        <div className="row between wrapflex">
+          <div>
+            <h3 style={{ margin: 0 }}>Daily activity</h3>
+            <div className="small muted">{d?.demo && 'Demo · '}NSE bulk &amp; block deals · {fmtDate(d?.date || day)}</div>
+          </div>
+          <div className="row deal-dates">
+            <button className="btn" aria-label="Previous session" disabled={i < 0 || i + 1 >= dates.length} onClick={() => selectDay(dates[i + 1])}>‹</button>
+            <select aria-label="Trading session" value={day} onChange={(e) => selectDay(e.target.value)}>
+              <option value="">Latest session</option>
+              {day && !dates.includes(day) && <option value={day}>{fmtDate(day)}</option>}
+              {dates.map((date) => <option key={date} value={date}>{fmtDate(date)}</option>)}
+            </select>
+            <button className="btn" aria-label="Next session" disabled={i <= 0} onClick={() => selectDay(i === 1 ? '' : dates[i - 1])}>›</button>
+          </div>
         </div>
-      )}
+        {day && <button className="btn small" onClick={() => selectDay('')}>Back to latest session</button>}
+        {!day && !d?.demo && <SessionNote data={d} />}
+        {d?.history_incomplete && <div className="small t-warn">The archive did not fully load. Some earlier sessions may be missing.</div>}
+        {pending && d.date && <div className="small t-warn" role="status">Waiting for the {d.pending.join(' and ')} report for {fmtDate(d.date)}. Totals may change.</div>}
+        {d && (d.rows.length > 0 || !pending) && <div className="grid3" aria-live="polite">
+          <div className="tile"><div className="k">{filtered ? 'Matching entries' : 'Deal entries'}</div><div className="v">{num(rows.length)}</div><div className="s">{new Set(rows.map((r) => r.symbol)).size} stocks</div></div>
+          {[['Buys', buys, 't-good'], ['Sells', sells, 't-bad']].map(([label, list, color]) => (
+            <div className="tile" key={label}><div className="k">{label}</div><div className={'v ' + color}>{num(list.length)}</div><div className="s">{value(list)}</div></div>
+          ))}
+        </div>}
+        <div className="row wrapflex">
+          <input type="search" className="grow" placeholder="Search company, symbol or client" aria-label="Search deals" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <select aria-label="Deal type" value={kind} onChange={(e) => setKind(e.target.value)}>
+            <option value="">Bulk &amp; block</option><option value="bulk">Bulk deals</option><option value="block">Block deals</option>
+          </select>
+          <select aria-label="Stock list" value={univ} onChange={(e) => setUniv(e.target.value)}>
+            {UNIVERSES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+          </select>
+        </div>
+        <div className="row wrapflex">
+          {[['', 'All'], ['BUY', 'Buys'], ['SELL', 'Sells']].map(([k, label]) => <button key={k} className={'tab ' + (side === k ? 'on' : '')} onClick={() => setSide(k)}>{label}</button>)}
+          <button className={'tab ' + (fno ? 'on' : '')} onClick={() => setFno(!fno)}>F&amp;O only</button>
+          {filtered && <button className="btn small" onClick={reset}>Clear filters</button>}
+        </div>
+        <div className="small muted">Each row is one client’s buy or sell. An entry in both reports counts once. Values use reported quantities and prices.</div>
+      </section>
+      {err && <div className="card t-warn" role="status">{err}</div>}
+      {!d && !err && <div className="card empty">Loading NSE deals…</div>}
+      {d && <div className="card deal-list">
+        {rows.length === 0 && <div className="empty">{d.rows.length ? 'No entries match these filters.' : pending ? 'NSE reports are pending or unavailable.' : 'No deals reported for this session.'}</div>}
+        {rows.map((r, index) => (
+          <button key={r.date + '-' + index} className="ins-row" onClick={() => go(`stock/${r.symbol}/money`)}>
+            <Logo sym={r.symbol} name={r.name} size={30} />
+            <div className="grow">
+              <b>{r.symbol}</b> {r.fno && <FnoBadge />} <span className="small muted">{r.name}</span>
+              <div className="small"><SideTag s={r.side} /> {r.client || 'Client unavailable'}</div>
+              <div className="small muted">{fmtDate(r.date)} · {r.also_bulk ? 'Block + bulk' : r.kind === 'bulk' ? 'Bulk' : 'Block'} · {num(r.qty)} shares @ ₹{num(r.price, 2)}</div>
+            </div>
+            <div className={'ins-val ' + (r.side === 'BUY' ? 't-good' : 't-bad')}>₹{num(r.value, 2)} Cr</div>
+          </button>
+        ))}
+      </div>}
     </>
   )
 }
 
 function Insiders({ mk }) {
-  const [d, setD] = useState(null), [err, setErr] = useState(null)
   const [onlyMarket, setOnlyMarket] = useState(true), [onlyProm, setOnlyProm] = useState(false), [side, setSide] = useState('')
-  useEffect(() => {
-    setD(null); setErr(null)
-    const syms = watchlist.all().map((w) => w.symbol).join(',')
-    const url = mk === 'US' ? `/api/flows/insiders?market=US&symbols=${encodeURIComponent(syms)}` : '/api/flows/insiders?market=IN&days=30'
-    let stop = false, timer = null, tries = 0
-    // India: the list shows at once; filings still being read in the background fill in on these re-checks
-    const load = () => api(url).then((x) => {
-      if (stop) return
-      setD(x)
-      if (x?.waiting > 0 && tries++ < 40) timer = setTimeout(() => (document.hidden ? (timer = setTimeout(load, 20000)) : load()), 20000)
-    }).catch((e) => !stop && setErr(e.message))
-    load()
-    return () => { stop = true; clearTimeout(timer) }
-  }, [mk])
+  const syms = watchlist.all().map((w) => w.symbol).join(',')
+  const url = mk === 'US' ? `/api/flows/insiders?market=US&symbols=${encodeURIComponent(syms)}` : '/api/flows/insiders?market=IN&days=30'
+  const [d, err] = useFeed(url, (r) => r?.waiting || r?.saved ? 20000 : 300000)
   const [fno] = useFno()
   const [univ] = useUniv()
   const rows = useMemo(() => (d?.rows || []).filter((r) => (!onlyMarket || r.market || r.side === 'PLEDGE') && (!onlyProm || r.promoter) && (!side || r.side === side) && (mk === 'US' || ((!fno || r.fno) && inUniv(r, univ)))), [d, onlyMarket, onlyProm, side, fno, univ])
@@ -227,7 +272,8 @@ function Insiders({ mk }) {
         </div>
         <div className="small muted" style={{ marginTop: 6 }}>
           {mk === 'US' ? 'Form 4 filings for your watchlist and your 15 highest-scored US stocks (last 6 months). Insiders sell for many reasons; they usually buy for one.'
-            : 'Every insider disclosure on NSE in the last 30 days. Promoters buying from the open market is one of the cleanest signals of confidence.'}
+            : `NSE insider disclosures · ${d ? fmtDate(d.from) + ' – ' + fmtDate(d.to) : 'last 30 days'}`}
+          <SessionNote data={d} />
         </div>
         {d?.waiting > 0 && <div className="small t-warn" style={{ marginTop: 6 }}>⏳ {d.waiting} filings are still being read from NSE in the background. They fill in here by themselves.</div>}
       </div>
@@ -245,8 +291,7 @@ function Insiders({ mk }) {
 }
 
 function Surveillance() {
-  const [d, setD] = useState(null), [err, setErr] = useState(null)
-  useEffect(() => { api('/api/flows/surveillance').then(setD).catch((e) => setErr(e.message)) }, [])
+  const [d, err] = useFeed('/api/flows/surveillance')
   const [fno] = useFno()
   const [univ] = useUniv()
   const rows = (d?.rows || []).filter((r) => inUniv(r, univ) && (!fno || r.fno))
@@ -254,6 +299,7 @@ function Surveillance() {
     <>
       <div className="card" style={{ paddingBottom: 10 }}>
         <div className="small muted">Stocks under NSE surveillance: GSM / ASM / ESM stages, insolvency, defaults, high pledge, loss-making, BZ series… Being on this list is a reason for extra care, not automatically a sell.{d?.date ? ` File of ${fmtDate(d.date)}.` : ''}</div>
+        <SessionNote data={d} />
       </div>
       {err && <div className="card t-bad">⚠️ {err}</div>}
       {!d && !err && <div className="card empty">Loading surveillance flags…</div>}
@@ -289,7 +335,7 @@ export default function SmartMoney({ tab }) {
         </div>
         <div className="small muted">{mk === 'US' ? 'Where money is flowing, and what company insiders are doing with their own shares (Form 4).' : 'Money flow estimates direction from delivery and price changes. It cannot identify who bought or sold.'}</div>
         <div className="list-chips" style={{ marginTop: 10 }}>{tabs.map(([k, l]) => <button key={k} className={`tab ${t === k ? 'on' : ''}`} onClick={() => go(`money/${k}`)}>{l}</button>)}</div>
-        {mk === 'IN' && t !== 'flow' && <div className="row wrapflex" style={{ gap: 8, marginTop: 10 }}><UniverseChips /><FnoToggle /></div>}
+        {mk === 'IN' && t !== 'flow' && t !== 'deals' && <div className="row wrapflex" style={{ gap: 8, marginTop: 10 }}><UniverseChips /><FnoToggle /></div>}
       </div>
       {t === 'flow' && <MoneyFlow />}
       <div className="flow-main">

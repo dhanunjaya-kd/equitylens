@@ -96,6 +96,8 @@ def _breadth(market: str) -> Optional[dict]:
     from . import movers
     hit = store.get_company(movers._key(market))
     rows = (hit[1].get("rows") if hit else None) or []
+    day = max((r.get("date") or "" for r in rows), default="")
+    rows = [r for r in rows if r.get("date") == day and (r.get("ret") or {}).get("1D") is not None]
     if not rows:
         return None
     m = movers._mood(rows, "1D")
@@ -103,7 +105,7 @@ def _breadth(market: str) -> Optional[dict]:
         return None
     return {"advances": m["advances"], "declines": m["declines"], "unchanged": m["unchanged"], "above200": m["above200"],
             "new_highs": m["new_highs"], "new_lows": m["new_lows"], "label": m["label"], "tone": m["tone"],
-            "session": max((r.get("date") or "" for r in rows), default="") or None, "count": len(rows)}
+            "session": day, "count": len(rows)}
 
 
 def _results(today, mine: set) -> Optional[dict]:

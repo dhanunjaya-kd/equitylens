@@ -144,7 +144,8 @@ def leaders(category: str, match: str = "") -> dict:
     key = f"FUNDS::leaders::{category}" + (f"::{match}" if match else "")
     job_key = key
     hit = store.get_company(key)
-    if hit and hit[1].get("v") == VIEW_V and time.time() - hit[0] < (86400 if hit[1].get("status") == "ready" else 1800):
+    if (hit and hit[1].get("v") == VIEW_V and datetime.fromtimestamp(hit[0], IST).date() == D._today()
+            and time.time() - hit[0] < (3600 if hit[1].get("status") == "ready" else 1800)):
         return hit[1]
     with _lock:
         job = _jobs.get(job_key)

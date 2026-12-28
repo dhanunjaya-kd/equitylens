@@ -1,5 +1,6 @@
 import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { api, getMarket, go, num, ok, signed } from '../util'
+import { useFeed, useRefresh } from '../refresh'
 export { OrderFlowPanel } from './OrderFlow'
 import { LEVEL_C } from './overlay'
 import { patKey } from './patternShapes'
@@ -30,6 +31,16 @@ export function useStudies(sym) {
     api(`/api/term/studies/${encodeURIComponent(sym)}`).then((x) => { studyCache.set(sym, { d: x, at: Date.now() }); if (live) setD(x) }).catch((e) => live && setErr(e.message))
     return () => { live = false }
   }, [sym])
+  useRefresh(async () => {
+    if (!sym) return
+    const hit = studyCache.get(sym)
+    if (hit && Date.now() - hit.at < 300000) return
+    try {
+      const next = await api(`/api/term/studies/${encodeURIComponent(sym)}`)
+      studyCache.set(sym, { d: next, at: Date.now() })
+      if (next.symbol === sym) { setD(next); setErr('') }
+    } catch { /* keep the last study */ }
+  }, 300000)
   return [d, err]
 }
 
@@ -119,13 +130,10 @@ export function GapsPanel({ sym }) {
 }
 
 export function EventsPanel({ sym }) {
-  const [d, setD] = useState(null)
-  const [nx, setNx] = useState(null)
-  useEffect(() => {
-    setD(null); setNx(null)
-    api(`/api/term/events/${encodeURIComponent(sym)}`).then(setD).catch(() => setD({ rows: [], upcoming: [], past: [] }))
-    api(`/api/calendar/next/${encodeURIComponent(sym)}`).then((x) => setNx(x?.next || null)).catch(() => {})
-  }, [sym])
+  const [d, err] = useFeed(`/api/term/events/${encodeURIComponent(sym)}`)
+  const [next] = useFeed(`/api/calendar/next/${encodeURIComponent(sym)}`)
+  const nx = next?.next
+  if (err && !d) return <Why>{err}</Why>
   if (!d) return <Wait />
   const Row = ({ r }) => <div className="tx-item"><div className="row between"><b>{r.type}</b><span className="small muted">{fmtD(r.date)}</span></div>{(r.purpose && r.purpose !== r.type) && <div className="small">{r.purpose}</div>}{r.detail && <div className="small muted">{r.detail}</div>}{r.fiscal_quarter && <div className="small muted">Quarter {r.fiscal_quarter}{ok(r.eps_estimate) ? ` · EPS estimate ${num(r.eps_estimate, 2)}` : ''}</div>}</div>
   const up = d.upcoming.length ? d.upcoming : nx ? [nx] : []
@@ -141,10 +149,8 @@ export function EventsPanel({ sym }) {
 }
 
 export function FlowPanel({ sym }) {
-  const [d, setD] = useState(null)
-  const [err, setErr] = useState('')
-  useEffect(() => { setD(null); setErr(''); api(`/api/flows/stock/${encodeURIComponent(sym)}`).then(setD).catch((e) => setErr(e.message)) }, [sym])
-  if (err) return <Why>{err}</Why>
+  const [d, err] = useFeed(`/api/flows/stock/${encodeURIComponent(sym)}`, 120000)
+  if (err && !d) return <Why>{err}</Why>
   if (!d) return <Wait t="Reading delivery, deals and insider trades…" />
   const dl = d.delivery, ins = d.insiders
   const errs = Object.entries(d.errors || {})
@@ -153,7 +159,7 @@ export function FlowPanel({ sym }) {
       {dl && (
         <div className="tx-item">
           <b>Delivery</b>
-          <div className="tx-kv"><span>Today</span><b>{ok(dl.today?.dp) ? `${num(dl.today.dp, 1)}%` : '—'}</b><span>10-day avg</span><b>{ok(dl.avg_dp) ? `${num(dl.avg_dp, 1)}%` : '—'}</b><span>Qty vs avg</span><b>{ok(dl.dq_x) ? `${num(dl.dq_x, 2)}×` : '—'}</b></div>
+          <div className="tx-kv"><span>{fmtD(dl.today?.date)}</span><b>{ok(dl.today?.dp) ? `${num(dl.today.dp, 1)}%` : '—'}</b><span>Prior average</span><b>{ok(dl.avg_dp) ? `${num(dl.avg_dp, 1)}%` : '—'}</b><span>Qty vs avg</span><b>{ok(dl.dq_x) ? `${num(dl.dq_x, 2)}×` : '—'}</b></div>
           <div className="tx-spark">{(dl.series || []).map((p) => <i key={p.date} title={`${p.date}: ${num(p.dp, 1)}%`} style={{ height: `${Math.max(4, Math.min(100, p.dp || 0))}%` }} />)}</div>
           <div className="small muted">Share of traded shares taken into demat (NSE bhavcopy), {fmtD(dl.today?.date)}</div>
         </div>
@@ -162,7 +168,7 @@ export function FlowPanel({ sym }) {
         <div className="tx-item">
           <b>Bulk and block deals</b>
           {!d.deals.length ? <div className="small muted">None saved for this symbol.</div> : d.deals.slice(0, 8).map((x, i) => (
-            <div key={i} className="term-r"><span>{fmtD(x.date)} · {x.client || '—'}</span><b style={{ color: x.side === 'BUY' ? 'var(--good)' : 'var(--bad)' }}>{x.side} ₹{num(x.value, 2)} Cr</b></div>
+            <div key={i} className="term-r"><span>{fmtD(x.date)} · {x.kind} · {x.client || '—'}<br />{num(x.qty)} shares @ ₹{num(x.price, 2)}</span><b style={{ color: x.side === 'BUY' ? 'var(--good)' : 'var(--bad)' }}>{x.side} ₹{num(x.value, 2)} Cr</b></div>
           ))}
         </div>
       )}
@@ -183,10 +189,8 @@ export function FlowPanel({ sym }) {
 
 export function ScannerPanel({ onPick, sym }) {
   const mk = getMarket() === 'US' ? 'US' : 'IN'
-  const [d, setD] = useState(null)
-  const [err, setErr] = useState('')
+  const [d, err] = useFeed(`/api/scanners?market=${mk}`, 120000)
   const [tag, setTag] = useState(() => { try { return localStorage.getItem('eql_tx_scan') || '' } catch { return '' } })
-  useEffect(() => { api(`/api/scanners?market=${mk}`).then(setD).catch((e) => setErr(e.message)) }, [mk])
   const counts = useMemo(() => { const c = {}; for (const r of d?.rows || []) for (const t of r.tags || []) c[t] = (c[t] || 0) + 1; return c }, [d])
   if (err) return <Why>{err}</Why>
   if (!d) return <Wait t="Loading today's scanners…" />

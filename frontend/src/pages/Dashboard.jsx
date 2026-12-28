@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import { api, getMarket, go, num, ok, signed } from '../util'
+import { useMemo, useState } from 'react'
+import { useFeed } from '../refresh'
+import { getMarket, go, num, ok, signed } from '../util'
 
 // Market dashboard: pulse, breadth, index pulse and sector rotation, each from saved prices (backend/app/dashboard.py).
 const ZCOL = ['#dc2626', '#f97316', '#9ca3af', '#22c55e', '#15803d']
@@ -81,6 +82,8 @@ function Breadth({ b }) {
   return (
     <div className="card dash-breadth">
       <div className="row between"><b>Breadth</b><span className="small muted">{b.day} · {num(b.total, 0)} stocks</span></div>
+      <div className="small muted">{b.demo && 'Demo · '}{b.limited ? 'Saved Market Movers list · limited coverage' : b.market === 'US' ? 'US listed stocks' : 'NSE end-of-day file · stocks with a previous close'}</div>
+      {b.note && <div className="small t-warn">{b.note}</div>}
       <Gauge value={b.adv_share} cuts={[30, 45, 55, 70]} colors={ZCOL} label={ok(b.adv_share) ? `${b.adv_share}% of moving stocks rose` : 'All stocks unchanged'} />
       <div className="row between" style={{ marginTop: -6 }}>
         <div><div className="dash-big2 t-bad">{num(b.dec, 0)} <small>down ▼</small></div><div className="small muted">{num(b.dn5, 0)} down 5%+</div></div>
@@ -146,9 +149,8 @@ function IndexPulse({ ix }) {
 const QC = { leading: '#16a34a', weakening: '#d97706', lagging: '#dc2626', improving: '#2563eb' }
 function Rotation({ mk }) {
   const [frame, setFrame] = useState('daily')
-  const [d, setD] = useState(null), [err, setErr] = useState(null)
+  const [d, err] = useFeed(`/api/dashboard/rotation?market=${mk}&frame=${frame}`)
   const [hov, setHov] = useState(null)
-  useEffect(() => { setD(null); api(`/api/dashboard/rotation?market=${mk}&frame=${frame}`).then(setD).catch((e) => setErr(e.message)) }, [mk, frame])
   const g = useMemo(() => {
     if (!d?.sectors?.length) return null
     const xs = d.sectors.flatMap((s) => s.tail.map((p) => p[1])), ys = d.sectors.flatMap((s) => s.tail.map((p) => p[2]))
@@ -211,12 +213,11 @@ function Rotation({ mk }) {
 
 export default function Dashboard() {
   const mk = getMarket()
-  const [d, setD] = useState(null)
-  const load = () => api(`/api/dashboard?market=${mk}`).then(setD).catch(() => {})
-  useEffect(() => { setD(null); load(); const t = setInterval(() => { if (!document.hidden) load() }, 120000); return () => clearInterval(t) }, [mk]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [d, err] = useFeed(`/api/dashboard?market=${mk}`, 120000)
   return (
     <div className="dashboard">
       <div className="card"><div className="row between wrapflex"><h2 style={{ margin: 0 }}>📊 Market dashboard</h2><span className="small muted">{mk === 'US' ? '🇺🇸 US market' : '🇮🇳 Indian market'} · from saved prices · refreshes every 2 minutes</span></div></div>
+      {err && <div className="card t-warn" role="status">{err}</div>}
       <div className="dash-grid">
         <Pulse p={d?.pulse} />
         <Breadth b={d?.breadth} />

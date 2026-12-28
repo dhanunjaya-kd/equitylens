@@ -7,8 +7,8 @@ A session counts only when the market really traded: the index's own daily candl
 So on a Saturday, Sunday or exchange holiday there is no new candle, nothing new is due, and every scan keeps
 the values from the last time it ran. No holiday list is typed in: the exchanges' own prices decide.
 
-The index is asked at most once per expected session (and every 20 minutes for a few hours after a close if
-the provider has not posted the candle yet), so checking costs almost nothing.
+When the latest candle is missing, recheck every 20 minutes after the close and every three hours
+after the first six hours. A delayed candle can still arrive after a presumed holiday.
 """
 from __future__ import annotations
 
@@ -76,7 +76,8 @@ def latest(market: str, now: Optional[dt.datetime] = None) -> Optional[str]:
             saved = hit[1] if hit else {}
             _memo[key] = saved
         known = saved.get("session")
-        if saved.get("for") == want.isoformat() and (saved.get("final") or ts < saved.get("recheck_at", 0)):
+        if saved.get("for") == want.isoformat() and (
+                (saved.get("final") and known == want.isoformat()) or ts < saved.get("recheck_at", 0)):
             return known
         if ts < saved.get("failed_until", 0) or key in _fetching:
             return known
@@ -88,11 +89,15 @@ def latest(market: str, now: Optional[dt.datetime] = None) -> Optional[str]:
             with _lock:
                 _memo[key] = dict(saved, failed_until=ts + FAIL_RETRY_S)
             return known
-        found = max(days) if days else known
+        if not days or (known and known <= want.isoformat() and max(days) < known):
+            with _lock:
+                _memo[key] = dict(saved, failed_until=ts + FAIL_RETRY_S)
+            return known
+        found = max(days)
         late = now - settle_at(market, want)
         final = found == want.isoformat() or late >= dt.timedelta(hours=GIVE_UP_H)
-        out = {"for": want.isoformat(), "session": found, "final": final, "checked": ts,
-               "recheck_at": ts + RETRY_S, "index": INDEX[market]}
+        out = {"for": want.isoformat(), "session": found, "days": sorted(set(days)), "final": final, "checked": ts,
+               "recheck_at": ts + (3 * 3600 if final else RETRY_S), "index": INDEX[market]}
         with _lock:
             _memo[key] = out
         store.put_company(key, out)

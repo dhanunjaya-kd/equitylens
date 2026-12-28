@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useRefresh } from '../refresh'
 import { Bar, BarChart, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, num, ok, pct } from '../util'
 import { post } from '../components/EntryCard'
@@ -172,6 +173,10 @@ function Tax({ t }) {
 
 export default function MyFunds() {
   const [x, setX] = useState(null), [err, setErr] = useState('')
+  useRefresh(() => api('/api/funds/mycas').then((r) => {
+    setX((prev) => prev?.loaded === x?.loaded ? r : prev)
+    setErr('')
+  }).catch(() => {}), x?.status === 'empty' || x?.look?.loading?.length ? 0 : 900000)
   useEffect(() => {
     let alive = true, t = null
     const load = () => api('/api/funds/mycas').then((r) => {

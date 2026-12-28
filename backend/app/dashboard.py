@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Optional
 
-from . import config, indices, store, technicals
+from . import config, indices, sessions, store, technicals
 
 WEIGHTS = [("breadth", "Stocks up today", 0.30), ("momentum", "Above their 50-day average", 0.25),
            ("trend", "Above their 200-day average", 0.15), ("volume", "Volume in rising stocks", 0.20),
@@ -117,8 +117,12 @@ def parts_from_hist(row: list) -> dict:
 def _yahoo_daily(sym: str, rng: str = "5y", ttl: float = 6 * 3600) -> list[dict]:
     key = f"YDAILY::{sym}::{rng}"
     hit = store.get_company(key)
-    if hit and time.time() - hit[0] < ttl and hit[1].get("bars"):
-        return hit[1]["bars"]
+    market = "IN" if sym.endswith(".NS") or sym.startswith(("^CNX", "^NSE", "^BSE", "^INDIA")) else "US"
+    if hit and hit[1].get("bars") and time.time() - hit[0] < ttl:
+        target = sessions.latest(market)
+        if not target or (sessions.fresh(market, hit[0]) and
+                          (hit[1]["bars"][-1]["t"][:10] >= target or time.time() - hit[0] < 900)):
+            return hit[1]["bars"]
     if config.DEMO:
         bars = technicals._demo(sym)[-1250:]
     else:
@@ -126,6 +130,8 @@ def _yahoo_daily(sym: str, rng: str = "5y", ttl: float = 6 * 3600) -> list[dict]
             bars = technicals._yahoo(sym, rng)
         except Exception:  # noqa: BLE001
             return hit[1]["bars"] if hit else []
+    if hit and hit[1].get("bars") and (not bars or bars[-1]["t"] < hit[1]["bars"][-1]["t"]):
+        return hit[1]["bars"]
     store.put_company(key, {"bars": bars})
     return bars
 
@@ -162,7 +168,7 @@ def pulse(market: str) -> dict:
         parts["volume"] = round(uv / tv * 100, 1) if tv else None
     vb = _yahoo_daily(VIX[mk], "2y")
     vr = _vix_rank(vb)
-    parts["calm"] = vr.get(vb[-1]["t"][:10]) if vb else None
+    parts["calm"] = vr.get(session)
     sc = score_of(parts)
     rec = store.get_company(f"PULSEHIST::{mk}")
     record = rec[1].get("record") if rec else None
@@ -210,6 +216,9 @@ def build_history(market: str, hist: dict) -> None:
 # ------------------------------------------------------------------ breadth (every listed stock)
 def breadth(market: str) -> dict:
     mk = market.upper()
+    note = None
+    limited = False
+    target = None
     if mk == "US":
         from . import usuniverse
         lst = usuniverse.listed()
@@ -217,13 +226,31 @@ def breadth(market: str) -> dict:
         src, day = "Nasdaq stock screener (every NASDAQ, NYSE and AMEX stock)", lst.get("updated")
         day = date.fromtimestamp(day).isoformat() if isinstance(day, (int, float)) else day
     else:
-        from . import flows
-        days = flows.delivery_days(2)
-        if not days:
-            return {"market": mk, "error": "NSE's end-of-day file is not available yet"}
-        day, rows = days[0]
-        ch = [(r["close"] / r["prev"] - 1) * 100 for r in rows.values() if r.get("prev")]
-        src = "NSE end-of-day file (every stock traded that day)"
+        from . import flows, movers
+        target = sessions.latest("IN")
+        days = flows.delivery_days(1)
+        day, rows = days[0] if days else (None, {})
+        ch = [round((r["close"] / r["prev"] - 1) * 100, 8) for r in rows.values() if (r.get("prev") or 0) > 0]
+        src = "NSE end-of-day file · traded equities with a previous close"
+        if not ch or (target and day < target):
+            # Use one dated price snapshot only. Never pad a session with older returns.
+            hit = store.get_company(movers._key("IN"))
+            saved = hit[1].get("rows", []) if hit else []
+            by_day = defaultdict(list)
+            for r in saved:
+                change = (r.get("ret") or {}).get("1D")
+                if r.get("date") and (not target or r["date"] <= target) and change is not None:
+                    by_day[r["date"]].append(change)
+            if by_day and (not ch or max(by_day) > day):
+                day = max(by_day)
+                ch = by_day[day]
+                src = "Saved Market Movers list · limited coverage"
+                limited = True
+                note = "Waiting for the full NSE file."
+            if not ch:
+                return {"market": mk, "error": "Waiting for NSE data or saved prices. Retrying automatically."}
+            if target and day < target:
+                note = f"Showing the last available session. Waiting for {target}."
     adv = sum(1 for x in ch if x > 0)
     dec = sum(1 for x in ch if x < 0)
     unch = len(ch) - adv - dec
@@ -235,7 +262,8 @@ def breadth(market: str) -> dict:
             {"label": "+5% or more", "n": up5}]
     total = adv + dec
     return {"market": mk, "day": day, "total": len(ch), "adv": adv, "dec": dec, "unch": unch, "up5": up5, "dn5": dn5,
-            "net": adv - dec, "adv_share": round(adv / total * 100, 1) if total else None, "dist": dist, "source": src}
+            "net": adv - dec, "adv_share": round(adv / total * 100, 1) if total else None, "dist": dist, "source": src,
+            "target": target, "note": note, "limited": limited, "demo": config.DEMO}
 
 
 # ------------------------------------------------------------------ index pulse

@@ -421,7 +421,7 @@ function Deals({ d, matched }) {
             ))}</tbody>
           </table>
         </div>
-      ) : <div className="small muted">No bulk or block deals by this fund house in the days EquityLens has kept so far (Smart Money keeps every day's deals from the first time it is opened).</div>}
+      ) : <div className="small muted">No bulk or block deals by this fund house in saved NSE reports.</div>}
       <Why>The trade identifies the fund <i>house</i> only, so a deal may be for another of its funds. {hasMatch
         ? <>“In this fund?” checks each stock against this fund's latest monthly holdings: “Yes” means this scheme held the stock at month end (its weight shown), so the deal could be for it; “Not held” means the deal was for another scheme, or the stock was bought after month end.</>
         : <>Once this fund's monthly holdings load (below), each deal is checked against them.</>}</Why>

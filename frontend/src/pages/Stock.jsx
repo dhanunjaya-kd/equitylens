@@ -1,4 +1,4 @@
-import { useRefresh } from '../refresh'
+import { useFeed, useRefresh } from '../refresh'
 import { useEffect, useState } from 'react'
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, LineChart,
@@ -46,10 +46,10 @@ export default function Stock({ symbol, tab }) {
   const [d, setD] = useState(null)
   const [err, setErr] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [nextRes, setNextRes] = useState(null)
-  const [money, setMoney] = useState(null)
-  useEffect(() => { setMoney(null); api(`/api/flows/stock/${encodeURIComponent(symbol)}`).then(setMoney).catch(() => setMoney({ symbol, errors: { all: 'not available' } })) }, [symbol])
-  useEffect(() => { api(`/api/calendar/next/${encodeURIComponent(symbol)}`).then((x) => setNextRes(x.next)).catch(() => {}) }, [symbol])
+  const [next] = useFeed(`/api/calendar/next/${encodeURIComponent(symbol)}`, 900000)
+  const nextRes = next?.next
+  const [bundle, moneyError] = useFeed(`/api/flows/stock/${encodeURIComponent(symbol)}`, tab === 'money' ? 120000 : 900000)
+  const money = bundle || (moneyError ? { symbol, errors: { all: moneyError } } : null)
 
   const load = async (refresh = false) => {
     setBusy(true); setErr(null)

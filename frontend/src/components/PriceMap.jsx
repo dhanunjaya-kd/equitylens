@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useRefresh } from '../refresh'
 import { api, ago, go } from '../util'
 import { Badge, Loading } from './ui'
 import { Md, useAISettings } from '../pages/AI'
@@ -445,6 +446,9 @@ export default function PriceMap({ symbol }) {
     api(`/api/pricemap/${encodeURIComponent(symbol)}${refresh ? '?refresh=1' : ''}`).then(setD).catch((e) => setErr(e.message))
   }
   useEffect(() => { setD(null); load(false) }, [symbol]) // eslint-disable-line react-hooks/exhaustive-deps
+  useRefresh(() => api(`/api/pricemap/${encodeURIComponent(symbol)}`).then((r) => {
+    if (r.symbol === symbol) { setD(r); setErr(null) }
+  }).catch(() => {}), 900000)
   if (err) return <div className="card t-bad">⚠️ {err}</div>
   if (!d) return <Loading text="Measuring levels, past falls, the sector and its peers… (first time can take ~20 s)" />
   const w = d.where, cur = d.currency, sym = (d.symbol || '').replace(/^US:/, '')
