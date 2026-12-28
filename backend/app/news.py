@@ -213,7 +213,9 @@ def parse_feed(text: str) -> list[dict]:
                 continue
             t = strip(ch.tag)
             if t == "link" and ch in list(el):
-                f["link"] = ch.get("href") or (ch.text or "").strip() or f.get("link")
+                # Atom feeds may also include a link back to the feed or an enclosure.
+                if ch.get("rel", "alternate").lower() == "alternate":
+                    f["link"] = ch.get("href") or (ch.text or "").strip() or f.get("link")
             elif t in ("content", "thumbnail") and ch.get("url"):
                 if (ch.get("medium") or "image") == "image" and not (ch.get("type") or "image").startswith(("video", "audio")):
                     imgs.append((int(ch.get("width") or 0), ch.get("url")))
@@ -584,8 +586,11 @@ def refresh() -> dict:
         for it in fresh:
             if it["time"] >= cut and it["id"] not in saved:
                 saved[it["id"]] = it
-            elif it["id"] in saved and it.get("image") and not saved[it["id"]].get("image"):
-                saved[it["id"]]["image"] = it["image"]                 # items saved before pictures were read
+            elif it["id"] in saved:
+                # A filing can arrive before its attachment is published.
+                for key in ("image", "url"):
+                    if it.get(key) and not saved[it["id"]].get(key):
+                        saved[it["id"]][key] = it[key]
         saved = {k: v for k, v in saved.items() if v["time"] >= cut}
         store.put_company("NEWS::ITEMS", saved)
         STATE["last"] = time.time()

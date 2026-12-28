@@ -1313,8 +1313,19 @@ def ipo_detail(symbol: str, series: str = "EQ", refresh: bool = False):
 
 @app.get("/api/news")
 def news_get(market: str = "IN"):
-    from . import news, news_pictures
-    return news_pictures.with_previews(news.get(market))
+    from . import news, news_links, news_pictures
+    return news_links.with_links(news_pictures.with_previews(news.get(market)))
+
+
+@app.get("/api/news/open/{article_id}")
+def news_open(article_id: str):
+    from . import news_links
+    target = news_links.resolve(article_id)
+    headers = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
+    if not target:
+        return Response("This story is no longer available. Return to EquityLens and refresh News.",
+                        status_code=410, media_type="text/plain", headers=headers)
+    return RedirectResponse(target, status_code=302, headers=headers)
 
 
 @app.get("/api/news/picture/{picture_id}")
@@ -1336,8 +1347,8 @@ def news_view(market: str = "IN", view: str = "fno"):
 
 @app.get("/api/news/breaking")
 def news_breaking(market: str = "IN"):
-    from . import news
-    return {"items": news.breaking_now(market)[:5]}
+    from . import news, news_links
+    return news_links.with_links({"items": news.breaking_now(market)[:5]})
 
 
 @app.get("/api/alerts")

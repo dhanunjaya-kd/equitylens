@@ -2,6 +2,7 @@ import { useRefresh } from '../refresh'
 import { useEffect, useMemo, useState } from 'react'
 import { ago, api, getMarket, go, signed, watchlist } from '../util'
 import { Logo } from '../components/ui'
+import NewsAction from '../components/NewsAction'
 
 const KIND = { filing: ['Company filing', '#22c55e'], official: ['Central bank', '#fbbf24'], news: ['News', '#60a5fa'] }
 const KINDS = [['all', 'Everything'], ['filing', 'Company filings'], ['official', 'Central banks'], ['news', 'News']]
@@ -95,7 +96,7 @@ function Item({ it }) {
         <span className="muted">· {it.catLabel}</span>
         <span className="muted" style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}>{when(it.time)}</span>
       </div>
-      {it.url ? <a className="nw-title" href={it.url} target="_blank" rel="noreferrer">{it.title}</a> : <div className="nw-title">{it.title}</div>}
+      <div className="nw-title">{it.title}</div>
       {it.summary && it.summary !== it.title && <div className="nw-sum">{it.summary}</div>}
       {it.order && (
         <div className="small" style={{ marginTop: 6 }}>
@@ -108,6 +109,7 @@ function Item({ it }) {
           {it.tags.map((t) => <Tag key={t.symbol} t={t} />)}
         </div>
       )}
+      <div className="nw-card-foot"><NewsAction item={it} /></div>
     </div>
   )
 }
@@ -155,9 +157,8 @@ function Pic({ it, big = false }) {
 }
 
 function Card({ it }) {
-  const open = () => it.url && window.open(it.url, '_blank', 'noopener')
   return (
-    <div className={`card nw-card ${it.url ? 'link' : ''} ${it.react?.tone ? `tone-${it.react.tone}` : ''}`} onClick={open}>
+    <div className={`card nw-card ${it.react?.tone ? `tone-${it.react.tone}` : ''}`}>
       <Pic key={it.picture_id} it={it} />
       <div className="nw-card-body">
         <div className="nw-card-title">{it.title}</div>
@@ -166,7 +167,7 @@ function Card({ it }) {
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 8, alignItems: 'center' }}>
           {it.react || it.comm ? <Evidence it={it} compact /> : it.tags.slice(0, 3).map((t) => <Tag key={t.symbol} t={t} />)}
         </div>
-        <div className="nw-card-foot"><span>{when(it.time)}</span></div>
+        <div className="nw-card-foot"><span>{when(it.time)}</span><NewsAction item={it} /></div>
       </div>
     </div>
   )
@@ -175,7 +176,7 @@ function Card({ it }) {
 function Hero({ it }) {
   const [k, kc] = KIND[it.kind]
   return (
-    <div className="card nw-hero" onClick={() => it.url && window.open(it.url, '_blank', 'noopener')} style={{ cursor: it.url ? 'pointer' : 'default' }}>
+    <div className="card nw-hero">
       <div className="nw-hero-text">
         <div className="nw-meta"><b style={{ color: '#fbbf24' }}>TOP STORY</b><span className="muted">· <span style={{ color: kc }}>{k}</span> · {it.catLabel} · {when(it.time)}</span></div>
         <div className="nw-hero-title">{it.title}</div>
@@ -183,6 +184,7 @@ function Hero({ it }) {
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
           {it.tags.map((t) => <Tag key={t.symbol} t={t} />)}
         </div>
+        <div className="nw-card-foot"><NewsAction item={it} /></div>
       </div>
       <Pic key={it.picture_id} it={it} big />
     </div>
@@ -281,9 +283,10 @@ export default function News() {
             <div className="card nw-break">
               <div className="nw-meta"><b style={{ color: '#ef4444' }}>🔴 BREAKING</b><span className="muted">· major market events, central-bank announcements, and index moves of 2%+ today</span></div>
               {d.breaking.map((b) => (
-                <a key={b.id} className="nw-break-row" href={b.url || undefined} target="_blank" rel="noreferrer">
-                  <b>{b.title}</b><span className="small muted">{when(b.time)}</span>
-                </a>))}
+                <div key={b.id} className="nw-break-row">
+                  <b>{b.title}</b>
+                  <div className="nw-card-foot"><span>{when(b.time)}</span><NewsAction item={b} /></div>
+                </div>))}
             </div>
           )}
           {top.length > 0 && cat === 'all' && kind === 'all' && !mine && !q && (
