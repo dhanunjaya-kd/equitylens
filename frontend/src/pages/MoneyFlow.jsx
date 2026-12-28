@@ -11,7 +11,13 @@ const median = (xs) => { const v = xs.filter(ok).sort((a, b) => a - b); if (!v.l
 const pctRank = (vals) => {
   const idx = vals.map((v, i) => [v, i]).filter(([v]) => ok(v)).sort((a, b) => a[0] - b[0])
   const out = vals.map(() => null)
-  idx.forEach(([, i], k) => { out[i] = idx.length > 1 ? (k / (idx.length - 1)) * 100 : 50 })
+  for (let lo = 0; lo < idx.length;) {
+    let hi = lo
+    while (hi + 1 < idx.length && idx[hi + 1][0] === idx[lo][0]) hi++
+    const rank = idx.length > 1 ? ((lo + hi) / 2 / (idx.length - 1)) * 100 : null
+    for (let k = lo; k <= hi; k++) out[idx[k][1]] = rank
+    lo = hi + 1
+  }
   return out
 }
 const RANKS = [['score', '💰 Flow'], ['net', 'Net 5D'], ['rvol', 'Delivery vs before'], ['r1w', '1W'], ['r1m', '1M'], ['r3m', '3M'], ['r6m', '6M']]
@@ -22,16 +28,18 @@ function groupsOf(stocks, level, minN) {
   const gs = Object.entries(by).filter(([, xs]) => xs.length >= minN).map(([name, xs]) => {
     const fl = xs.filter((x) => x.flow)
     const net = fl.reduce((a, x) => a + x.flow.flow5, 0)
-    const v5 = fl.reduce((a, x) => a + x.flow.val5, 0)
-    const p5 = fl.reduce((a, x) => a + x.flow.prev5, 0)
-    return { name, stocks: xs, n: xs.length, net: fl.length ? net : null, share: v5 + p5 > 0 ? net / (v5 + p5) : null, rvol: p5 > 0 ? v5 / p5 : null,
+    const matched = fl.filter((x) => Number.isFinite(x.flow.prev5))
+    const v5 = matched.reduce((a, x) => a + x.flow.val5, 0)
+    const p5 = matched.reduce((a, x) => a + x.flow.prev5, 0)
+    const pairedNet = matched.reduce((a,x) => a + x.flow.flow5,0)
+    return { name, stocks: xs, n: xs.length, net: fl.length ? net : null, covered: fl.length, matched: matched.length, share: v5 + p5 > 0 ? pairedNet / (v5 + p5) : null, rvol: p5 > 0 ? v5 / p5 : null,
       r1w: median(xs.map((x) => x.r1w)), r1m: median(xs.map((x) => x.r1m)), r3m: median(xs.map((x) => x.r3m)), r6m: median(xs.map((x) => x.r6m)) }
   })
   const parts = ['share', 'rvol', 'r1w', 'r1m'].map((k) => pctRank(gs.map((g) => g[k])))
   gs.forEach((g, i) => { const p = parts.map((a) => a[i]).filter(ok); g.score = p.length === 4 ? Math.round(p.reduce((a, b) => a + b, 0) / 4) : null })
   return gs
 }
-const label = (g) => (g.net === null ? 'no delivery data' : g.net > 0 ? (g.r1m > 0 ? 'Money in, price already up' : 'Money in early') : g.net < 0 ? (g.r1m < 0 ? 'Money leaving, price down' : 'Money leaving') : 'Money flat')
+const label = (g) => (g.net === null ? 'No complete records' : g.net > 0 ? 'Estimated inflow' : g.net < 0 ? 'Estimated outflow' : 'Flat estimate')
 const tone = (v) => (v > 0 ? 'var(--good)' : v < 0 ? 'var(--bad)' : undefined)
 
 function Combined({ stocks }) {
@@ -79,9 +87,9 @@ function MoneyTable() {
   const [seg, setSeg] = useState('all')
   const [f, setF] = useState({ turn: '', adr: '', ltp: '', hi: '', lo: '', cmin: '', cmax: '' })
   const [copied, setCopied] = useState(false)
-  const load = () => api(`/api/moneyflow?market=${mk}&universe=${which}`).then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
+  const load = () => api(`/api/moneyflow?basis=2&market=${mk}&universe=${which}`).then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
   useEffect(() => { setD(null); setOpen(null); load() }, [mk, which])
-  useRefresh(load)
+  useRefresh(load, d?.loading ? 7000 : 60000)
   const lv = level || (mk === 'IN' ? 'industry' : 'sector')
   const unit = d?.unit || ''
   const money = (v) => (ok(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${mk === 'US' ? '$' : '₹'}${num(Math.abs(v), Math.abs(v) < 10 ? 1 : 0)} ${mk === 'US' ? 'M' : 'Cr'}` : '—')
@@ -98,6 +106,8 @@ function MoneyTable() {
   const sorted = (gs) => [...gs].sort((a, b) => ((b[rank] ?? -1e18) - (a[rank] ?? -1e18)))
   const groups = sorted(byLevel[lv] || [])
   const byNet = [...(byLevel[lv] || [])].filter((g) => ok(g.net)).sort((a, b) => b.net - a.net)
+  const ranked = groups.filter((g) => Number.isFinite(g[rank]))
+  const rankLabel = RANKS.find(([key]) => key === rank)[1]
   const headline = byNet.length >= 4 ? { into: byNet.slice(0, 2).filter((g) => g.net > 0), out: byNet.slice(-2).reverse().filter((g) => g.net < 0) } : null
   const shown = open ? groups.filter((g) => g.name === open) : groups
   const copyTV = () => {
@@ -111,15 +121,16 @@ function MoneyTable() {
     <div>
       <div className="card">
         <div className="row between wrapflex" style={{ gap: 8 }}>
-          <div><h3 style={{ margin: 0 }}>💰 Where money is flowing</h3>
+          <div><h3 style={{ margin: 0 }}>Estimated money flow</h3>
             <div className="small muted">{d ? `${num(stocks.length, 0)} stocks in ${num((byLevel[lv] || []).length, 0)} groups` : 'loading…'}{d?.flow_days?.length ? ` · flow from ${d.flow_days[d.flow_days.length - 1]} to ${d.flow_days[0]}` : ''}{d?.session ? ` · prices ${d.session}` : ''}</div></div>
           <button className="btn small" onClick={copyTV} disabled={!shown.length}>{copied ? 'Copied ✓' : `📋 Copy TradingView list${open ? ` (${open})` : ''}`}</button>
         </div>
         <div style={{ marginTop: 10 }}>{mk === 'IN' ? <UniverseChips /> : <UsUniverseChips />}</div>
+        {mk === 'IN' && d && <div className="small muted">{d.demo ? 'Demo data · ' : ''}{d.scope} · {d.loading ? 'Checking delivery history… ' : ''}{d.flow_days.length < 5 ? 'Five complete sessions are required. ' : ''}Net uses complete records. Delivery comparisons use stocks present in both windows. {d.actions_incomplete && 'Corporate action coverage is incomplete.'}</div>}
         {d && !d.stocks.length && <div className="small">No daily prices available yet.</div>}
         {d?.unclassified > 0 && <div className="small">{d.unclassified} stocks without an industry classification are excluded.</div>}
         {headline && (headline.into.length > 0 || headline.out.length > 0) && (
-          <div className="mf-head">📌 Money is going into {headline.into.map((g) => <b key={g.name}>{g.name} </b>)}{headline.out.length > 0 && <>and leaving {headline.out.map((g) => <b key={g.name}>{g.name} </b>)}</>}· last 5 sessions</div>
+          <div className="mf-head">{headline.into.length > 0 && <>Estimated inflows in {headline.into.map((g) => <b key={g.name}>{g.name} </b>)}· </>}{headline.out.length > 0 && <>Estimated outflows in {headline.out.map((g) => <b key={g.name}>{g.name} </b>)}· </>}Last 5 sessions</div>
         )}
         <div className="row wrapflex" style={{ gap: 6, marginTop: 10 }}>
           {(d?.levels || []).map(({ key, label: l }) => <button key={key} className={`tab ${lv === key ? 'on' : ''}`} onClick={() => { setLevel(key); setOpen(null) }}>{l}</button>)}
@@ -135,16 +146,17 @@ function MoneyTable() {
         </div>
       </div>
       {err && <div className="card" style={{ color: 'var(--bad)' }}>{err}</div>}
-      {d && !open && (
+      {d && !open && groups.length > 0 && !ranked.length && <div className="card small muted">Insufficient data to rank by {rankLabel}. Select another metric or check the table below.</div>}
+      {d && !open && ranked.length > 0 && (
         <div className="mf-cols">
-          {[['Most money coming in', groups.slice(0, 8)], ['Lowest score · money leaving', [...groups].reverse().slice(0, 8)]].map(([title, gs]) => (
+          {[['Highest · ' + rankLabel, ranked.slice(0, 8)], ['Lowest · ' + rankLabel, [...ranked].reverse().slice(0, 8)]].map(([title, gs]) => (
             <div key={title} className="card" style={{ marginBottom: 0 }}>
               <div className="small muted" style={{ textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 6 }}>{title}</div>
               {gs.map((g, k) => (
                 <button key={g.name} className="mf-row" onClick={() => setOpen(g.name)}>
                   <span className="muted" style={{ width: 18 }}>{k + 1}</span>
-                  <span className="grow" style={{ minWidth: 0 }}><b className="ellip" style={{ display: 'block' }}>{g.name}</b><small style={{ color: tone(g.net) }}>{label(g)} · {g.n} stocks</small></span>
-                  <span className={`mf-score ${g.score >= 60 ? 'g' : g.score <= 40 ? 'r' : ''}`} title="Flow score out of 100"><b>{g.score ?? '—'}</b><i><u style={{ width: `${Math.max(0, Math.min(100, g.score || 0))}%` }} /></i></span>
+                  <span className="grow" style={{ minWidth: 0 }}><b className="ellip" style={{ display: 'block' }}>{g.name}</b><small style={{ color: tone(g.net) }}>{label(g)} · {g.covered}/{g.n} stocks</small></span>
+                  <span className={`mf-score ${g.score >= 60 ? 'g' : g.score != null && g.score <= 40 ? 'r' : ''}`} title="Flow score out of 100"><b>{g.score ?? '—'}</b><i><u style={{ width: `${Math.max(0, Math.min(100, g.score || 0))}%` }} /></i></span>
                   <span style={{ minWidth: 92, textAlign: 'right', color: tone(g.net), fontWeight: 700 }}>{rank === 'score' || rank === 'net' ? money(g.net) : rank === 'rvol' ? (ok(g.rvol) ? `${num(g.rvol, 2)}×` : '—') : signed(g[rank], 1, '%')}</span>
                 </button>
               ))}
@@ -160,10 +172,10 @@ function MoneyTable() {
               <tbody>{groups.map((g) => (
                 <tr key={g.name} onClick={() => setOpen(g.name)} style={{ cursor: 'pointer' }}>
                   <td style={{ textAlign: 'left' }}><b>{g.name}</b><div className="small" style={{ color: tone(g.net) }}>{label(g)}</div></td>
-                  <td><span className={`mf-score ${g.score >= 60 ? 'g' : g.score <= 40 ? 'r' : ''}`} title="Flow score out of 100"><b>{g.score ?? '—'}</b><i><u style={{ width: `${Math.max(0, Math.min(100, g.score || 0))}%` }} /></i></span></td>
+                  <td><span className={`mf-score ${g.score >= 60 ? 'g' : g.score != null && g.score <= 40 ? 'r' : ''}`} title="Flow score out of 100"><b>{g.score ?? '—'}</b><i><u style={{ width: `${Math.max(0, Math.min(100, g.score || 0))}%` }} /></i></span></td>
                   <td style={{ color: tone(g.net) }}>{money(g.net)}</td><td>{ok(g.rvol) ? `${num(g.rvol, 2)}×` : '—'}</td>
                   {['r1w', 'r1m', 'r3m', 'r6m'].map((k) => <td key={k} style={{ color: tone(g[k]) }}>{signed(g[k], 1, '%')}</td>)}
-                  <td>{g.n}</td>
+                  <td>{mk === 'IN' ? <>{g.covered}/{g.n}<div className="small muted">{g.matched} matched</div></> : g.n}</td>
                 </tr>
               ))}</tbody></table></div>
           )}

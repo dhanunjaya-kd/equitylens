@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import csv
 import io
+import math
+from functools import lru_cache
 import random
 import re
 import statistics
@@ -86,33 +88,56 @@ def _pick(row: dict, *keys) -> Optional[str]:
 
 
 # ================================================================== 📦 delivery %
-def parse_bhav(text: str) -> dict:
-    out = {}
+def parse_bhav(text: str, expected: Optional[date] = None) -> dict:
+    out, conflicts = {}, set()
+    stamp = None
     for r in _csv(text):
         if (r.get("SERIES") or "").strip() not in ("EQ", "BE", "BZ", "SM", "ST"):
             continue
+        if expected and (stamp is None or stamp != r.get("DATE1")):
+            stamp = r.get("DATE1")
+            if calendars._nse_date(stamp or "") != expected:
+                raise FlowError("Delivery file date does not match the requested session")
+        sym = (r.get("SYMBOL") or "").strip().upper()
         close, prev = _f(r.get("CLOSE_PRICE")), _f(r.get("PREV_CLOSE"))
         qty, dq, dp = _f(r.get("TTL_TRD_QNTY")), _f(r.get("DELIV_QTY")), _f(r.get("DELIV_PER"))
-        if not close or not qty:
+        turnover = _f(r.get("TURNOVER_LACS"))
+        if not sym or not close or not qty or close <= 0 or qty <= 0 or not qty.is_integer():
             continue
-        out[r["SYMBOL"].strip()] = {"close": close, "prev": prev, "qty": qty, "dq": dq, "dp": dp,
-                                     "turnover": round((_f(r.get("TURNOVER_LACS")) or 0) / 100, 2)}   # ₹ Cr
-    return out
+        if any(x is not None and not math.isfinite(x) for x in (close, prev, qty, dq, dp, turnover)):
+            continue
+        if dq is not None and (not dq.is_integer() or not 0 <= dq <= qty):
+            continue
+        if dp is not None and (not 0 <= dp <= 100 or (dq is not None and abs(dp - 100 * dq / qty) > 0.02)):
+            continue
+        point = {"close": close, "prev": prev, "qty": qty, "dq": dq, "dp": dp,
+                 "turnover": round(turnover / 100, 2) if turnover is not None else None}
+        if sym in out and out[sym] != point:
+            conflicts.add(sym)
+        out[sym] = point
+    return {sym: row for sym, row in out.items() if sym not in conflicts}
 
 
-def _bhav_day(d: date, *, retry_missing: bool = False) -> Optional[dict]:
-    key = f"BHAV::{d.isoformat()}"
-    hit = store.get_company(key)
-    if hit and (hit[1]["rows"] or not retry_missing):
-        return hit[1]["rows"] or None
+@lru_cache(maxsize=150)
+def _sample_day(path, d):
+    # Test fixtures never enter an exchange archive or survive a process restart.
+    return _demo_bhav(d)
+
+
+def _bhav_day(d: date, *, online: bool = True) -> Optional[dict]:
     if config.DEMO:
-        rows = _demo_bhav(d)
-    else:
-        text = _nse_text(f"{ARCH}/products/content/sec_bhavdata_full_{d.strftime('%d%m%Y')}.csv")
-        rows = parse_bhav(text) if text else {}
-    final = bool(rows) or d < _today() - timedelta(days=1) or (d == _today() - timedelta(days=1) and datetime.now(IST).hour >= 9)
-    if final:                                   # a missing past day is a holiday; today's file appears ~6 PM
-        store.put_company(key, {"rows": rows})
+        return _sample_day(str(config.DB_PATH), d) or None
+    # Earlier cache entries carried no file date or indication of demo mode.
+    key = "BHAV::DATED::" + d.isoformat()
+    hit = store.get_company(key)
+    if hit and hit[1].get("date") == d.isoformat() and hit[1].get("rows"):
+        return hit[1]["rows"]
+    if not online:
+        return None
+    text = _nse_text(f"{ARCH}/products/content/sec_bhavdata_full_{d.strftime('%d%m%Y')}.csv")
+    rows = parse_bhav(text, expected=d) if text else {}
+    if rows:
+        store.put_company(key, {"date": d.isoformat(), "rows": rows})
     return rows or None
 
 
@@ -129,33 +154,40 @@ def delivery_days(n: int = 10) -> list[tuple[str, dict]]:
 
 
 def delivery() -> dict:
-    hit = store.get_company("DELIVERY::IN")
-    if hit and time.time() - hit[0] < 1800:
+    hit = None if config.DEMO else store.get_company("DELIVERY::IN")
+    if hit and hit[1].get("dated") and time.time() - hit[0] < 1800:
         return hit[1]
     days = delivery_days(10)
     if not days:
         raise FlowError("No NSE bhavcopy found for the last two weeks")
     (d0, today), hist = days[0], days[1:]
     from . import movers
+    from . import delivery_basis
+    actions, incomplete = delivery_basis.action_window([day for day, _ in days], True)
     idx = {u["symbol"] for u in movers._universe("IN")}
     rows = []
     for sym, t in today.items():
-        past = [h[sym] for _, h in hist if sym in h and h[sym].get("dq")]
+        past = [h[sym] for _, h in hist if sym in h and h[sym].get("dq") is not None]
         avg_dq = statistics.mean(p["dq"] for p in past) if past else None
-        avg_dp = statistics.mean(p["dp"] for p in past if p.get("dp") is not None) if past else None
-        ret = round((t["close"] / t["prev"] - 1) * 100, 2) if t.get("prev") else None
+        percentages = [p["dp"] for p in past if p.get("dp") is not None]
+        avg_dp = statistics.mean(percentages) if percentages else None
+        prior = hist[0][1].get(sym, {}).get("close") if hist else None
+        ref, _ = delivery_basis.reference(t, actions.get(d0, {}).get(sym), prior)
+        ret = round((t["close"] / ref - 1) * 100, 2) if ref else None
         rows.append({"symbol": sym, "close": t["close"], "ret": ret, "dp": t["dp"], "dq": t["dq"], "turnover": t["turnover"],
                      "avg_dp": round(avg_dp, 1) if avg_dp is not None else None,
-                     "dq_x": round(t["dq"] / avg_dq, 2) if avg_dq and t.get("dq") else None, "in_index": sym in idx,
-                     "deliv_value": round((t["dq"] or 0) * t["close"] / 1e7, 2)})     # ₹ Cr actually taken delivery
+                     "dq_x": round(t["dq"] / avg_dq, 2) if avg_dq and t.get("dq") is not None else None, "in_index": sym in idx,
+                     "deliv_value": round(t["dq"] * t["close"] / 1e7, 2) if t["dq"] is not None else None})     # ₹ Cr actually taken delivery
     out = {"date": d0, "days": [d for d, _ in days], "rows": rows,
            "source": "NSE daily bhavcopy with deliverable quantity (sec_bhavdata_full)"}
-    store.put_company("DELIVERY::IN", out)
+    out.update(dated=True, demo=config.DEMO, actions_incomplete=incomplete)
+    if not config.DEMO:
+        store.put_company("DELIVERY::IN", out)
     return out
 
 
 def delivery_lists(d: dict, only_index: bool = True, min_turnover: float = 5.0) -> dict:
-    rs = [r for r in d["rows"] if (not only_index or r["in_index"]) and (r["turnover"] or 0) >= min_turnover and r.get("dp") is not None]
+    rs = [r for r in d["rows"] if (not only_index or r["in_index"]) and (r["turnover"] or 0) >= min_turnover and r.get("dp") is not None and r.get("deliv_value") is not None]
     strong = lambda r: (r.get("dq_x") or 0) >= 1.5 and r["dp"] >= 50
     return {
         "buying": sorted([r for r in rs if (r["ret"] or 0) > 0 and strong(r)], key=lambda r: -(r["dq_x"] * r["dp"])),
@@ -174,10 +206,12 @@ def delivery_for(sym: str) -> Optional[dict]:
     if not series:
         return None
     t, past = series[0], series[1:]
-    avg = statistics.mean(p["dp"] for p in past if p["dp"] is not None) if past else None
-    avg_dq = statistics.mean(p["dq"] for p in past if p["dq"]) if past else None
+    percentages = [p["dp"] for p in past if p["dp"] is not None]
+    quantities = [p["dq"] for p in past if p["dq"] is not None]
+    avg = statistics.mean(percentages) if percentages else None
+    avg_dq = statistics.mean(quantities) if quantities else None
     return {"today": t, "series": list(reversed(series)), "avg_dp": round(avg, 1) if avg is not None else None,
-            "dq_x": round(t["dq"] / avg_dq, 2) if avg_dq and t["dq"] else None}
+            "dq_x": round(t["dq"] / avg_dq, 2) if avg_dq and t["dq"] is not None else None}
 
 
 # ================================================================== 🤝 bulk & block deals

@@ -82,7 +82,7 @@ def live_maps(market: str) -> dict:
            "member": universe.membership() if market == "IN" else {}}
     if market == "IN":
         dl = _cache("DELIVERY::IN") or {}
-        out["dl"] = {r["symbol"]: r for r in dl.get("rows", [])}
+        out["dl"] = {r["symbol"]: r for r in dl.get("rows", [])} if dl.get("dated") else {}
         sv = _cache("SURV::IN") or {}
         out["sv"] = sv.get("flags", {})
         pit = _cache("PIT4::IN::30") or _cache("PIT4::IN::90") or {}
