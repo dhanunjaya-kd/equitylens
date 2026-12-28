@@ -22,7 +22,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import desktop_updates, visibility
+from . import desktop_updates, sessions, visibility
 from . import universe as universe_mod
 from . import access, accounts, ai, brokers, calendars, config, enrich, flows, portfolio, premarket, indices, logos, movers, scraper, service, store, technicals, universe, us
 
@@ -1169,7 +1169,7 @@ def dashboard_get(market: str = "IN"):
     """Market pulse, breadth and index pulse. Each part fails on its own with its reason."""
     from . import dashboard
     mk = market.upper()
-    out: dict = {"market": mk}
+    out: dict = {"market": mk, "demo": config.DEMO}
     for k, fn in (("pulse", dashboard.pulse), ("breadth", dashboard.breadth), ("indices", dashboard.index_pulse)):
         try:
             out[k] = fn(mk)
@@ -1527,13 +1527,13 @@ def flows_delivery(only_index: bool = True, min_turnover: float = 5.0, fno: bool
             r["name"] = names.get(r["symbol"]) or r["symbol"]
             r["fno"] = r["symbol"] in lots
             r["idx"] = member.get(r["symbol"], [])
-    return {"demo": config.DEMO, "actions_incomplete": d.get("actions_incomplete"),
+    return {"demo": config.DEMO, "actions_incomplete": d.get("actions_incomplete"), "target": sessions.latest("IN"),
             "date": d["date"], "days": d["days"], "lists": {k: v[:80] for k, v in lists.items()}, "source": d["source"]}
 
 
 @app.get("/api/flows/deals")
-def flows_deals():
-    d = _flow(flows.deals)
+def flows_deals(day: str = Query("", pattern=r"^$|^\d{4}-\d{2}-\d{2}$")):
+    d = _flow(flows.deals, day or None)
     lots = enrich.fno()
     member = universe_mod.membership()
     return {**d, "rows": [{**r, "fno": r["symbol"] in lots, "idx": member.get(r["symbol"], [])} for r in d["rows"]]}
@@ -1561,7 +1561,8 @@ def flows_surveillance():
     rows = [{"symbol": s, "name": names.get(s) or s, "in_index": s in names, "fno": s in lots, "idx": member.get(s, []), "flags": f}
             for s, f in d["flags"].items()]
     rows.sort(key=lambda r: (not r["in_index"], -sum(x["severity"] == "high" for x in r["flags"])))
-    return {"date": d["date"], "rows": rows, "source": d["source"]}
+    return {"date": d["date"], "rows": rows, "source": d["source"], "demo": config.DEMO,
+            "target": sessions.latest("IN"), "saved": d.get("saved", False)}
 
 
 @app.get("/api/fno")

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useFeed } from '../refresh'
 import { Loading } from '../components/ui'
-import { api, cr, getMarket, go, num, ok, pct, recent, scoreColor, ticker, x } from '../util'
+import { cr, getMarket, go, num, ok, pct, recent, scoreColor, ticker, x } from '../util'
 
 const ROWS = [
   ['Verdict', (a) => a.verdict.label],
@@ -25,20 +26,15 @@ const ROWS = [
 
 export default function Compare({ symbols }) {
   const [input, setInput] = useState(symbols.join(', '))
-  const [d, setD] = useState(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (!symbols.length) return
-    setBusy(true)
-    api(`/api/compare?symbols=${encodeURIComponent(symbols.join(','))}`).then(setD).catch(() => setD({ items: [] })).finally(() => setBusy(false))
-  }, [symbols.join(',')])
+  const [d, error] = useFeed(symbols.length ? `/api/compare?symbols=${encodeURIComponent(symbols.join(','))}` : null, 900000)
+  const busy = symbols.length > 0 && !d && !error
   const items = (d?.items || []).filter((i) => !i.error)
   const mk = getMarket()
   // in the US view a bare ticker means a US stock (AAPL -> US:AAPL); Indian symbols stay as typed
   const norm = (txt) => txt.replace(/\s/g, '').toUpperCase().split(',').filter(Boolean).map((t) => (mk === 'US' && !t.includes(':') ? `US:${t}` : t)).slice(0, 4).join(',')
   const goCmp = (txt) => go(`compare?s=${norm(txt)}`)
-  const [picks, setPicks] = useState([])
-  useEffect(() => { if (!symbols.length) api(`/api/rankings?sort=overall&market=${mk}`).then((r) => setPicks((r.rows || []).slice(0, 4).map((x) => x.symbol))).catch(() => {}) }, [mk, symbols.length])
+  const [rankings] = useFeed(!symbols.length ? `/api/rankings?sort=overall&market=${mk}` : null)
+  const picks = (rankings?.rows || []).slice(0, 4).map((x) => x.symbol)
   const mine = recent.all().map((r) => r.symbol).filter((sym) => (mk === 'US') === sym.startsWith('US:')).slice(0, 4)
   const allUS = items.length > 0 && items.every((i) => i.symbol.startsWith('US:'))
   return (
@@ -58,6 +54,7 @@ export default function Compare({ symbols }) {
           </div>
         )}
       </div>
+      {error && <div className="card t-warn">{error}</div>}
       {busy && <Loading text="Researching all of them…" />}
       {!busy && items.length > 0 && (
         <div className="card">

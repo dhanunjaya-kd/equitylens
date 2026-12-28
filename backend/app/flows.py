@@ -2,7 +2,7 @@
 
 🇮🇳 NSE (nsearchives.nseindia.com / nseindia.com)
   📦 Delivery %          products/content/sec_bhavdata_full_DDMMYYYY.csv   (daily bhavcopy with deliverable quantity)
-  🤝 Bulk & block deals  content/equities/bulk.csv · block.csv               (latest trading day, kept day by day)
+  🤝 Bulk & block deals  historicalOR CSV and daily bulk.csv · block.csv
   👔 Insider trades      api/corporates-pit                                  (SEBI PIT disclosures: promoters, directors, KMP)
   🚨 Surveillance        archives/equities/mkt/REG_INDDDMMYY.csv             (GSM, ASM, ESM, IBC, pledge, default… per NSE spec)
 🇺🇸 SEC EDGAR
@@ -23,7 +23,7 @@ import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from . import calendars, config, store, us
+from . import calendars, config, sessions, store, us
 
 ARCH = "https://nsearchives.nseindia.com"
 IST = calendars.IST
@@ -32,6 +32,10 @@ _last = [0.0]
 
 
 class FlowError(Exception):
+    pass
+
+
+class SessionMismatch(FlowError):
     pass
 
 
@@ -71,7 +75,7 @@ def _f(v) -> Optional[float]:
 
 
 def _csv(text: str) -> list[dict]:
-    rows = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
+    rows = list(csv.reader(io.StringIO(text.removeprefix("ï»¿").lstrip("\ufeff"))))
     if not rows:
         return []
     head = [h.strip() for h in rows[0]]
@@ -97,7 +101,7 @@ def parse_bhav(text: str, expected: Optional[date] = None) -> dict:
         if expected and (stamp is None or stamp != r.get("DATE1")):
             stamp = r.get("DATE1")
             if calendars._nse_date(stamp or "") != expected:
-                raise FlowError("Delivery file date does not match the requested session")
+                raise SessionMismatch("Delivery file date does not match the requested session")
         sym = (r.get("SYMBOL") or "").strip().upper()
         close, prev = _f(r.get("CLOSE_PRICE")), _f(r.get("PREV_CLOSE"))
         qty, dq, dp = _f(r.get("TTL_TRD_QNTY")), _f(r.get("DELIV_QTY")), _f(r.get("DELIV_PER"))
@@ -141,25 +145,60 @@ def _bhav_day(d: date, *, online: bool = True) -> Optional[dict]:
     return rows or None
 
 
+_delivery_lock = threading.Lock()
+_retry_after = {}
+
+
 def delivery_days(n: int = 10) -> list[tuple[str, dict]]:
-    out, d, tries = [], _today(), 0
-    while len(out) < n and tries < n + 12:
-        if d.weekday() < 5:
-            rows = _bhav_day(d)
+    """Newest settled files. NSE sometimes serves the previous session on a holiday."""
+    end = sessions.expected("IN")
+    out = []
+    with _delivery_lock:
+        online = True
+        for offset in range(2 * n + 12):
+            d = end - timedelta(days=offset)
+            if d.weekday() >= 5:
+                continue
+            key = (str(config.DB_PATH), d)
+            fetch = online and time.monotonic() >= _retry_after.get(key, 0)
+            try:
+                rows = _bhav_day(d, online=fetch)
+            except SessionMismatch:
+                rows = None  # keep looking, never save a file under a different date
+            except FlowError:
+                online, rows = False, None  # continue through verified local copies
             if rows:
                 out.append((d.isoformat(), rows))
-        d -= timedelta(days=1)
-        tries += 1
+                _retry_after.pop(key, None)
+                if len(out) >= n:
+                    break
+            elif fetch and not config.DEMO:
+                _retry_after[key] = time.monotonic() + 300
+        if not out and not config.DEMO:
+            for k in sorted(store.keys_like("BHAV::DATED::20%"), reverse=True):
+                iso = k.rsplit("::", 1)[-1]
+                if iso <= end.isoformat():
+                    rows = _bhav_day(date.fromisoformat(iso), online=False)
+                    if rows:
+                        out.append((iso, rows))
+                        if len(out) >= n:
+                            break
     return out
 
 
 def delivery() -> dict:
     hit = None if config.DEMO else store.get_company("DELIVERY::IN")
-    if hit and hit[1].get("dated") and time.time() - hit[0] < 1800:
+    if (hit and hit[1].get("dated") and time.time() - hit[0] < 1800
+            and hit[1].get("date") == sessions.expected("IN").isoformat()
+            and len(hit[1].get("days", [])) >= 10 and not hit[1].get("actions_incomplete")):
         return hit[1]
     days = delivery_days(10)
     if not days:
+        if hit and hit[1].get("dated"):
+            return hit[1]
         raise FlowError("No NSE bhavcopy found for the last two weeks")
+    if hit and hit[1].get("dated") and hit[1].get("days") == [day for day, _ in days] and time.time() - hit[0] < 300:
+        return hit[1]
     (d0, today), hist = days[0], days[1:]
     from . import movers
     from . import delivery_basis
@@ -222,7 +261,8 @@ def parse_deals(text: str, kind: str) -> list[dict]:
         qty, px = _f(_pick(r, "Quantity Traded", "Quantity", "QTY")), _f(_pick(r, "Trade Price / Wght. Avg. Price", "Trade Price", "Price", "WAP"))
         side = (_pick(r, "Buy/Sell", "Buy / Sell", "BuySell") or "").strip().upper()
         dt_ = calendars._nse_date(_pick(r, "Date") or "")
-        if not sym or not qty or not px or not dt_:
+        if (not sym or not dt_ or not qty or not px or side not in {"BUY", "SELL", "B", "S"}
+                or not qty.is_integer() or qty <= 0 or px <= 0 or not math.isfinite(qty * px)):
             continue
         out.append({"kind": kind, "date": dt_.isoformat(), "symbol": sym.strip().upper(), "name": _pick(r, "Security Name", "Name") or sym,
                     "client": (_pick(r, "Client Name", "Client") or "").strip(), "side": "BUY" if side.startswith("B") else "SELL",
@@ -245,7 +285,7 @@ def dedupe_deals(rows: list[dict]) -> list[dict]:
         if b["kind"] != "bulk":
             continue
         k = (b["date"], b["symbol"], _client_key(b["client"]), b["side"], b["qty"])
-        hit = next((i for i, x in enumerate(out) if i not in used and (x["date"], x["symbol"], _client_key(x["client"]), x["side"], x["qty"]) == k
+        hit = next((i for i, x in enumerate(blocks) if i not in used and (x["date"], x["symbol"], _client_key(x["client"]), x["side"], x["qty"]) == k
                     and x["price"] and abs(x["price"] - b["price"]) / x["price"] <= 0.005), None)
         if hit is None:
             out.append(dict(b))
@@ -255,27 +295,99 @@ def dedupe_deals(rows: list[dict]) -> list[dict]:
     return out
 
 
-def deals() -> dict:
-    hit = store.get_company("DEALS::latest")
-    if hit and time.time() - hit[0] < 3600:
-        return dict(hit[1], rows=sorted(dedupe_deals(hit[1]["rows"]), key=lambda r: -r["value"]))   # saved before the fix
-    got = []
-    for kind in ("bulk", "block"):
-        text = _demo_deals(kind) if config.DEMO else _nse_text(f"{ARCH}/content/equities/{kind}.csv")
-        got += parse_deals(text, kind) if text else []
-    by_day: dict = {}
-    for g in got:
-        by_day.setdefault(g["date"], []).append(g)
-    for d, rows in by_day.items():                  # keep a growing day-by-day history for the stock pages
-        store.put_company(f"DEALS::{d}", {"rows": rows})
-    latest = max(by_day) if by_day else None
-    out = {"date": latest, "rows": sorted(dedupe_deals(by_day.get(latest, [])), key=lambda r: -r["value"]),
-           "source": "NSE bulk & block deal files (nsearchives)"}
-    store.put_company("DEALS::latest", out)
-    return out
+DEAL_HISTORY = "https://www.nseindia.in/api/historicalOR/bulk-block-short-deals"
+DEAL_PAGE = "https://www.nseindia.in/report-detail/display-bulk-and-block-deals"
+DEAL_KINDS = ("bulk", "block")
+_deal_lock = threading.Lock()
+
+
+def _deal_feed(kind, start, end, target):
+    """The archive's JSON response is truncated. The CSV contains the full date range."""
+    params = {"optionType": kind + "_deals", "from": start.strftime("%d-%m-%Y"),
+              "to": end.strftime("%d-%m-%Y"), "csv": "true"}
+    days, bounds = {}, None
+    for history in (True, False):
+        try:
+            text = (_nse_text(DEAL_HISTORY, params, headers={"Referer": DEAL_PAGE}) if history
+                    else _nse_text(f"{ARCH}/content/equities/{kind}.csv"))
+            if not text:
+                continue
+            parsed = parse_deals(text, kind)
+            if not parsed or len(parsed) != len(_csv(text)):
+                continue  # malformed export, never replace a complete day with a subset
+            batch = {}
+            for row in parsed:
+                if start.isoformat() <= row["date"] <= end.isoformat():
+                    batch.setdefault(row["date"], []).append(row)
+            days.update(batch)
+            if history and days:
+                bounds = (min(days), max(days))
+                if bounds[1] >= target:
+                    break
+        except (FlowError, csv.Error, ValueError):
+            continue
+    return days, bounds
+
+
+def _sync_deals(end, target):
+    start = end - timedelta(days=29)
+    calendar = (store.get_company("SESSION::IN") or (0, {}))[1].get("days", [])
+    dates = {d for d in calendar if start.isoformat() <= d <= target}
+    feeds = {k: _deal_feed(k, start, end, target) for k in DEAL_KINDS}
+    for batch, _ in feeds.values():
+        dates.update(batch)
+    for day in sorted(dates, reverse=True):
+        key = "DEALS::" + day
+        previous = (store.get_company(key) or (0, {}))[1]
+        rows = previous.get("rows", [])
+        covered = set(previous.get("covered", [r["kind"] for r in rows]))
+        for kind, (batch, bounds) in feeds.items():
+            if day in batch:
+                # One feed can publish before the other. Keep its counterpart intact.
+                rows = [r for r in rows if r["kind"] != kind] + batch[day]
+                covered.add(kind)
+            elif bounds and bounds[0] < day < bounds[1]:
+                # Only an intervening confirmed trading day can be called empty.
+                covered.add(kind)
+        if covered and (rows != previous.get("rows") or sorted(covered) != previous.get("covered")):
+            store.put_company(key, {"rows": rows, "covered": sorted(covered)})
+    status = {"end": end.isoformat(), "target": target,
+              "archives": all(bounds for _, bounds in feeds.values()),
+              "current": all(target in batch for batch, _ in feeds.values())}
+    store.put_company("DEALS::check", status)
+    return status
+
+
+def deals(day: Optional[str] = None) -> dict:
+    end = sessions.expected("IN")
+    target = sessions.latest("IN") or end.isoformat()
+    last = {}
+    if config.DEMO:
+        dates = [(end - timedelta(days=i)).isoformat() for i in range(10) if (end - timedelta(days=i)).weekday() < 5]
+        selected = day or dates[0]
+        rows = [r for kind in DEAL_KINDS for r in parse_deals(_demo_deals(kind, date.fromisoformat(selected)), kind)] if selected in dates else []
+        covered = DEAL_KINDS if selected in dates else ()
+    else:
+        with _deal_lock:
+            ts, last = store.get_company("DEALS::check") or (0, {})
+            if (last.get("target") != target or last.get("end") != end.isoformat()
+                    or time.time() - ts >= (3600 if last.get("archives") and last.get("current") else 900)):
+                last = _sync_deals(end, target)
+        dates = sorted((k[7:] for k in store.keys_like("DEALS::20%") if k[7:] <= end.isoformat()), reverse=True)
+        selected = day or (dates[0] if dates else None)
+        data = (store.get_company("DEALS::" + selected) or (0, {}))[1] if selected in dates else {}
+        rows = [r for r in data.get("rows", []) if r.get("date") == selected]
+        covered = data.get("covered", {r["kind"] for r in rows})
+    return {"date": selected, "dates": dates, "target": target, "demo": config.DEMO,
+            "history_incomplete": last.get("archives") is False,
+            "pending": [k for k in DEAL_KINDS if k not in covered],
+            "rows": sorted(dedupe_deals(rows), key=lambda r: -r["value"]),
+            "source": "NSE bulk and block deals"}
 
 
 def deals_for(sym: str) -> list[dict]:
+    if config.DEMO:
+        return [r for r in deals()["rows"] if r["symbol"] == sym]
     rows = []
     for k in store.keys_like("DEALS::20%"):
         hit = store.get_company(k)
@@ -569,27 +681,36 @@ def expand_filings(data: list, budget: int = 0) -> tuple[list, int]:
     return out, waiting
 
 
-def insiders_in(days: int = 30, symbol: Optional[str] = None) -> dict:
+def insiders_in(days: int = 30, symbol: Optional[str] = None, *, background=False) -> dict:
     sym = (symbol or "").upper()
-    key = f"PIT4::IN::{days}" + (f"::{sym}" if sym else "")
+    key = ("DEMO::" if config.DEMO else "") + f"PIT5::IN::{days}" + (f"::{sym}" if sym else "")
+    lk = f"PITLIST::{days}"
     hit = store.get_company(key)
-    if hit and time.time() - hit[0] < (6 * 3600 if not hit[1].get("waiting") else 15):
+    if (hit and hit[1].get("to") == _today().isoformat()
+            and time.time() - hit[0] < (15 if hit[1].get("waiting") else 900)
+            and (config.DEMO or hit[1].get("list_stamp") == store.stamp(lk))):
         return hit[1]
     end, start = _today(), _today() - timedelta(days=days)
     waiting = 0
+    stamp, saved = None, False
     if config.DEMO:
         j = _demo_pit(start, end)
     else:
-        lk = f"PITLIST::{days}"                          # the filing list itself, shared by all stocks
         lhit = store.get_company(lk)
-        if lhit and time.time() - lhit[0] < 3 * 3600:
+        stamp = lhit[0] if lhit else None
+        if (lhit and lhit[1].get("data") and time.time() - stamp < 900
+                and datetime.fromtimestamp(stamp, IST).date() == end):
             j = lhit[1]
-        elif lhit and lhit[1].get("data"):
+        elif not background and lhit and lhit[1].get("data"):
             j = lhit[1]                                   # show the saved list now, fetch the new one in the background
+            saved = True
             _refresh_pitlist(lk, start, end)
         else:
             j = pit_fetch(start, end)
+            if not j.get("data"):
+                raise FlowError("NSE insider disclosures are currently unavailable. Retrying automatically.")
             store.put_company(lk, j)
+            stamp = store.stamp(lk)
         if j.get("kind") == "gg":
             data = [r for r in j["data"] if not sym or (r.get("symbol") or "").upper() == sym]
             # one stock: read up to 25 filings now. The full list never waits on NSE: it shows what is saved
@@ -598,7 +719,11 @@ def insiders_in(days: int = 30, symbol: Optional[str] = None) -> dict:
             j = {"data": recs}
     rows = [r for r in parse_pit(j) if r["date"] and (not sym or r["symbol"] == sym)]
     rows.sort(key=lambda r: (r["date"], r["value"] or 0), reverse=True)
+    if saved:
+        end = datetime.fromtimestamp(stamp, IST).date()
+        start = end - timedelta(days=days)
     out = {"rows": rows, "from": start.isoformat(), "to": end.isoformat(), "waiting": waiting,
+           "list_stamp": stamp, "saved": saved, "demo": config.DEMO,
            "source": "NSE insider-trading disclosures (SEBI PIT regulations)"}
     store.put_company(key, out)
     return out
@@ -724,8 +849,9 @@ def surveillance_urls(d) -> list[str]:
 
 
 def surveillance() -> dict:
-    hit = store.get_company("SURV::IN")
-    if hit and time.time() - hit[0] < 6 * 3600:
+    key = "DEMO::SURV::IN" if config.DEMO else "SURV::IN"
+    hit = store.get_company(key)
+    if hit and time.time() - hit[0] < 3600 and hit[1].get("date", "") >= sessions.expected("IN").isoformat():
         return hit[1]
     d, text, used, tried = _today(), None, None, 0
     if not config.DEMO:                                  # 1) the file NSE's own report list points to
@@ -736,18 +862,22 @@ def surveillance() -> dict:
             except Exception:  # noqa: BLE001
                 text = None
             if text and parse_reg_ind(text):
-                used = _today()
                 m = re.search(r"(\d{6,8})\.", url)
-                if m:
-                    try:
-                        used = datetime.strptime(m.group(1), "%d%m%y" if len(m.group(1)) == 6 else "%d%m%Y").date()
-                    except ValueError:
-                        pass
+                if not m:
+                    continue
+                try:
+                    used = datetime.strptime(m.group(1), "%d%m%y" if len(m.group(1)) == 6 else "%d%m%Y").date()
+                except ValueError:
+                    continue
+                if hit and hit[1]["date"] > used.isoformat():
+                    return dict(hit[1], saved=True)
                 out = {"date": used.isoformat(), "flags": parse_reg_ind(text), "source": "NSE surveillance indicator file (REG_IND)"}
-                store.put_company("SURV::IN", out)
+                store.put_company(key, out)
                 return out
             text = None
     for _ in range(12):                                  # 2) the usual archive file names
+        if hit and d.isoformat() <= hit[1]["date"]:
+            return dict(hit[1], saved=True)
         if d.weekday() < 5:
             if config.DEMO:
                 text = _demo_reg_ind()
@@ -758,16 +888,19 @@ def surveillance() -> dict:
                         text = _nse_text(url)
                     except FlowError:
                         text = None
-                    if text:
+                    if text and parse_reg_ind(text):
                         break
+                    text = None
             if text:
                 used = d
                 break
         d -= timedelta(days=1)
     if not text:
+        if hit:
+            return dict(hit[1], saved=True)
         raise FlowError(f"NSE surveillance file not found for the last two weeks ({tried} file names tried)")
     out = {"date": used.isoformat(), "flags": parse_reg_ind(text), "source": "NSE surveillance indicator file (REG_IND)"}
-    store.put_company("SURV::IN", out)
+    store.put_company(key, out)
     return out
 
 
@@ -815,7 +948,7 @@ def parse_form4(xml: str, url: str = "") -> list[dict]:
 def insiders_us(sym: str, days: int = 180, max_filings: int = 30) -> dict:
     key = f"FORM4::{sym}"
     hit = store.get_company(key)
-    if hit and time.time() - hit[0] < 12 * 3600:
+    if hit and time.time() - hit[0] < 3600 and sessions.fresh("US", hit[0]):
         return hit[1]
     info = us.lookup(sym)
     if not info:
@@ -869,7 +1002,7 @@ def for_stock(sym: str) -> dict:
             out["errors"]["insiders"] = str(e)
         return out
     for k, fn in (("surveillance", lambda: surveillance()["flags"].get(sym, [])), ("delivery", lambda: delivery_for(sym)),
-                  ("deals", lambda: (deals(), deals_for(sym))[1]),
+                  ("deals", lambda: deals_for(sym) if config.DEMO else (deals(), deals_for(sym))[1]),
                   ("insiders", lambda: (lambda rs: {"rows": rs, "summary": summarise(rs)})(insiders_in(90, sym)["rows"]))):
         try:
             out[k] = fn()
@@ -902,8 +1035,8 @@ def _demo_bhav(d: date) -> dict:
     return parse_bhav("\n".join(lines))
 
 
-def _demo_deals(kind: str) -> str:
-    d = _today() - timedelta(days=(_today().weekday() - 4) if _today().weekday() > 4 else 0)
+def _demo_deals(kind: str, d=None) -> str:
+    d = d or sessions.expected("IN")
     rnd = random.Random(kind + d.isoformat())
     lines = ["Date,Symbol,Security Name,Client Name,Buy/Sell,Quantity Traded,Trade Price / Wght. Avg. Price,Remarks"]
     clients = ["GOLDMAN SACHS (SINGAPORE) PTE", "SBI MUTUAL FUND", "SOCIETE GENERALE", "HDFC MUTUAL FUND", "GRAVITON RESEARCH CAPITAL LLP", "PROMOTER HOLDINGS LLP"]

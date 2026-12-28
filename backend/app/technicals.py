@@ -200,7 +200,9 @@ def get_bars(symbol: str, refresh: bool = False, with_time: bool = False):
     us = sym.startswith("US:")
     if cached and not refresh and cached[1].get("v") == CACHE_VERSION and not is_stale(cached[0], now, us):
         p = cached[1]
-        behind = (not us) and p["bars"] and p["bars"][-1]["t"] < expected_last_session(now)
+        from . import sessions
+        latest = sessions.latest("US" if us else "IN")
+        behind = latest and p["bars"] and p["bars"][-1]["t"] < latest
         if not (behind and now - cached[0] > 15 * 60):     # missing the latest session: retry every 15 min
             return (p["bars"], p["source"], p["ohlc"], cached[0]) if with_time else (p["bars"], p["source"], p["ohlc"])
     if config.DEMO:

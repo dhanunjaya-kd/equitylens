@@ -64,6 +64,10 @@ New to research? **Beginner guide** includes a glossary and a report checklist. 
 
 EquityLens refreshes in the background while it’s running and connected. Market-wide prices and rankings follow each market’s latest completed trading session. News and intraday views update on their own schedules.
 
+With **Settings → Scans → Auto** enabled, **Smart Money · NSE** checks for late reports every 15 minutes and checks again hourly after the reports arrive. Dashboard Breadth verifies the date inside the NSE file. If the exchange repeats an earlier file on a holiday, the dashboard keeps the verified session date and labels any limited coverage.
+
+Open **Smart Money → Bulk & Block Deals** to see daily activity. Pick a session, move between dates or return to the latest report. Each entry shows its date, client, side, quantity, price and value. The app checks the last 30 calendar days for missed reports and keeps older saved sessions. A trade reported in both files counts once in the combined view.
+
 After time offline, the app shows saved results while it catches up. **Check the date on a figure** before using it. Coverage varies by market and some prices may be delayed.
 
 ## Get started

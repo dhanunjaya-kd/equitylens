@@ -498,7 +498,9 @@ def is_stale(market: str, hit=None) -> bool:
         return True
     ts = meta["ts"]
     from . import sessions
+    target = sessions.latest(market)
     return (not sessions.fresh(market, ts)) \
+        or (not meta["rows"] or bool(target and meta["session"] and meta["session"] < target)) \
         or (not us_mkt and meta["universe"] != "ALL" and bool(store.stamp("MOVERS::include_all"))) \
         or (us_mkt and meta["universe"] != US_UNIVERSE) \
         or (meta["rows"] and not meta["scan"]
@@ -515,7 +517,12 @@ def _meta(hit) -> Optional[dict]:
         return None
     data = hit[1] or {}
     rows = data.get("rows") or []
-    return {"ts": hit[0], "universe": data.get("universe"), "rows": bool(rows), "scan": any("scan" in r for r in rows[:20])}
+    # A download after the close can still contain yesterday's candles. Avoid
+    # declaring success on a single current ticker among thousands of old ones.
+    dates = sorted(r["date"] for r in rows if r.get("date"))
+    return {"ts": hit[0], "universe": data.get("universe"), "rows": bool(rows),
+            "session": dates[(len(dates) - 1) // 2] if dates else None,
+            "scan": any("scan" in r for r in rows[:20])}
 
 
 def _saved_meta(market: str) -> Optional[dict]:

@@ -38,7 +38,7 @@ from typing import Optional
 
 import requests
 
-from . import config, flows, fpi, premarket, store
+from . import calendars, config, flows, fpi, premarket, sessions, store
 
 IST = flows.IST
 PART_URL = flows.ARCH + "/content/nsccl/fao_participant_oi_{d}.csv"
@@ -114,7 +114,9 @@ def parse_cash(text: str) -> Optional[dict]:
         if not key:
             continue
         try:
-            day = datetime.strptime(str(r.get("date")).strip(), "%d-%b-%Y").date()
+            day = calendars._nse_date(str(r.get("date")))
+            if not day:
+                continue
             vals = {k: float(str(r.get(f)).replace(",", "")) for k, f in
                     (("buy", "buyValue"), ("sell", "sellValue"), ("net", "netValue"))}
         except (ValueError, TypeError):
@@ -229,12 +231,15 @@ def derived(p: dict) -> dict:
 def part_day(d: date) -> Optional[dict]:
     key = f"PARTOI::{d.isoformat()}"
     hit = store.get_company(key)
-    if hit:
+    if hit and (hit[1].get("p") or time.time() - hit[0] < 1800 or d < datetime.now(IST).date() - timedelta(days=10)):
         return hit[1]["p"] or None
     if config.DEMO:
         p = _demo_part(d)
     else:
         text = flows._nse_text(PART_URL.format(d=d.strftime("%d%m%Y")))
+        stamp = re.search(r"as on\s+(\w+)\s+(\d{1,2}),\s*(\d{4})", (text or "")[:250], re.I)
+        if stamp and calendars._nse_date(f"{stamp[2]}-{stamp[1]}-{stamp[3]}") != d:
+            return None
         p = parse_participant(text) if text else {}
     now = datetime.now(IST)
     final = bool(p) or d < now.date() - timedelta(days=1) or (d == now.date() - timedelta(days=1) and now.hour >= 9)
@@ -401,7 +406,7 @@ def india(fetch: bool = True) -> dict:
     today = fetch_cash() if fetch else None
     hist = cash_history()
     days = sorted(hist)
-    latest = today or (dict(hist[days[-1]], date=days[-1]) if days else None)
+    latest = dict(hist[days[-1]], date=days[-1]) if days else today
     cash_rows = [{"date": d, "fii": (hist[d].get("fii") or {}).get("net"), "dii": (hist[d].get("dii") or {}).get("net")} for d in days]
 
     def streak(key):
@@ -514,7 +519,13 @@ def us() -> dict:
 def _backfill_in():
     st = STATE["in"]
     days = [datetime.now(IST).date() - timedelta(days=k) for k in range(HIST_DAYS)]
-    todo = [d for d in days if d.weekday() < 5 and store.get_company(f"PARTOI::{d.isoformat()}") is None]
+    recent = set((store.get_company("SESSION::IN") or (0, {}))[1].get("days", []))
+    todo = []
+    for d in days:
+        if d.weekday() < 5:
+            hit = store.get_company(f"PARTOI::{d.isoformat()}")
+            if not hit or (d.isoformat() in recent and not hit[1].get("p") and time.time() - hit[0] >= 1800):
+                todo.append(d)
     st.update(running=bool(todo), done=0, total=len(todo))
     for k, d in enumerate(todo, 1):
         try:
@@ -544,7 +555,8 @@ def _loop():
     while True:
         try:
             now = datetime.now(IST)
-            if now.weekday() < 5 and now.hour >= 18:
+            target = sessions.latest("IN", now)
+            if (now.weekday() < 5 and now.hour >= 18) or (target and target not in cash_history()):
                 fetch_cash()
             fpi.refresh_daily()
             _backfill_in()

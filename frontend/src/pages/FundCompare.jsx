@@ -1,7 +1,8 @@
 import PdfButton from '../components/PdfButton'
 import { useEffect, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { api, go, num, ok, pct } from '../util'
+import { go, num, ok, pct } from '../util'
+import { useFeed } from '../refresh'
 import { Search, TOP_TABS } from './FundLens'
 
 // Funds & Bonds → Compare Funds. 2–4 funds on exactly the same dates: the window all of them have NAVs for.
@@ -30,18 +31,10 @@ function Row({ label, vals, fmt = (v) => pct(v), high = true, sub }) {
 // Ready-made comparisons: the steadiest funds in a category (Category Leaders' weekly ranking over 3 years),
 // so a blank page is never the starting point.
 function QuickPicks({ codes, onAdd, onSet }) {
-  const [tab, setTab] = useState(0), [d, setD] = useState(null), [err, setErr] = useState('')
+  const [tab, setTab] = useState(0)
   const cat = TOP_TABS[tab][1], match = TOP_TABS[tab][2] || ''
-  useEffect(() => {
-    let alive = true, t = null
-    const load = () => api(`/api/funds/leaders?category=${encodeURIComponent(cat)}${match ? `&match=${encodeURIComponent(match)}` : ''}`).then((r) => {
-      if (!alive) return
-      setD(r); setErr('')
-      if (r.status === 'loading') t = setTimeout(load, 3000)
-    }).catch((e) => alive && setErr(e.message))
-    setD(null); load()
-    return () => { alive = false; clearTimeout(t) }
-  }, [cat, match])
+  const [d, err] = useFeed(`/api/funds/leaders?category=${encodeURIComponent(cat)}${match ? `&match=${encodeURIComponent(match)}` : ''}`,
+    (r) => r?.status === 'loading' ? 3000 : 900000)
   const top = d?.status === 'ready'
     ? d.funds.filter((f) => f.rank && !f.rank.short).sort((a, b) => b.rank.median_rank - a.rank.median_rank || (b.rank.top_q - a.rank.top_q)).slice(0, 6) : []
   return (
@@ -79,13 +72,11 @@ function QuickPicks({ codes, onAdd, onSet }) {
 
 export default function FundCompare({ codes: initial = '' }) {
   const [codes, setCodes] = useState(initial.split(',').filter(Boolean))
-  const [d, setD] = useState(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
+  const [d, err] = useFeed(codes.length >= 2 ? `/api/funds/compare?codes=${codes.join(',')}` : null, 900000)
+  const busy = codes.length >= 2 && !d && !err
   useEffect(() => {
     const path = `fundcompare/${codes.join(',')}`
     if (window.location.hash.slice(2) !== path) go(path, { replace: true })
-    if (codes.length < 2) { setD(null); return }
-    setBusy(true); setErr('')
-    api(`/api/funds/compare?codes=${codes.join(',')}`).then(setD).catch((e) => setErr(e.message)).finally(() => setBusy(false))
   }, [codes.join(',')])
   const add = (r) => setCodes((c) => (c.includes(r.code) || c.length >= 4 ? c : [...c, r.code]))
   const drop = (c) => setCodes((x) => x.filter((y) => y !== c))

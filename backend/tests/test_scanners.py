@@ -128,8 +128,8 @@ def test_movers_refresh_feeds_the_scanners_api():
 
 
 def test_money_flow_signs_delivery_by_the_day_move():
-    from app import main, moneyflow, movers, sectors, store
-    from app import flows
+    from unittest.mock import patch
+    from app import flow_history, main, movers, sectors, store
     movers.refresh("IN", block=True)
     rows = movers.get("IN", "1D", "")["rows"]
     a, b = rows[0]["symbol"], rows[1]["symbol"]
@@ -138,12 +138,13 @@ def test_money_flow_signs_delivery_by_the_day_move():
     days = [("2026-11-27", {a: {"close": 110, "prev": 100, "dq": 1e6}, b: {"close": 90, "prev": 100, "dq": 2e6}}),
             ("2026-11-26", {a: {"close": 100, "prev": 100, "dq": 1e6}, b: {"close": 100, "prev": 95, "dq": 1e6}}),
             ("2026-11-25", {a: {"close": 100, "prev": 101, "dq": 1e6}, b: {"close": 95, "prev": 96, "dq": 1e6}})]
-    old = flows.delivery_days
-    flows.delivery_days = lambda n=10: days
-    try:
+    # Money flow now uses five consecutive observations from the shared history.
+    for day in ("2026-11-24", "2026-11-23"):
+        days.append((day, {s: {"close": 100, "prev": 100, "dq": 0} for s in (a, b)}))
+    hist = flow_history.History()
+    hist.days = tuple((day, flow_history._points(raw, {}, {})) for day, raw in reversed(days))
+    with patch.object(flow_history, "current", return_value=(hist, True)):
         d = main.moneyflow_get("IN", "")
-    finally:
-        flows.delivery_days = old
     by = {x["symbol"]: x for x in d["stocks"]}
     assert set(by) == {a, b}                                        # only classified stocks are grouped
     # a: +11 Cr (up day: 10 lakh shares x 110) + 0 (flat) - 10 Cr (down day) = +1 Cr ; b: -18 + 10 - 9.5 = -17.5 Cr

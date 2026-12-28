@@ -48,11 +48,11 @@ MASTER = "FUNDS::master"
 
 def master() -> dict:
     hit = store.get_company(MASTER)
-    if hit and time.time() - hit[0] < 6 * 3600:
+    if hit and time.time() - hit[0] < 3600 and datetime.fromtimestamp(hit[0], IST).date() == _today():
         return hit[1]
     with _lock(MASTER):
         hit = store.get_company(MASTER)
-        if hit and time.time() - hit[0] < 6 * 3600:
+        if hit and time.time() - hit[0] < 3600 and datetime.fromtimestamp(hit[0], IST).date() == _today():
             return hit[1]
         rows, err = [], None
         for url in AMFI_NAV_URLS:

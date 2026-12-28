@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { api, go, num, ok, pct } from '../util'
+import { go, num, ok, pct } from '../util'
+import { useFeed } from '../refresh'
 
 // Funds & Bonds → Category Leaders. Every Direct-Growth fund in one SEBI category, on the same dates.
 const day = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -19,20 +20,17 @@ const COLS = [
 ]
 
 export default function FundLeaders({ category: initial = '' }) {
-  const [cats, setCats] = useState([]), [cat, setCat] = useState(decodeURIComponent(initial || ''))
-  const [d, setD] = useState(null), [err, setErr] = useState(''), [sort, setSort] = useState('rank'), [pick, setPick] = useState([])
-  useEffect(() => { api('/api/funds/categories').then((r) => setCats(r.categories)).catch((e) => setErr(e.message)) }, [])
+  const [cat, setCat] = useState(decodeURIComponent(initial || ''))
+  const [sort, setSort] = useState('rank'), [pick, setPick] = useState([])
+  const [index, indexError] = useFeed('/api/funds/categories', 900000)
+  const cats = index?.categories || []
+  const [d, dataError] = useFeed(cat ? `/api/funds/leaders?category=${encodeURIComponent(cat)}` : null,
+    (r) => r?.status === 'loading' ? 3000 : 900000)
+  const err = indexError || dataError
   useEffect(() => {
     if (!cat) return
     go(`fundleaders/${encodeURIComponent(cat)}`, { replace: true })
-    let alive = true, t = null
-    const load = () => api(`/api/funds/leaders?category=${encodeURIComponent(cat)}`).then((r) => {
-      if (!alive) return
-      setD(r); setErr('')
-      if (r.status === 'loading') t = setTimeout(load, 3000)
-    }).catch((e) => alive && setErr(e.message))
-    setD(null); setPick([]); load()
-    return () => { alive = false; clearTimeout(t) }
+    setPick([])
   }, [cat])
   const groups = useMemo(() => {
     const g = {}

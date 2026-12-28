@@ -16,6 +16,7 @@ When each scan is out of date: ONCE PER MARKET SESSION (sessions.py)
   nothing. The next run comes after the next real close. News, breaking, Pre-market and FII / DII keep their
   own schedules (they are not scans).
   * Market prices (India / US), IPO lists, IPO 2-year history, US stock list: saved before the latest close.
+  * Smart Money checks hourly for late reports and retries incomplete feeds every 15 minutes.
   * NSE classification: stocks in the price list whose NSE classification / issued shares are missing or due.
   * Top Picks scan (India: NIFTY 500; US: every listed stock with market cap >= config.US_MIN_CAP $ M): no
     scan has FINISHED since the latest close. A scan cut short by closing the app runs again on the next
@@ -43,11 +44,12 @@ _tick_lock = threading.RLock()
 _attempts: dict[str, float] = {}
 _RETRY_S = 15 * 60
 _started = [False]
-_light = {"us_list": False, "ipo": False}
+_light = {"us_list": False, "ipo": False, "smart_in": False}
 
 # id, name, what it fills, heavy (one at a time), on by default
 JOBS = [
     ("prices_in", "Market prices · India", "Market Movers, Scanners, Heatmap, Money flow", True, True),
+    ("smart_in", "Smart Money · NSE", "Breadth, delivery, bulk and block deals, disclosures, surveillance", False, True),
     ("fno_in", "F&O watchlist", "Next-session setups", True, True),
     ("classify_in", "NSE classification and shares", "Money flow groups, Heatmap box sizes", False, True),
     ("ipo", "IPO lists (NSE, SEBI, Nasdaq)", "IPO pages, Home", False, True),
@@ -196,6 +198,17 @@ def _state(job: str) -> dict:
 
 def _due(job: str, now: datetime, ts: float, s: dict) -> tuple[bool, str]:
     from . import ipo, jobs, movers, sectors, usuniverse
+    if job == "smart_in":
+        last, info = store.get_company("SMART::check") or (0, {})
+        target = sessions.latest("IN", now)
+        if info.get("session") != target or not sessions.fresh("IN", last, now):
+            return True, "check the latest NSE session"
+        if info.get("pending"):
+            return True, "waiting for " + ", ".join(info["pending"])
+        # Filings and corrections can arrive after the first evening download.
+        if ts - last >= 3600:
+            return True, "check for new disclosures"
+        return False, _since("IN", now)
     if job == "fno_in":
         from . import fno_scanner
         saved = store.get_company(fno_scanner.KEY)
@@ -245,7 +258,10 @@ def _due(job: str, now: datetime, ts: float, s: dict) -> tuple[bool, str]:
 
 def _start(job: str, now: datetime, ts: float, s: dict) -> None:
     from . import ipo, jobs, movers, sectors, service, usuniverse
-    if job == "fno_in":
+    if job == "smart_in":
+        _light[job] = True
+        threading.Thread(target=_smart_refresh, name="smart-money", daemon=True).start()
+    elif job == "fno_in":
         from . import fno_scanner
         fno_scanner.status(start=True)
     elif job.startswith("prices_"):
@@ -275,6 +291,31 @@ def _start(job: str, now: datetime, ts: float, s: dict) -> None:
             service.start_scan(market="US", which="ALL", min_cap=config.US_MIN_CAP, record_done=True)
     elif job in ("levels", "entry"):
         jobs.start(job)
+
+
+def _smart_refresh() -> None:
+    """Do not wait for a page visit or for the heavy stock scans to finish."""
+    from . import flow_history, flows
+    try:
+        day = sessions.latest("IN") or sessions.expected("IN").isoformat()
+        pending = []
+        for label, load in (("deals", flows.deals), ("delivery", flows.delivery),
+                            ("surveillance", flows.surveillance), ("disclosures", lambda: flows.insiders_in(background=True))):
+            try:
+                result = load()
+                stamp = result.get("date") or result.get("to")
+                if (not stamp or stamp < day or result.get("pending") or result.get("saved")
+                        or result.get("history_incomplete") or result.get("actions_incomplete")):
+                    pending.append(label)
+            except Exception:
+                pending.append(label)
+        if allowed("prices_in"):
+            flow_history.current()
+        store.put_company("SMART::check", {"session": day, "pending": pending})
+        if not pending:
+            store.put_company("SMART::completed", {"session": day})
+    finally:
+        _light["smart_in"] = False
 
 
 def _ipo_refresh() -> None:
@@ -336,7 +377,7 @@ def _tick(now, ts):
                 continue                               # waits in the queue
             heavy_busy = True
         try:
-            if job in HEAVY or job in ("ipo", "us_list"):
+            if job in HEAVY or job in _light:
                 _attempts[job] = ts
             _start(job, now, ts, s)
             started.append(job)
@@ -438,7 +479,8 @@ def status() -> dict:
     ts = time.time()
     s = settings()
     last_keys = {"fno_in": "FNO_SCANNER::v1", "prices_in": "MOVERS::v2::IN", "prices_us": "MOVERS::v2::US", "classify_in": "SECTORS::IN",
-                 "ipo": "IPO::completed", "ipo_hist_in": "IPO::HIST::IN", "ipo_hist_us": "IPO::HIST::US", "us_list": "USUNIV::listed"}
+                 "ipo": "IPO::completed", "ipo_hist_in": "IPO::HIST::IN", "ipo_hist_us": "IPO::HIST::US", "us_list": "USUNIV::listed",
+                 "smart_in": "SMART::completed"}
     rows = []
     for job, name, fills, heavy, _ in JOBS:
         st = _state(job)

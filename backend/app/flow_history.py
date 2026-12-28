@@ -42,11 +42,22 @@ def _calendar(end: date) -> list[str]:
     if saved and saved[-1] == end.isoformat() and len(saved) >= WINDOW:
         return saved
     # Use the same index as sessions.latest, with a full year for replay.
-    candles = technicals._yahoo(sessions.INDEX["IN"], "1y")
-    days = sorted({b["t"][:10] for b in candles if b["t"][:10] <= end.isoformat()})[-WINDOW:]
+    recent = (store.get_company("SESSION::IN") or (0, {}))[1].get("days", [])
+    try:
+        candles = technicals._yahoo(sessions.INDEX["IN"], "1y")
+    except Exception:
+        if not recent:
+            raise
+        candles = []
+    # The short index feed can carry a settled session before the year-long feed.
+    # Merge only overlapping calendars so a long offline period cannot hide a gap.
+    dates = {b["t"][:10] for b in candles}
+    if not dates or dates.intersection(recent):
+        dates.update(recent)
+    days = sorted(d for d in dates if d <= end.isoformat())[-WINDOW:]
     if not days or (saved and days[-1] < saved[-1]):
         raise ValueError("Incomplete session calendar")
-    if saved and len(days) < WINDOW:
+    if saved and len(days) < WINDOW and set(saved).intersection(days):
         days = sorted(set(days + saved))[-WINDOW:]
     store.put_company(CALENDAR, {"dates": days})
     return days
@@ -162,6 +173,10 @@ class History:
 
     def refresh(self, online, requested=False):
         now, end = time.monotonic(), sessions.expected("IN")
+        if online and not config.DEMO:
+            confirmed = sessions.latest("IN")
+            if confirmed:
+                end = date.fromisoformat(confirmed)
         with self.lock:
             same_session = self.last_end == end and self.online == online
             if self.loading or (same_session and now < (self.last_start + 30 if requested else self.due)):
