@@ -59,7 +59,7 @@ function USView({ d }) {
 export default function FiiDii({ tab }) {
   const mk = getMarket()
   const [d, setD] = useState(null), [err, setErr] = useState(null)
-  const load = () => api(`/api/fiidii?market=${mk}`).then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
+  const load = () => api(`/api/fiidii?market=${mk}&basis=2`).then((x) => { setD(x); setErr(null) }).catch((e) => setErr(e.message))
   useEffect(() => { setD(null); load() }, [mk]) // eslint-disable-line react-hooks/exhaustive-deps
   useRefresh(load)
   return (

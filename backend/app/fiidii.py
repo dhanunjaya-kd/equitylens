@@ -25,6 +25,7 @@ Does it predict the index?  (rules fixed before any result, 22 Nov 2026; the NSD
 from __future__ import annotations
 
 import csv
+from functools import lru_cache
 import io
 import json
 import math
@@ -90,32 +91,62 @@ def wilson(k: int, n: int, z: float = 1.645) -> tuple[float, float]:
 
 
 # ================================================================ India: cash
+def _valid_cash(row):
+    if not isinstance(row, dict):
+        return False
+    buy, sell, net = (row.get(k) for k in ("buy", "sell", "net"))
+    return (all(isinstance(v, (float, int)) and math.isfinite(v) for v in (buy, sell, net))
+            and min(buy, sell) >= 0 and abs(buy - sell - net) <= 0.021)
+
+
 def parse_cash(text: str) -> Optional[dict]:
-    """NSE fiidiiTradeReact JSON -> {"date": iso, "fii": {buy, sell, net}, "dii": {...}}."""
+    """Keep reported amounts on their own date. Never label a placeholder as zero."""
     try:
         rows = json.loads(text)
     except (TypeError, ValueError):
         return None
-    out: dict = {}
+    out = {}
     for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
         cat = str(r.get("category", "")).upper()
         key = "fii" if ("FII" in cat or "FPI" in cat) else "dii" if "DII" in cat else None
         if not key:
             continue
-        vals = {k: _num(r.get(f)) for k, f in (("buy", "buyValue"), ("sell", "sellValue"), ("net", "netValue"))}
-        if vals["net"] is None:
-            continue
-        out[key] = vals
         try:
-            out["date"] = datetime.strptime(str(r.get("date")).strip(), "%d-%b-%Y").date().isoformat()
-        except ValueError:
-            pass
-    return out if "date" in out and ("fii" in out or "dii" in out) else None
+            day = datetime.strptime(str(r.get("date")).strip(), "%d-%b-%Y").date()
+            vals = {k: float(str(r.get(f)).replace(",", "")) for k, f in
+                    (("buy", "buyValue"), ("sell", "sellValue"), ("net", "netValue"))}
+        except (ValueError, TypeError):
+            continue
+        if not _valid_cash(vals):
+            continue
+        if out.get("date", day.isoformat()) != day.isoformat() or out.get(key, vals) != vals:
+            return None
+        out.update(date=day.isoformat())
+        out[key] = vals
+    return out or None
 
 
 def cash_history() -> dict:
+    if config.DEMO:
+        return _sample_cash(str(config.DB_PATH))
     hit = store.get_company("FIIDII::CASH")
-    return hit[1] if hit else {}
+    history = {}
+    for day, row in (hit[1] if hit else {}).items():
+        # Only actual fetches have a saved timestamp. Old demo sets did not.
+        if not isinstance(row, dict) or not row.get("saved"):
+            continue
+        try:
+            recorded = date.fromisoformat(day)
+        except (ValueError, TypeError):
+            continue
+        if recorded.isoformat() != day or recorded > datetime.now(IST).date():
+            continue
+        valid = {k: row[k] for k in ("fii", "dii") if _valid_cash(row.get(k))}
+        if valid:
+            history[day] = dict(valid, saved=row["saved"])
+    return history
 
 
 def fetch_cash() -> Optional[dict]:
@@ -128,9 +159,16 @@ def fetch_cash() -> Optional[dict]:
         STATE["error"] = f"NSE cash figures: {e}"
         return None
     d = parse_cash(text) if text else None
+    if d and d["date"] > datetime.now(IST).date().isoformat():
+        return None
     if d:
-        hist = cash_history()
-        hist[d["date"]] = {"fii": d.get("fii"), "dii": d.get("dii"), "saved": time.time()}
+        # Preserve the original archive, but only merge verified records for this date.
+        hist = (store.get_company("FIIDII::CASH") or (0, {}))[1]
+        entry = cash_history().get(d["date"], {})
+        hist[d["date"]] = entry
+        entry.update({k: d[k] for k in ("fii", "dii") if k in d})
+        entry["saved"] = time.time()
+        d = dict(entry, date=d["date"])
         store.put_company("FIIDII::CASH", hist)
     return d
 
@@ -525,20 +563,24 @@ def start_background() -> None:
 
 
 # ================================================================ demo data (offline screenshots and tests)
+@lru_cache(maxsize=2)
+def _sample_cash(path):
+    hist = {}
+    rnd = random.Random(7)
+    d = date(2026, 11, 20)
+    n = 0
+    while n < 300:
+        if d.weekday() < 5:
+            f = round(rnd.gauss(-400, 2200), 2)
+            hist[d.isoformat()] = {"fii": {"buy": 12000.0, "sell": 12000.0 - f, "net": f},
+                                   "dii": {"buy": 11000.0, "sell": 11000.0 + f * 0.8, "net": round(-f * 0.8 + rnd.gauss(600, 900), 2)}}
+            n += 1
+        d -= timedelta(days=1)
+    return hist
+
+
 def _demo_cash() -> dict:
     hist = cash_history()
-    if not hist:
-        rnd = random.Random(7)
-        d = date(2026, 11, 20)
-        n = 0
-        while n < 300:
-            if d.weekday() < 5:
-                f = round(rnd.gauss(-400, 2200), 2)
-                hist[d.isoformat()] = {"fii": {"buy": 12000.0, "sell": 12000.0 - f, "net": f},
-                                       "dii": {"buy": 11000.0, "sell": 11000.0 + f * 0.8, "net": round(-f * 0.8 + rnd.gauss(600, 900), 2)}}
-                n += 1
-            d -= timedelta(days=1)
-        store.put_company("FIIDII::CASH", hist)
     last = max(hist)
     return dict(hist[last], date=last)
 
@@ -566,6 +608,11 @@ def _demo_cot(t: date) -> dict:
                      "lev_funds": {"long": 0.1 * oi, "short": (0.1 - lf) * oi}, "other": {"long": 0.08 * oi, "short": 0.05 * oi},
                      "nonrep": {"long": 0.07 * oi, "short": 0.06 * oi}}
     return out
+
+
+def ensure_demo_history() -> None:
+    if config.DEMO and not store.get_company(f"PARTOI::{max(cash_history())}"):
+        demo_fill()
 
 
 def demo_fill() -> None:

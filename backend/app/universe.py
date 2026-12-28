@@ -130,7 +130,7 @@ def index_list(code: str) -> list[dict]:
     elif code == "N500":
         rows = load(download=True)[0]
     else:
-        rows = _cached_csv(f"{code.lower()}.csv", INDEX_URLS[code], _from_csv_text) or load(download=True)[0]
+        rows = _cached_csv(f"{code.lower()}.csv", INDEX_URLS[code], _from_csv_text) or index_list("N500")
     _mem[code] = (time.time(), rows)
     return rows
 
@@ -146,3 +146,19 @@ def membership() -> dict:
             out.setdefault(r["symbol"], []).append(code)
     _mem["member"] = (time.time(), out)
     return out
+
+
+def delivery_listing(code: str) -> tuple[list[dict], str]:
+    """Identify fallbacks instead of silently counting a starter list as an index."""
+    listing = index_list(code)
+    if config.DEMO:
+        return listing, "Demo"
+    # index_list returns the very same N500 array for an unavailable index.
+    if code != "N500" and listing is (_mem.get("N500") or (None, None))[1]:
+        return listing, "Fallback list"
+    if code == "N500":
+        if (config.DATA_DIR / "universe.txt").exists():
+            return listing, "Custom list"
+        if [r["symbol"] for r in listing] == STARTER:
+            return listing, "Starter list"
+    return listing, LABELS[code]

@@ -578,7 +578,7 @@ def get(market: str, tf: str = "1D", which: str = "") -> dict:
         loaded = which
     ranks = {r["symbol"]: r for r in store.all_rankings() if r.get("market", "IN") == market}
     dl = store.get_company("DELIVERY::IN") if market == "IN" else None
-    dmap = {x["symbol"]: x for x in (dl[1]["rows"] if dl else [])}
+    dmap = {x["symbol"]: x for x in (dl[1]["rows"] if dl and dl[1].get("dated") else [])}
     sv = store.get_company("SURV::IN") if market == "IN" else None
     smap = sv[1]["flags"] if sv else {}
     from . import enrich

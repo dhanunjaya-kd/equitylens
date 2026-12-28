@@ -128,3 +128,40 @@ test('One flat stock and an empty watchlist produce valid charts', () => {
   for (const view of [0, 1, 2, 4]) assert.doesNotMatch(render(model, { view }).graph, /NaN|Infinity/)
   assert.match(render(m, { view: 5, subset: -1, day: 1 }).graph, /No saved stocks/)
 })
+
+test('Both prior and current comparisons use exactly the same eligible stocks', () => {
+  const model = history([
+    stock('A', [2, 1], [1000, -1000], 'Tech'),
+    stock('B', [null, 100], [null, 1000], 'Tech'),
+    stock('C', [4, 3], [1000, 1000], 'Other'),
+  ])
+  const { groups, market } = model.snapshot(1, 1, 0)
+  assert.equal(market.v, 102)
+  assert.equal(market.comparable, 2)
+  assert.equal(market.old, 6)
+  assert.equal(market.matched, 2)
+  assert.equal(market.delta, -4)
+  assert.equal(market.activity, 4 / 6)
+  assert.equal(groups[0].comparable, -1)
+  assert.equal(groups[0].shift, 0)
+  assert.deepEqual(model.windowSummary(groups[0].bucket, 1, 2), { v: 1, count: 1 })
+  assert.deepEqual(model.windowSummary(groups[0].bucket, 1, 5), { v: null, count: 0 })
+})
+
+test('Bosch week ending Dec 24 reflects the split and bonus once', () => {
+  const amounts = [59100 * 38551, 56600 * 37742, 54735 * 54263, 3270 * 985477, 2900 * 1313157]
+  const ppm = [59100 / 57950, 56600 / 59100, 54735 / 56600, 3270 / 2736.75, 2900 / 3270].map((v) =>
+    Math.round((v - 1) * 1e6),
+  )
+  const model = history([
+    stock(
+      'BOSCHLTD',
+      amounts.map((v) => v / cr),
+      ppm,
+    ),
+  ])
+  const { market } = model.snapshot(4, 5, 0)
+  assert.equal(market.price.toFixed(2), '0.09')
+  assert.equal(market.v.toFixed(2), '-341.36')
+  assert.equal(model.total(0, 3, 1).toFixed(2), '322.25')
+})

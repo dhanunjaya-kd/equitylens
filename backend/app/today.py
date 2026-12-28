@@ -69,11 +69,12 @@ def _entry_flips(market: str, mine: set) -> list[dict]:
 
 
 def _fiidii() -> Optional[dict]:
-    hit = store.get_company("FIIDII::CASH")
-    if not hit or not hit[1]:
+    from . import config, fiidii
+    history = ((store.get_company("FIIDII::CASH") or (0, {}))[1] if config.DEMO else fiidii.cash_history())
+    if not history:
         return None
-    d = max(hit[1])
-    row = hit[1][d]
+    d = max(history)
+    row = history[d]
     return {"date": d, "fii": (row.get("fii") or {}).get("net"), "dii": (row.get("dii") or {}).get("net")}
 
 

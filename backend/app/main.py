@@ -1275,9 +1275,8 @@ def moneyflow_refresh(universe: str = Query("N500", pattern="^(N50|N100|N500|ALL
 @app.get("/api/fiidii")
 def fiidii_get(market: str = "IN"):
     from . import fiidii
-    if config.DEMO and not fiidii.cash_history():
-        fiidii.demo_fill()
-    return fiidii.us() if market.upper() == "US" else fiidii.india()
+    fiidii.ensure_demo_history()
+    return dict(fiidii.us() if market.upper() == "US" else fiidii.india(), demo=config.DEMO)
 
 
 @app.get("/api/ipo")
@@ -1517,7 +1516,8 @@ def flows_delivery(only_index: bool = True, min_turnover: float = 5.0, fno: bool
             r["name"] = names.get(r["symbol"]) or r["symbol"]
             r["fno"] = r["symbol"] in lots
             r["idx"] = member.get(r["symbol"], [])
-    return {"date": d["date"], "days": d["days"], "lists": {k: v[:80] for k, v in lists.items()}, "source": d["source"]}
+    return {"demo": config.DEMO, "actions_incomplete": d.get("actions_incomplete"),
+            "date": d["date"], "days": d["days"], "lists": {k: v[:80] for k, v in lists.items()}, "source": d["source"]}
 
 
 @app.get("/api/flows/deals")

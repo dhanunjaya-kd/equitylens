@@ -23,7 +23,7 @@ function HistoryLoader({ univ }) {
       setBusy(true)
       try {
         const payload = await api(
-          '/api/moneyflow/history' + (manual ? '/refresh' : '') + '?universe=' + encodeURIComponent(univ),
+          '/api/moneyflow/history' + (manual ? '/refresh' : '') + '?basis=2&universe=' + encodeURIComponent(univ),
           manual ? { method: 'POST' } : {},
         )
         if (id !== generation.current) return
@@ -48,7 +48,7 @@ function HistoryLoader({ univ }) {
     () => {
       if (!busy) return load()
     },
-    snapshot?.loading ? (snapshot.dates.length < 10 ? 3000 : 15000) : 180000,
+    snapshot?.loading ? (snapshot.dates.length < 10 ? 3000 : 7000) : 180000,
   )
   const n = snapshot?.dates.length || 0
   const model = useMemo(() => (n && snapshot.stocks.length ? buildHistory(snapshot) : null), [snapshot])
@@ -60,10 +60,10 @@ function HistoryLoader({ univ }) {
     <div className="flow-studio">
       <div className="eq-top">
         <strong className="eq-page">Money flow</strong>
-        <span>{univLabel(univ)}</span>
+        <span>{snapshot && !snapshot.demo ? snapshot.scope || univLabel(univ) : univLabel(univ)}</span>
         <span className="eq-sample">
           {snapshot?.demo ? 'Demo data · ' : ''}
-          {n ? 'Through ' + snapshot.dates.at(-1) : 'End-of-day estimates'}
+          {n ? 'End of day · ' + snapshot.dates.at(-1) : 'End-of-day estimates'}
         </span>
       </div>
       <div className="eq-heads">
@@ -72,14 +72,18 @@ function HistoryLoader({ univ }) {
           Refresh
         </button>
       </div>
-      {(status || snapshot?.loading || !model) && (
+      {snapshot?.loading && (
+        <progress className="eq-loading" aria-label="Delivery sessions loaded" max={snapshot.target} value={n} />
+      )}
+      {(status || snapshot?.loading || !model || snapshot?.actions_incomplete || (!!n && n < 63)) && (
         <div className="eq-status" role="status">
           {snapshot?.loading
             ? 'Loading delivery history · ' + n + ' / ' + snapshot.target + ' sessions. '
             : busy
               ? 'Checking saved sessions… '
               : ''}
-          {status}{' '}
+          {status} {!!n && n < 63 && '3M needs 63 sessions. '}
+          {snapshot?.actions_incomplete && 'Corporate action coverage is incomplete. Check returns before using them. '}
           {snapshot && !snapshot.automatic && !snapshot.loading
             ? owner
               ? 'Manual updates. Use Refresh to load more history.'
@@ -109,38 +113,178 @@ function Segments({ values, selected, onPick, disabled = () => false, label, cla
   )
 }
 
-function Metric({ title, value, number }) {
+function Metric({ title, value, number, note }) {
   return (
     <div>
       <div className="eq-micro">{title}</div>
       <div className={'eq-mid ' + paint(number)}>{value}</div>
+      {note && <span className="eq-note">{note}</span>}
     </div>
   )
 }
 
-function Quote({ market, period, day, data }) {
+function Quote({ market, period, day, data, by }) {
+  const k = lengths[period]
+  const paired = market.matched
+  const count = market.members.length
+  const cashCount = (kind) => data.cash[kind].slice(day - k + 1, day + 1).filter(Number.isFinite).length
+  const cashNote = (kind) =>
+    cashCount(kind) === k ? 'All ' + k + ' sessions' : cashCount(kind) + '/' + k + ' sessions · incomplete'
+  const pool = by === 2 ? data.stocks.filter((s) => s.themes.length).length : data.listed
+  const range = data.dates.slice(day - k + 1, day + 1)
+  const flags = data.stocks
+    .filter((s) => by !== 2 || s.themes.length)
+    .flatMap((s) =>
+      Object.entries(s.events || {})
+        .filter(([date]) => range.includes(date))
+        .map(([date, e]) => ({ ...e, date, symbol: s.symbol })),
+    )
+  const pending = flags.filter((e) => e.pending).length
   const cash = (kind) => cashNet(data.cash[kind], day, lengths[period])
   return (
-    <div className="eq-quote">
-      <div className="eq-quote-main">
-        <div>
-          <div className="eq-micro">Net estimate · {periods[period]}</div>
-          <div className={'eq-big ' + paint(market.v)}>
-            {money(market.v)} <small>cr</small>
+    <>
+      <div className="eq-quote">
+        <div className="eq-quote-main">
+          <div>
+            <div className="eq-micro">Net estimate · {periods[period]}</div>
+            <div className={'eq-big ' + paint(market.v)}>
+              {money(market.v)} <small>cr</small>
+            </div>
+            <span className="eq-note">
+              {count}/{pool} stocks{by === 2 ? ' in themes' : ''}
+            </span>
           </div>
         </div>
-      </div>
-      <Metric title={'Prior ' + periods[period]} value={money(market.old)} number={market.old} />
-      <Metric title="Positive stocks" value={market.members.length ? market.up + ' / ' + market.members.length : '—'} />
-      <div className="eq-macro">
-        <Metric title="Activity" value={multi(market.activity)} />
-      </div>
-      {['fii', 'dii'].map((kind) => (
-        <div key={kind} className="eq-macro">
-          <Metric title={kind.toUpperCase() + ' · market'} value={money(cash(kind))} number={cash(kind)} />
+        <Metric
+          title="Positive stocks"
+          value={count ? market.up + ' / ' + count : '—'}
+          note={count ? market.down + ' negative · ' + (count - market.up - market.down) + ' flat' : 'No complete data'}
+        />
+        <Metric
+          title={'Prior ' + periods[period]}
+          value={money(market.old)}
+          number={market.old}
+          note={paired ? paired + ' matched' : 'No matched history'}
+        />
+        {paired > 0 && paired < count && (
+          <Metric
+            title="Matched now"
+            value={money(market.comparable)}
+            number={market.comparable}
+            note={paired + ' matched'}
+          />
+        )}
+        <div className="eq-macro">
+          <Metric
+            title="Activity"
+            value={multi(market.activity)}
+            note={market.activity == null ? 'No baseline' : 'Matched stocks'}
+          />
         </div>
-      ))}
-    </div>
+        {['fii', 'dii'].map((kind) => (
+          <div key={kind} className="eq-macro">
+            <Metric
+              title={kind.toUpperCase() + ' · market'}
+              value={money(cash(kind))}
+              number={cash(kind)}
+              note={cashNote(kind)}
+            />
+          </div>
+        ))}
+      </div>
+      <div className="eq-evidence">
+        <span>
+          {range[0]}
+          {k > 1 && ' – ' + range.at(-1)} · ₹ cr ·{' '}
+          {by === 2 ? 'Curated themes · each stock counted once' : 'Delivery-based estimate'}
+        </span>
+        <span>
+          {data.listed - count} outside this total{pending > 0 && ' · ' + pending + ' records held for review'}
+        </span>
+        {flags.length > 0 && (
+          <details>
+            <summary>
+              {flags.length} {flags.length === 1 ? 'price check' : 'price checks'}
+            </summary>
+            <div className="eq-checks">
+              {flags.map((e) => (
+                <div key={e.date + e.symbol}>
+                  <b>{e.symbol}</b> · {e.date} ·{' '}
+                  {e.pending ? 'Excluded · price basis unresolved' : e.factor + '× share adjustment'}
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
+      </div>
+    </>
+  )
+}
+
+function StockRecord({ row, dates, day, k, netTotal, demo }) {
+  const dataSource = demo ? 'Demo data.' : 'From the daily delivery file.'
+  const decimal = (x) => x.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
+  return (
+    <details className="eq-record">
+      <summary>
+        Daily calculation · {k} {k === 1 ? 'session' : 'sessions'}
+      </summary>
+      <div className="eq-table">
+        <table>
+          <thead>
+            <tr>
+              <th>Session</th>
+              <th>Price change</th>
+              <th>Delivery value (₹ cr)</th>
+              <th>Signed estimate (₹ cr)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {dates.slice(day - k + 1, day + 1).map((d, j) => {
+              const i = day - k + 1 + j
+              const e = row.events?.[d]
+              const v = row.value[i],
+                ppm = row.ppm[i]
+              const complete = Number.isFinite(v) && Number.isFinite(ppm)
+              const net = complete ? (v * Math.sign(ppm)) / 1e7 : null
+              return (
+                <tr key={d}>
+                  <td>
+                    {d}
+                    {e && (
+                      <small>
+                        {e.pending
+                          ? 'Price under review'
+                          : e.factor +
+                            '× adjustment · reference ₹' +
+                            decimal(e.basis) +
+                            ' · ' +
+                            e.delivered.toLocaleString('en-IN') +
+                            ' shares × ₹' +
+                            decimal(e.close)}
+                      </small>
+                    )}
+                  </td>
+                  <td>{complete ? (ppm / 10000).toFixed(2) + '%' : '—'}</td>
+                  <td>{complete ? decimal(v / 1e7) : '—'}</td>
+                  <td className={paint(net)}>{complete ? decimal(net) : '—'}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th colSpan={3}>{netTotal == null ? 'Incomplete period' : 'Period estimate (₹ cr)'}</th>
+              <th className={paint(netTotal)}>{netTotal == null ? '—' : decimal(netTotal)}</th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <div className="eq-description">
+        {dataSource} Delivered shares × closing price gives the delivery value. Direction uses the price change for each
+        session. The period total uses unrounded values.
+      </div>
+    </details>
   )
 }
 
@@ -601,7 +745,7 @@ function FlowBoard({ data, model, active }) {
     .map(
       (sign) =>
         groups
-          .filter((g) => g.old != null && g.old * sign < 0 && g.v * sign > 0)
+          .filter((g) => g.old != null && g.old * sign < 0 && g.comparable * sign > 0)
           .sort((a, b) => sign * (b.delta - a.delta))[0],
     )
     .filter(Boolean)
@@ -654,7 +798,8 @@ function FlowBoard({ data, model, active }) {
               {model.names[by][pin]} · {money(selected?.v)} cr
             </b>
             <div className="eq-description">
-              {selected?.members.length || 0} stocks · {multi(selected?.activity)} activity
+              {selected?.members.length || 0} stocks · {selected?.matched || 0} matched · {multi(selected?.activity)}{' '}
+              activity
             </div>
           </div>
           <div className="eq-flex">
@@ -684,7 +829,9 @@ function FlowBoard({ data, model, active }) {
                 <b>{g.name}</b>
               </span>
               <span>
-                <span className={paint(g.old)}>{val(g.old)}</span> → <strong className={paint(g.v)}>{val(g.v)}</strong>
+                <span className={paint(g.old)}>{val(g.old)}</span> →{' '}
+                <strong className={paint(g.comparable)}>{val(g.comparable)}</strong>
+                <small>{g.matched} matched</small>
               </span>
             </button>
           ))}
@@ -816,8 +963,20 @@ function FlowBoard({ data, model, active }) {
           </button>
         )}
       </div>
-      <Quote market={market} period={period} day={day} data={data} />
-      <div className="eq-extra">{details()}</div>
+      <Quote market={market} period={period} day={day} data={data} by={by} />
+      <div className="eq-extra">
+        {details()}
+        {stock && (
+          <StockRecord
+            demo={data.demo}
+            netTotal={stock.v}
+            row={data.stocks[detail]}
+            dates={data.dates}
+            day={day}
+            k={k}
+          />
+        )}
+      </div>
       <Chart
         model={model}
         state={state}
@@ -840,15 +999,17 @@ function FlowBoard({ data, model, active }) {
         <div className="eq-notes">
           <b>Estimated direction.</b> Delivered shares × close on up days, negative on down days and zero on unchanged
           days. Each stock’s net determines its side. The 1W, 1M and 3M windows use 5, 21 and 63 sessions. Activity
-          compares gross delivery value with the preceding equal period. A dash means incomplete coverage or no
-          baseline.{' '}
+          compares gross delivery value with the preceding equal period. Prior, matched now, changes, rank shifts and
+          reversals use the same stocks in both windows. Incomplete cash periods are withheld. A dash means incomplete
+          coverage or no baseline.{' '}
           {by === 2
             ? 'Themes are curated and non-exhaustive. A stock can appear in several themes and counts once in the total. '
             : ''}
-          Only complete windows enter the estimates. Replay uses current membership. Group price changes are medians.{' '}
-          Provisional market-wide cash figures for these dates are FII {money(cashNet(data.cash.fii, day, k))} and DII{' '}
-          {money(cashNet(data.cash.dii, day, k))} cr. The estimate does not identify buyers or sellers. Stars update{' '}
-          {currentList.name}.
+          Only complete windows enter the estimates. Splits and bonuses change the price reference, never the reported
+          quantity or close. Daily price changes above 30% in absolute terms are withheld for review. Replay uses
+          current membership. Group price changes are medians. Provisional market-wide cash figures for these dates are
+          FII {money(cashNet(data.cash.fii, day, k))} and DII {money(cashNet(data.cash.dii, day, k))} cr. The estimate
+          does not identify buyers or sellers. Stars update {currentList.name}.
         </div>
       )}
     </div>

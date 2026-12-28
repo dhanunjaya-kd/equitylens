@@ -124,17 +124,17 @@ function Delivery() {
   const [d, setD] = useState(null), [err, setErr] = useState(null), [list, setList] = useState('buying')
   const [fno] = useFno()
   const [univ] = useUniv()
-  useEffect(() => { setD(null); setErr(null); api(`/api/flows/delivery?universe=${univ}&fno=${fno}`).then(setD).catch((e) => setErr(e.message)) }, [univ, fno])
-  const L = [['buying', '🟢 Delivery buying', 'Price up, delivery ≥ 50% and delivery quantity ≥ 1.5× its 10-day average'],
-    ['selling', '🔴 Delivery selling', 'Price down with the same heavy delivery — real holders exiting'],
+  useEffect(() => { setD(null); setErr(null); api(`/api/flows/delivery?basis=2&universe=${univ}&fno=${fno}`).then(setD).catch((e) => setErr(e.message)) }, [univ, fno])
+  const L = [['buying', '🟢 Delivery buying', 'Price up, delivery ≥ 50% and delivery quantity ≥ 1.5× its available prior-session average'],
+    ['selling', '🔴 Delivery selling', 'Price down with high delivery quantity and percentage'],
     ['highest', '🏦 Highest delivery %', 'Biggest share of volume taken into demat today'],
-    ['value', '💰 Delivery value', 'Most money actually taken into delivery (₹ Cr)']]
+    ['value', '💰 Delivery value', 'Delivered shares × closing price (₹ cr)']]
   const rows = d?.lists?.[list] || []
   return (
     <>
       <div className="card" style={{ paddingBottom: 8 }}>
         <div className="list-chips">{L.map(([k, l]) => <button key={k} className={`tab ${list === k ? 'on' : ''}`} onClick={() => setList(k)}>{l} {d && <span className="cnt">{d.lists[k].length}</span>}</button>)}</div>
-        <div className="small muted" style={{ marginTop: 6 }}>{L.find((x) => x[0] === list)[2]}{d ? ` · session ${fmtDate(d.date)}` : ''}.</div>
+        <div className="small muted" style={{ marginTop: 6 }}>{d?.demo && "Demo data · "}{d?.actions_incomplete && "Corporate action coverage is incomplete. "}{L.find((x) => x[0] === list)[2]}{d ? ` · session ${fmtDate(d.date)}` : ''}.</div>
       </div>
       {err && <div className="card t-bad">⚠️ {err}</div>}
       {!d && !err && <div className="card empty">Loading delivery figures…</div>}
@@ -287,7 +287,7 @@ export default function SmartMoney({ tab }) {
           <h3 style={{ margin: 0 }}>{mk === 'US' ? '🇺🇸' : '🇮🇳'} Smart Money</h3>
           <button className="btn small" onClick={() => go('fiidii')}>🏦 {mk === 'US' ? 'Big money in futures' : 'FII / DII'}</button>
         </div>
-        <div className="small muted">{mk === 'US' ? 'Where money is flowing, and what company insiders are doing with their own shares (Form 4).' : 'Where money is flowing and who is really buying: delivery, big-investor deals, insider trades and exchange red flags. Official NSE data.'}</div>
+        <div className="small muted">{mk === 'US' ? 'Where money is flowing, and what company insiders are doing with their own shares (Form 4).' : 'Money flow estimates direction from delivery and price changes. It cannot identify who bought or sold.'}</div>
         <div className="list-chips" style={{ marginTop: 10 }}>{tabs.map(([k, l]) => <button key={k} className={`tab ${t === k ? 'on' : ''}`} onClick={() => go(`money/${k}`)}>{l}</button>)}</div>
         {mk === 'IN' && t !== 'flow' && <div className="row wrapflex" style={{ gap: 8, marginTop: 10 }}><UniverseChips /><FnoToggle /></div>}
       </div>

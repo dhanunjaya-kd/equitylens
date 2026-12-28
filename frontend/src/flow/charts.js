@@ -160,7 +160,7 @@ export function draw({
     let s =
       draw(y === ty ? ink : 'url(#' + gradient + ')', weight, y === ty ? 'opacity=".24"' : '') +
       draw(ink, 0.8, 'opacity=".59"')
-    if (opacity > 0.4) {
+    if (opacity > 0.4 && velocity != null) {
       const trail = small() ? 14 : 19
       s += draw(
         ink,
@@ -434,7 +434,7 @@ export function draw({
           y,
           v,
           2 + Math.min(1.3, Math.sqrt(Math.abs(v) / largest)) * (mob ? 6 : 9),
-          rest ? 1 : items[i].activity,
+          rest ? null : items[i].activity,
         )
         labels += circle(rx - 2, y, mob ? 1.9 : 2.6, mark(dir))
         labels += leaderLabel(items[i], v, rx, y, R, rest)
@@ -527,7 +527,7 @@ export function draw({
     })
     if (!mobile)
       graph += donut(cx, cy, rr, m.p / (m.p + m.n || 1), pal.violet, 'NSE', m.v, m.members.length + ' stocks')
-    signKey('Largest stock by absolute net flow · ₹ cr')
+    signKey('Largest stock by absolute net flow · Activity uses matched stocks · ₹ cr')
   }
   const barMini = (x, y, w, value, max) => {
     const z = x + w / 2,
@@ -548,11 +548,11 @@ export function draw({
       y0 = touch ? 49 : 37
     const allGroups = context.groups.map((g) => ({
       ...g,
-      windows: lengths.map((k) => model.aggregate(g.members, index(), k)),
+      windows: lengths.map((k) => model.windowSummary(g.bucket, index(), k)),
     }))
     const groups = paginate(allGroups)
     const available = (i) => lengths[i] <= state.day + 1
-    const max = periods.map((p, i) => Math.max(...allGroups.map((g) => Math.abs(g.windows[i] || 0))))
+    const max = periods.map((p, i) => Math.max(...allGroups.map((g) => Math.abs(g.windows[i].v || 0))))
     height = y0 + groups.length * h + 3
     graph = stamp(3, y0 / 2 + 4, modeLabel().toUpperCase())
     periods.forEach((p, j) => {
@@ -580,7 +580,7 @@ export function draw({
           text(width - tail + 11, cy + 4, change, 12, tone(g.shift), 600) +
           text(width - 3, cy + 4, multi(g.activity), 12, pal.ink, 600, 'end')
       hit(0, cy - h / 2, left, h, 'drill:' + g.id, g.name + ', open members')
-      g.windows.forEach((v, j) => {
+      g.windows.forEach(({ v, count }, j) => {
         const x = left + cell * j
         if (v == null) {
           graph += text(x + cell / 2, cy + 4, '—', 12, pal.sub, 500, 'middle')
@@ -589,18 +589,21 @@ export function draw({
         const f = Math.abs(v) / Math.max(1, max[j])
         graph += rect(x + gap / 2, cy - h / 2 + 2, cell - gap, h - 4, mark(v), 5, 0.052 + 0.285 * Math.pow(f, 0.67))
         const s = sign(v) + (mob ? mini(v) : nums(v))
-        graph += constrained(x + cell / 2, cy + 4, s, cell - gap - 3, mob ? 11.3 : 13, tone(v), 640, 'middle')
+        graph += constrained(x + cell / 2, cy - 1, s, cell - gap - 3, mob ? 11.3 : 13, tone(v), 640, 'middle')
+        graph += text(x + cell / 2, cy + 12, count + (mob ? '' : ' stocks'), 10, pal.sub, 500, 'middle')
         hit(
           x,
           cy - h / 2,
           cell,
           h,
           'cell:' + g.id + ':' + j,
-          g.name + ' ' + periods[j] + ' ' + money(v) + ' crore, trace flow',
+          g.name + ' ' + periods[j] + ' ' + money(v) + ' crore, ' + count + ' complete stocks, trace flow',
         )
       })
     })
-    signKey('₹ cr · Intensity within each column · Rank change vs prior ' + periods[state.period])
+    signKey(
+      '₹ cr · Each period uses complete stocks · Rank change uses matched stocks vs prior ' + periods[state.period],
+    )
   }
   const groupFor = (id) => context.byId.get(id)
   function driverView(saved = false) {
@@ -768,12 +771,18 @@ export function draw({
     ;[A, B].forEach((g, j) => {
       const x = mid * j + 3
       graph += text(x, 29, money(g.v) + ' cr', mob ? 17 : 21, tone(g.v), 700)
-      graph += text(x, 48, 'Prior ' + money(g.old) + ' cr', 11.7, pal.sub)
+      graph += text(x, 48, (stock ? 'Prior ' : 'Prior matched ') + money(g.old) + ' cr', 11.7, pal.sub)
     })
     const end = mob ? 286 : 306
     graph += chart(running(A.members), running(B.members), 65, end - 65)
     const data = [
-      ['Change vs prior', money(A.delta), money(B.delta)],
+      ...(!stock
+        ? [
+            ['Matched stocks', A.matched + ' / ' + A.members.length, B.matched + ' / ' + B.members.length],
+            ['Matched now', money(A.comparable), money(B.comparable)],
+          ]
+        : []),
+      [stock ? 'Change vs prior' : 'Matched change', money(A.delta), money(B.delta)],
       [stock ? 'Price change' : 'Median return', pct(A.price), pct(B.price)],
       ['Delivery activity', multi(A.activity), multi(B.activity)],
       ...(stock

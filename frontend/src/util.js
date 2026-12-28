@@ -43,7 +43,7 @@ export async function api(path, opts = {}) {
   try { text = await r.text(); body = JSON.parse(text) } catch { /* not json */ }
   if (r.status === 401 && body && body.login) window.dispatchEvent(new Event('eql-login'))
   if (!r.ok) throw new Error((body && body.detail) || `Request failed (${r.status})`)
-  if (keep) { markOnline(); if (body !== null) save(path, text) }
+  if (keep) { markOnline(); if (body !== null && !body?.demo) save(path, text) }
   return body
 }
 
