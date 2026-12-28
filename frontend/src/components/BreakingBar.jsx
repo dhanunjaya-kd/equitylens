@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api, go, me, watchlist } from '../util'
+import { api, me, watchlist } from '../util'
+import NewsAction from './NewsAction'
 
 const KEY = 'eql_breaking_seen', RANG = 'eql_breaking_rang', SOUND = 'eql_breaking_sound'
 const seen = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]') } catch { return [] } }
@@ -84,13 +85,13 @@ export default function BreakingBar({ market }) {
   const it = items.find((i) => !hid.includes(i.id))
   if (!it) return null
   const close = (e) => { e.stopPropagation(); const h = [...hid, it.id].slice(-100); setHid(h); try { localStorage.setItem(KEY, JSON.stringify(h)) } catch { /* ignore */ } }
-  const open = () => (it.url ? window.open(it.url, '_blank', 'noopener') : go('news'))
   const t = new Date(it.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
   return (
-    <div className="brk" onClick={open} role="button">
+    <div className="brk brk-story">
       <span className="brk-pill">BREAKING</span>
       <span className="brk-title">{it.title}</span>
       <span className="brk-meta">{t}{items.filter((i) => !hid.includes(i.id)).length > 1 ? ` · +${items.filter((i) => !hid.includes(i.id)).length - 1} more` : ''}</span>
+      <NewsAction key={it.id} item={it} />
       <button className="brk-x" onClick={close} aria-label="Dismiss">✕</button>
     </div>
   )
