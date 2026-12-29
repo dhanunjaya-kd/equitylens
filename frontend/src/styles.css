@@ -374,7 +374,10 @@ html, body { transition: background-color .2s ease; }
 .ix-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(150px, 1fr); gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 1px; }
 .ix-strip::-webkit-scrollbar { display: none; }
 .ix-loading { height: 72px; border-radius: 14px; background: var(--card); opacity: .6; }
-.ix { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 9px 11px; cursor: pointer; min-width: 0; }
+.ix { background: var(--card); color: var(--text); text-align: left; border: 1px solid var(--line); border-radius: 14px; padding: 9px 11px; cursor: pointer; min-width: 0; }
+.ix:hover, .ix:focus-visible { border-color: var(--accent); }
+.ix:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ix-val, .ix-chg { display: block; }
 .ix-vix { background: linear-gradient(135deg, var(--card), var(--card2)); }
 .ix-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .ix-name { font-size: 11px; font-weight: 800; letter-spacing: .05em; color: var(--muted); white-space: nowrap; }
@@ -384,6 +387,33 @@ html, body { transition: background-color .2s ease; }
 .ix-chg { font-size: 11.5px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ix-spark { flex: 0 0 auto; }
 .ix-tip { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); line-height: 1.5; }
+.market-chart { background: var(--card); color: var(--text); width: min(920px, 96vw); max-width: 96vw; max-height: 94dvh; padding: 0; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 25px 90px #0005; overscroll-behavior: contain; }
+.market-chart::backdrop { background: rgba(3, 10, 18, .65); backdrop-filter: blur(3px); }
+body:has(.market-chart[open]) { overflow: hidden; }
+.mc-body { padding: clamp(12px, 2.2vw, 24px); font-variant-numeric: tabular-nums; }
+.mc-body h2 { font-size: 19px; line-height: 1.25; margin: 0 0 4px; }
+.mc-price { margin: 12px 0 14px; }
+.mc-price b { font-size: clamp(23px, 3vw, 30px); letter-spacing: -.025em; }
+.mc-price strong { font-size: 14px; }
+.mc-close, .mc-choices button { color: var(--text); background: none; border: 0; border-radius: 8px; }
+.mc-close { background: var(--card2); border: 1px solid var(--line); font-size: 24px; width: 38px; height: 38px; line-height: 1; }
+.mc-close:hover, .mc-choices button:hover { color: var(--accent); }
+.mc-choices { display: inline-flex; background: var(--card2); border-radius: 10px; padding: 3px; gap: 2px; }
+.mc-choices button { font-size: 13px; padding: 8px 11px; font-weight: 600; }
+.mc-choices button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+.mc-readout { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 14px; margin: 14px 0 6px; }
+.mc-readout b { color: var(--text); font-weight: 600; }
+.mc-plot { width: 100%; height: clamp(220px, 40dvh, 420px); }
+.mc-plot.empty { display: grid; place-content: center; gap: 12px; justify-items: center; }
+.mc-dates { margin: 10px 0 14px; }
+.mc-body .ix-tip { border-top: 1px solid var(--line); padding-top: 10px; }
+@media (max-width: 580px) {
+  .mc-choices button { padding: 9px 7px; font-size: 12px; }
+  .mc-readout { font-size: 11px; gap: 4px 8px; }
+  .mc-readout span:first-child { width: 100%; }
+  .mc-dates { font-size: 11px; }
+  .mc-dates span:first-child { flex-basis: 100%; }
+}
 .ix-foot { display: flex; align-items: center; gap: 6px; padding: 5px 4px 0; }
 .ix-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--neutral); display: inline-block; }
 .ix-dot.on { background: var(--good); animation: ixp 2s infinite; }

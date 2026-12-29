@@ -72,9 +72,22 @@ def parse(j: dict, sym: str, name: str, kind: str, market: str, daily: Optional[
         raise ValueError(f"no data for {sym}")
     r = res[0]
     meta = r.get("meta") or {}
-    closes = ((r.get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
+    values = ((r.get("indicators") or {}).get("quote") or [{}])[0]
+    closes = values.get("close") or []
     ts = r.get("timestamp") or []
-    pts = [(t, c) for t, c in zip(ts, closes) if c is not None]
+    # Preserve real timestamps and gaps for the expanded chart. Some feeds only give closes.
+    candles = {}
+    for i, (t, c) in enumerate(zip(ts, closes)):
+        if not t or c is None or not math.isfinite(c) or c <= 0:
+            continue
+        bar = {"t": t, "c": round(c, 2)}
+        for k in ("open", "high", "low"):
+            column = values.get(k) or []
+            if i < len(column) and column[i] is not None and math.isfinite(column[i]):
+                bar[k[0]] = round(column[i], 2)
+        candles[t] = bar
+    intraday = [candles[t] for t in sorted(candles)]
+    pts = [(b["t"], b["c"]) for b in intraday]
     price = meta.get("regularMarketPrice") or (pts[-1][1] if pts else None)
     prev = prev_close_from_daily(daily, meta.get("regularMarketTime")) or meta.get("previousClose") or meta.get("chartPreviousClose")
     per = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
@@ -89,7 +102,7 @@ def parse(j: dict, sym: str, name: str, kind: str, market: str, daily: Optional[
         "high": meta.get("regularMarketDayHigh"), "low": meta.get("regularMarketDayLow"),
         "hi52": meta.get("fiftyTwoWeekHigh"), "lo52": meta.get("fiftyTwoWeekLow"),
         "time": meta.get("regularMarketTime"), "open": is_open,
-        "spark": [round(c, 2) for _, c in pts][-80:],
+        "spark": [c for _, c in pts][-80:], "intraday": intraday,
         "mood": vix_mood(price, market) if kind == "vix" else None,
     }
 
@@ -103,7 +116,13 @@ def _demo(sym: str, name: str, kind: str, market: str) -> dict:
     for i in range(75):
         p *= 1 + rnd.uniform(-0.0012, 0.0013) + 0.0004 * math.sin(i / 9)
         pts.append(round(p, 2))
+    now = int(time.time())
+    bars = []
+    for i, c in enumerate(pts):
+        o = pts[i-1] if i else prev
+        bars.append({"t": now - (len(pts)-1-i)*300, "o": o, "h": max(o, c), "l": min(o, c), "c": c})
     return {"symbol": sym, "name": name, "kind": kind, "market": market, "price": pts[-1], "prev_close": prev,
+            "intraday": bars,
             "change": round(pts[-1] - prev, 2), "change_pct": round((pts[-1] / prev - 1) * 100, 2), "high": max(pts), "low": min(pts),
             "hi52": round(base * 1.08, 2), "lo52": round(base * 0.86, 2), "time": int(time.time()), "open": False, "spark": pts,
             "mood": vix_mood(pts[-1], market) if kind == "vix" else None}
@@ -141,7 +160,31 @@ def get(market: str) -> dict:
 
     with ThreadPoolExecutor(max_workers=5) as ex:
         items = list(ex.map(safe, INDICES[market]))
-    out = {"market": market, "items": items, "updated": time.time(), "source": "Yahoo Finance public chart feed (may be delayed)"}
+    out = {"market": market, "items": items, "updated": time.time(), "demo": config.DEMO, "source": "Yahoo Finance public chart feed (may be delayed)"}
     with _lock:
         _cache[market] = (time.time(), out)
     return out
+
+
+def chart(instrument: str) -> dict:
+    """Only instruments on the market strip can request daily history."""
+    from . import premarket
+    from .funds import commodities, metrics
+    item = next((it for it in commodities.ITEMS if it["id"] == instrument), None)
+    if item is None and not any(sym == instrument for group in INDICES.values() for sym, _, _ in group):
+        raise KeyError(instrument)
+    sym = item["sym"] if item else instrument
+    bars = premarket.daily(sym)
+    if not bars:
+        raise ValueError("Empty market history")
+    cutoff = metrics.years_back(bars[-1]["t"], 5)
+    bars = [b for b in bars if b["t"] >= cutoff]
+    result = {"instrument": instrument, "bars": bars, "demo": config.DEMO}
+    if item:
+        try:
+            fx = commodities._series(premarket.daily("INR=X"))
+        except Exception:
+            fx = []  # USD history is still available if currency data is missing.
+        result["inr"] = [{"t": d, "c": round(v, 2)}
+                         for d, v in commodities.rupee_series(item, commodities._series(bars), fx)]
+    return result

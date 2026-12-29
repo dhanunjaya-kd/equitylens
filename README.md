@@ -62,6 +62,8 @@ New to research? **Beginner guide** includes a glossary and a report checklist. 
 
 ## When do the numbers update?
 
+Click an index, volatility, gold, silver or crude card at the top of the page to open its chart. Indices include a 5-minute view for the latest session. Switch to **Candles** where open, high, low and close prices are available. For gold and silver, **India** shows published domestic rates. **World ₹** and **World $** show futures prices in the selected currency. Press **Esc** or use the close button to return to the page.
+
 EquityLens refreshes in the background while it’s running and connected. Market-wide prices and rankings follow each market’s latest completed trading session. News and intraday views update on their own schedules.
 
 With **Settings → Scans → Auto** enabled, **Smart Money · NSE** checks for late reports every 15 minutes and checks again hourly after the reports arrive. Dashboard Breadth verifies the date inside the NSE file. If the exchange repeats an earlier file on a holiday, the dashboard keeps the verified session date and labels any limited coverage.

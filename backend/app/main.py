@@ -1003,7 +1003,7 @@ def report_compare(codes: str):
 @app.get("/api/funds/commodities")
 def funds_commodities():
     from .funds import commodities
-    return commodities.cards()
+    return {**commodities.cards(), "demo": config.DEMO}
 
 
 @app.get("/api/funds/categories")
@@ -1686,6 +1686,16 @@ def ai_portfolio(market: str = "IN"):
 @app.get("/api/indices")
 def indices_get(market: str = "IN"):
     return indices.get(market)
+
+
+@app.get("/api/market-chart")
+def market_chart(instrument: str):
+    try:
+        return indices.chart(instrument)
+    except KeyError:
+        raise HTTPException(404, "Unknown market card")
+    except Exception:
+        raise HTTPException(503, "Price history is temporarily unavailable. Please retry.")
 
 
 @app.get("/api/logo/{symbol}")
