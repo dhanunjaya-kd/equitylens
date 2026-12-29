@@ -59,6 +59,15 @@ def funds_for(kind: str) -> list[dict]:
             if pat.search(r["name"]) and is_direct_growth(r) and r["date"] >= recent and not re.search(r"\b(multi|asset allocation)\b", r["name"], re.I)]
 
 
+def rupee_series(it: dict, prices: list, fx: list) -> list:
+    rup = []
+    for d_, p in prices:
+        f = M.value_on_or_before(fx, d_) if fx else None
+        if f and (M._d(d_) - M._d(f[0])).days <= 5:
+            rup.append((d_, it["inr"](p, f[1])))
+    return rup
+
+
 def card(it: dict, fx: list) -> dict:
     try:
         s = _series(PM.daily(it["sym"]))
@@ -66,11 +75,7 @@ def card(it: dict, fx: list) -> dict:
         return {"id": it["id"], "name": it["name"], "error": f"Price did not load ({str(e)[:100]})"}
     if not s:
         return {"id": it["id"], "name": it["name"], "error": "No price data"}
-    rup = []
-    for d_, p in s:
-        f = M.value_on_or_before(fx, d_) if fx else None
-        if f and (M._d(d_) - M._d(f[0])).days <= 5:
-            rup.append((d_, it["inr"](p, f[1])))
+    rup = rupee_series(it, s, fx)
     last, prev = s[-1], s[-2] if len(s) > 1 else None
     yr = [x for x in s if x[0] >= M.years_back(last[0], 1)]
     spark = M.sample(yr, 7)
