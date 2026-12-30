@@ -14,6 +14,26 @@ from app import desktop_updates as updates
 
 
 class DeskTests(unittest.TestCase):
+    def test_alias_for_parent_is_canonicalized_but_cache_redirect_is_rejected(self):
+        body = b"release"
+        digest = hashlib.sha256(body).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(updates.requests, "get") as get:
+            root = Path(tmp)
+            (root / "nested").mkdir()
+            alias = root / "nested" / ".."
+            out = root / "out.zip"
+            get.return_value.__enter__.return_value.iter_content.return_value = [body]
+            updates.update_download.fetch("test", digest, len(body), alias, out, Mock())
+            self.assertEqual(out.read_bytes(), body)
+            original = Path.resolve
+            def redirect(path, *args, **kwargs):
+                if path.name.startswith(".download-"):
+                    return root / "nested"
+                return original(path, *args, **kwargs)
+            with patch.object(Path, "resolve", redirect), self.assertRaisesRegex(ValueError, "Invalid download directory"):
+                updates.update_download.fetch("test", digest, len(body), alias, out, Mock())
+            self.assertEqual(get.call_count, 1)
+
     def test_interrupted_transfer_keeps_prefix_after_restart(self):
         body = b"an interrupted package"
         expected = hashlib.sha256(body).hexdigest()

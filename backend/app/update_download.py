@@ -20,7 +20,9 @@ class NoRanges(Exception):
 def fetch(url, expected, size, cache, archive, progress):
     if not re.fullmatch("[a-f0-9]{64}", expected):
         raise ValueError("Invalid release identifier")
-    cache = cache / (".download-" + expected)
+    # Windows can hand us a short (8.3) spelling of the trusted parent, especially TEMP.
+    # Canonicalize only that parent. The download directory and part files must not redirect.
+    cache = cache.resolve(strict=True) / (".download-" + expected)
     if cache.is_symlink() or cache.resolve() != cache:
         raise ValueError("Invalid download directory")
     cache.mkdir(exist_ok=True)
@@ -115,6 +117,7 @@ def reuse_files(bundle, installed, dest, tag):
     plan = json.loads(bundle.read("reuse.json"))
     if plan.get("base") != installed.name or plan.get("target") != tag:
         raise MissingBase("Wrong base release")
+    installed = installed.parent.resolve(strict=True) / installed.name
 
     def restore(item):
         name, digest = item
