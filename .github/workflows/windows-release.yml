@@ -70,12 +70,25 @@ jobs:
           & ./dist/payload/runtime/python.exe backend/tests/test_desktop_updates.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python windows/smoke.py
+      - name: Build an optional smaller update for the previous release
+        if: needs.version.outputs.publish == 'true'
+        timeout-minutes: 5
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist/base dist/delta
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern EquityLens-Windows-x64.zip --dir dist/base
+          python windows/make_delta.py dist/base/EquityLens-Windows-x64.zip dist/EquityLens-Windows-x64.zip dist/delta
+          mv dist/delta/EquityLens-Update-from-*-x64.zip dist/
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
           path: |
             dist/EquityLens-Setup-x64.exe
             dist/EquityLens-Windows-x64.zip
+            dist/EquityLens-Update-from-*-x64.zip
           if-no-files-found: error
   publish:
     if: needs.version.outputs.publish == 'true'
@@ -93,5 +106,6 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then verify=--verify-tag; else verify="--target $GITHUB_SHA"; fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" $verify --draft --generate-notes --title "EquityLens $TAG" EquityLens-Setup-x64.exe EquityLens-Windows-x64.zip
+          shopt -s nullglob
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" $verify --draft --generate-notes --title "EquityLens $TAG" EquityLens-Setup-x64.exe EquityLens-Windows-x64.zip EquityLens-Update-from-*-x64.zip
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

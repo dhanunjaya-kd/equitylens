@@ -5,6 +5,22 @@ import { Ring, s0 } from './DesktopUpdate'
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
 const endpoint = '/api/desktop-update'
 
+const mb = bytes => (bytes / 1048576).toFixed(1)
+
+function DownloadDetails({ status: s }) {
+  const details = []
+  if (s.full_size > s.size) details.push(`Smaller update · saves ${mb(s.full_size - s.size)} MB`)
+  if (s.resumed > 0) details.push(`Resumed from ${mb(s.resumed)} MB`)
+  if (s.step === 'checking') {
+    details.push('Download complete. Verifying files and preparing the update…')
+  } else if (s.speed > 0 && s.done < s.size) {
+    const seconds = Math.ceil((s.size - s.done) / s.speed)
+    details.push(s.speed >= 1048576 ? `${mb(s.speed)} MB/s` : `${Math.max(1, Math.round(s.speed / 1024))} KB/s`)
+    details.push(`About ${seconds >= 60 ? Math.ceil(seconds / 60) + ' min' : seconds + ' sec'} left to download`)
+  }
+  return details.length ? <div className="small muted" style={{ marginTop: 6 }}>{details.join(' · ')}</div> : null
+}
+
 // Settings -> App version & updates: the version you have, a "Check for updates" button and, when GitHub has a
 // newer one, what's new + "Update & restart". The same update also shows as the ⬆ icon in the top bar.
 export default function AppUpdates() {
@@ -63,7 +79,8 @@ export default function AppUpdates() {
         </div>
         {phase === 'downloading' && <div className="upd-bar" style={{ marginTop: 8 }}><Ring pct={s0(s)} size={26} />
           <div className="bar"><i style={{ width: `${s0(s) ?? 3}%` }} /></div>
-          <span className="small muted">{s.size ? `${((s.done || 0) / 1048576).toFixed(1)} of ${(s.size / 1048576).toFixed(1)} MB` : ''}</span></div>}
+          <span className="small muted">{s.size ? `${mb(s.done || 0)} of ${mb(s.size)} MB` : ''}</span></div>}
+        {phase === 'downloading' && <DownloadDetails status={s} />}
         {phase === 'ready' && commits.length > 0 && <>
           <div className="small muted" style={{ marginTop: 8 }}>What's new</div>
           <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{commits.map((c) => <li key={c.sha}>{c.title} <span className="muted">· {String(c.date || '').slice(0, 10)}</span></li>)}</ul>
@@ -75,7 +92,7 @@ export default function AppUpdates() {
         </div>
         <div className="small muted" style={{ marginTop: 8 }}>
           EquityLens also checks by itself when it starts and every hour. When a new version is out, a ⬆ Update icon appears in the top bar.
-          Updating takes a few seconds: your data, settings and watchlists stay.
+          Download time depends on your connection and the update size. Your data, settings and watchlists stay.
         </div>
         {msg && <div className="small" style={{ color: 'var(--bad)', marginTop: 6 }}>{msg}</div>}
       </>}
