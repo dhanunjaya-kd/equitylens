@@ -14,6 +14,133 @@ from app import desktop_updates as updates
 
 
 class DeskTests(unittest.TestCase):
+    def test_interrupted_transfer_keeps_prefix_after_restart(self):
+        body = b"an interrupted package"
+        expected = hashlib.sha256(body).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(updates.requests, "get") as get:
+            folder = Path(tmp)
+            partial = folder / (".download-" + expected)
+            partial.mkdir()
+            (partial / f"0-{len(body)}.part").write_bytes(body[:7])
+            reply = get.return_value.__enter__.return_value
+            reply.status_code = 206
+            reply.headers = {"Content-Range": f"bytes 7-{len(body)-1}/{len(body)}"}
+            reply.iter_content.return_value = [body[7:]]
+            out = folder / "download.zip"
+            updates.update_download.fetch("test", expected, len(body), folder, out, Mock())
+            self.assertEqual(out.read_bytes(), body)
+            self.assertEqual(get.call_args.kwargs["headers"]["Range"], f"bytes=7-{len(body)-1}")
+
+    def test_network_failure_retries_just_missing_bytes(self):
+        from contextlib import nullcontext
+        body = b"network briefly offline"
+        expected = hashlib.sha256(body).hexdigest()
+        first = Mock(status_code=200)
+        first.iter_content.side_effect = lambda _: self.interrupted(body[:5])
+        second = Mock(status_code=206, headers={"Content-Range": f"bytes 5-{len(body)-1}/{len(body)}"})
+        second.iter_content.return_value = [body[5:]]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(updates.requests, "get") as get, \
+                patch.object(updates.time, "sleep"):
+            get.side_effect = [nullcontext(first), nullcontext(second)]
+            out = Path(tmp) / "download.zip"
+            updates.update_download.fetch("test", expected, len(body), Path(tmp), out, Mock())
+            self.assertEqual(get.call_args.kwargs["headers"]["Range"], f"bytes=5-{len(body)-1}")
+            self.assertEqual(out.read_bytes(), body)
+
+    @staticmethod
+    def interrupted(prefix):
+        yield prefix
+        raise updates.requests.ConnectionError("offline")
+
+    def test_four_ranges_reassembled_and_verified(self):
+        body = b"1234567" * 650000
+        expected = hashlib.sha256(body).hexdigest()
+        def serve(url, headers, **kw):
+            a, b = map(int, headers["Range"][6:].split("-"))
+            reply = Mock(status_code=206, headers={"Content-Range": f"bytes {a}-{b}/{len(body)}"})
+            reply.iter_content.return_value = [body[a:b+1]]
+            from contextlib import nullcontext
+            return nullcontext(reply)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(updates.requests, "get", side_effect=serve) as get:
+            out = Path(tmp) / "download.zip"
+            updates.update_download.fetch("test", expected, len(body), Path(tmp), out, Mock())
+            self.assertEqual(out.read_bytes(), body)
+            self.assertEqual(get.call_count, 4)
+
+    def test_range_ignored_restarts_without_appending_full_body(self):
+        for body in (b"single", b"abcd" * 1048576):
+            expected = hashlib.sha256(body).hexdigest()
+            with tempfile.TemporaryDirectory() as tmp, patch.object(updates.requests, "get") as get:
+                folder = Path(tmp)
+                partial = folder / (".download-" + expected)
+                partial.mkdir()
+                (partial / f"0-{len(body)}.part").write_bytes(body[:3])
+                reply = get.return_value.__enter__.return_value
+                reply.status_code = 200
+                reply.iter_content.return_value = [body]
+                out = folder / "download.zip"
+                updates.update_download.fetch("test", expected, len(body), folder, out, Mock())
+                self.assertEqual(out.read_bytes(), body)
+                self.assertIn("Range", get.call_args_list[0].kwargs["headers"])
+                self.assertNotIn("Range", get.call_args.kwargs["headers"])
+                self.assertEqual(reply.iter_content.call_count, 1)
+
+    def test_check_tries_smaller_update_then_full_if_base_changed(self):
+        old, tag = "v1.0.93", "v1.0.94"
+        url = f"https://github.com/{updates.REPO}/releases/download/{tag}/"
+        small = f"EquityLens-Update-from-{old}-x64.zip"
+        assets = [dict(name=name, browser_download_url=url+name, digest="sha256:"+key*64, size=size)
+                  for name, key, size in [(updates.ASSET, "a", 100), (small, "b", 20)]]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(updates, "PACKAGE", Path(tmp)/old), \
+                patch.object(updates.requests, "get") as get, patch.object(updates, "changes", return_value=[]), \
+                patch.dict(updates.snapshot), patch.object(updates, "stage") as stage:
+            get.return_value.json.return_value = dict(tag_name=tag, assets=assets)
+            stage.side_effect = [updates.update_download.MissingBase(), None]
+            updates.check(old)
+            self.assertEqual([call.args[1] for call in stage.call_args_list], [url+small, url+updates.ASSET])
+            self.assertEqual(updates.snapshot["phase"], "ready")
+            stage.reset_mock(side_effect=True)
+            updates.check("v1.0.92")
+            stage.assert_called_once_with(tag, url+updates.ASSET, "a"*64, 100)
+
+    def test_smaller_update_keeps_only_verified_files(self):
+        import importlib.util
+        build = Path(__file__).resolve().parents[2] / "windows/make_delta.py"
+        spec = importlib.util.spec_from_file_location("make_delta", build)
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        old, tag = "v1.0.1", "v1.0.2"
+        with tempfile.TemporaryDirectory() as tmp, patch.object(updates.requests, "get") as get:
+            root = Path(tmp)
+            for name in (old, tag):
+                with ZipFile(root / (name + ".zip"), "w") as z:
+                    z.writestr("VERSION", name)
+                    z.writestr("backend/static/index.html", name)
+                    z.writestr("backend/run.py", "unchanged")
+                    z.writestr("runtime/pythonw.exe", b"same" * 4096)
+                    if name == old:
+                        z.writestr("backend/obsolete", "removed")
+            with ZipFile(root / (old + ".zip")) as z:
+                z.extractall(root / old)
+            delta = builder.build(root / (old + ".zip"), root / (tag + ".zip"), root)
+            with ZipFile(delta) as z:
+                self.assertNotIn("runtime/pythonw.exe", z.namelist())
+            data = delta.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            get.return_value.__enter__.return_value.iter_content.return_value = [data]
+            with patch.object(updates, "PACKAGE", root / old):
+                (root / old / "backend/run.py").write_text("modified")
+                with self.assertRaises(updates.update_download.MissingBase):
+                    updates.stage(tag, "test", digest, len(data))
+                self.assertFalse((root / tag).exists())
+                (root / old / "backend/run.py").write_text("unchanged")
+                updates.stage(tag, "test", digest, len(data))
+            with ZipFile(root / (tag + ".zip")) as z:
+                for name in z.namelist():
+                    self.assertEqual((root / tag / name).read_bytes(), z.read(name))
+            self.assertFalse((root / tag / "backend/obsolete").exists())
+            self.assertFalse((root / tag / "reuse.json").exists())
+
     def test_stable_release_and_exact_asset(self):
         tag = "v1.10.0"
         url = f"https://github.com/{updates.REPO}/releases/download/{tag}/{updates.ASSET}"

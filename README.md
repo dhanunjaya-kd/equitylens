@@ -82,6 +82,8 @@ After time offline, the app shows saved results while it catches up. **Check the
 
 Already installed? Open **Settings → Updates → Check for updates**. When a new version is available, select **Update & restart**.
 
+The Windows updater resumes interrupted downloads when the server supports it. After you install this updater, it can download just the changed files when upgrading from the previous release. It verifies each reused file and falls back to the full package if a file is missing or changed. Older versions still download the full ZIP to get this updater.
+
 ### macOS and Linux
 
 Install Git and Python 3.11 or newer. In Terminal, run the following commands.

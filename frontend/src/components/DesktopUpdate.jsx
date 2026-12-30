@@ -104,7 +104,7 @@ export default function DesktopUpdate() {
           {n > commits.length && <div className="small muted">…and {n - commits.length} more.</div>}
         </>}
         <div className="small muted" style={{ margin: '8px 0' }}>
-          EquityLens restarts with the new version in a few seconds{status.packages ? ' (new Python packages install first, 1–3 minutes)' : ''}.
+          EquityLens restarts with the new version{status.packages ? ' after installing new Python packages' : ''}.
           Your data, settings and watchlists stay as they are.
         </div>
         <button className="btn primary small" type="button" onClick={apply}>Update &amp; restart</button>

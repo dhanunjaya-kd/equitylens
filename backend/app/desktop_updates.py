@@ -8,7 +8,6 @@
   changed yourself: an update that would touch a file you edited stops and says which file.
 """
 from contextlib import contextmanager
-import hashlib
 import os
 from pathlib import Path
 import re
@@ -23,6 +22,7 @@ from zipfile import ZipFile
 import requests
 
 from desktop_runtime import BACKEND, PACKAGE, ROOT, version_key
+from . import update_download
 
 REPO = "dhanunjaya-kd/equitylens"
 ASSET = "EquityLens-Windows-x64.zip"
@@ -63,15 +63,15 @@ def admit():
                 in_flight -= 1
 
 
-def release(info, installed):
+def release(info, installed, name=ASSET):
     if info.get("draft") or info.get("prerelease"):
         return None
     tag = info["tag_name"]
     if version_key(tag) <= version_key(installed):
         return None
-    url = f"https://github.com/{REPO}/releases/download/{tag}/{ASSET}"
+    url = f"https://github.com/{REPO}/releases/download/{tag}/{name}"
     for asset in info["assets"]:
-        if asset["name"] != ASSET:
+        if asset["name"] != name:
             continue
         digest = asset.get("digest") or ""
         if (asset.get("browser_download_url") != url or not re.fullmatch("sha256:[0-9a-f]{64}", digest)
@@ -91,19 +91,7 @@ def stage(tag, url, expected, size):
         raise ValueError("A different package already uses this version number.")
     with tempfile.TemporaryDirectory(dir=versions) as temp:
         archive = Path(temp) / "release.zip"
-        total = 0
-        digest = hashlib.sha256()
-        with requests.get(url, stream=True, timeout=(8, 60)) as response, archive.open("wb") as output:
-            response.raise_for_status()
-            for block in response.iter_content(256 * 1024):
-                total += len(block)
-                if total > size:
-                    raise ValueError("Unexpected update size.")
-                digest.update(block)
-                output.write(block)
-                progress(done=total, size=size)
-        if size != total or digest.hexdigest() != expected:
-            raise ValueError("Incomplete or damaged update. Retry the download.")
+        update_download.fetch(url, expected, size, versions, archive, progress)
         progress(step="checking")                # downloaded: now unpacking and checking it
         dest = Path(temp) / "unpacked"
         with ZipFile(archive) as bundle:
@@ -114,6 +102,8 @@ def stage(tag, url, expected, size):
                 if "\\" in name or ":" in name or name.startswith("/") or ".." in name.split("/"):
                     raise ValueError("Invalid path in update.")
             bundle.extractall(dest)
+            if "reuse.json" in bundle.namelist():
+                update_download.reuse_files(bundle, PACKAGE, dest, tag)
         if (dest / "VERSION").read_text().strip() != tag or not all(
                 (dest / name).is_file() for name in ("runtime/pythonw.exe", "backend/run.py", "backend/static/index.html")):
             raise ValueError("Incomplete Windows release.")
@@ -159,12 +149,24 @@ def check(installed):
             set_state("idle", checked=time.time())
             return
         reply.raise_for_status()
-        candidate = release(reply.json(), installed)
+        info = reply.json()
+        candidate = release(info, installed)
         if not candidate:
             set_state("idle", checked=time.time())
             return
-        set_state("downloading", target=candidate[0], done=0, size=candidate[3])
-        stage(*candidate)
+        delta = release(info, installed, f"EquityLens-Update-from-{installed}-x64.zip")
+        marker = PACKAGE.parent / candidate[0] / ".release-sha256"
+        if delta and (delta[3] >= candidate[3] or (marker.is_file() and marker.read_text() == candidate[2])):
+            delta = None
+        selection = delta or candidate
+        set_state("downloading", target=selection[0], done=0, size=selection[3], full_size=candidate[3])
+        try:
+            stage(*selection)
+        except update_download.MissingBase:
+            if not delta:
+                raise
+            set_state("downloading", target=candidate[0], done=0, size=candidate[3])
+            stage(*candidate)
         set_state("ready", target=candidate[0], commits=changes(installed, candidate[0]))
     except Exception as exc:
         with lock:
